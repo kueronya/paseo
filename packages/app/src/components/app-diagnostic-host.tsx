@@ -1,7 +1,7 @@
 import { AppDiagnosticSheet } from "@/components/app-diagnostic-sheet";
 import { isElectronRuntime } from "@/desktop/host";
 import { useAppDiagnosticStore } from "@/diagnostics/store";
-import { resolveAppVersion } from "@/utils/app-version";
+import { resolveAppDisplayVersion } from "@/utils/app-version";
 
 export function AppDiagnosticHost() {
   const visible = useAppDiagnosticStore((state) => state.visible);
@@ -11,7 +11,7 @@ export function AppDiagnosticHost() {
     <AppDiagnosticSheet
       visible={visible}
       onClose={close}
-      appVersion={resolveAppVersion()}
+      appVersion={resolveAppDisplayVersion()}
       isDesktopApp={isElectronRuntime()}
     />
   );

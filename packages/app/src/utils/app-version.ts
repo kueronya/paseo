@@ -1,6 +1,8 @@
 import Constants from "expo-constants";
 import appPackage from "../../package.json";
 
+const BUILD_LABEL = process.env.EXPO_PUBLIC_PASEO_BUILD_LABEL?.trim().replace(/^\+/, "") || null;
+
 function toVersionOrNull(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
@@ -33,4 +35,13 @@ export function resolveAppVersion(): string | null {
   }
 
   return null;
+}
+
+export function resolveAppDisplayVersion(): string | null {
+  const version = resolveAppVersion();
+  if (!version || !BUILD_LABEL) {
+    return version;
+  }
+
+  return version.includes("+") ? `${version}.${BUILD_LABEL}` : `${version}+${BUILD_LABEL}`;
 }
