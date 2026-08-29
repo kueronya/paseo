@@ -87,13 +87,13 @@ export function getStagingUserId(): Promise<string> {
   return cachedStagingUserIdPromise;
 }
 
-export function shouldInstallAppUpdateOnQuit(input: {
+export function shouldInstallAppUpdateOnQuit(_input: {
   platform: NodeJS.Platform;
   isAppImage: boolean;
 }): boolean {
-  // AppImage's no-relaunch install path blocks while launching the replacement
-  // binary, which can hang after the running file has already been replaced.
-  return !(input.platform === "linux" && input.isAppImage);
+  // Custom builds must never be replaced by an upstream release during quit.
+  // Update checks and explicit manual installs remain available.
+  return false;
 }
 
 class ElectronAppUpdateRuntime implements AppUpdateRuntime {
