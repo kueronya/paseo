@@ -136,5 +136,15 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
     ) => ipcRenderer.invoke("paseo:browser:capture-element", browserId, rect),
     copyElement: (payload: { text?: string; imageDataUrl?: string }) =>
       ipcRenderer.invoke("paseo:browser:copy-element", payload),
+    credentials: {
+      fillOffer: (input: { offerId: string; credentialId: string }) =>
+        ipcRenderer.invoke("paseo:browser-credentials:fill-offer", input),
+      respondToSave: (input: { requestId: string; save: boolean }) =>
+        ipcRenderer.invoke("paseo:browser-credentials:respond-save", input),
+      dismiss: (input: { offerId: string } | { requestId: string }) =>
+        ipcRenderer.invoke("paseo:browser-credentials:dismiss", input),
+      list: () => ipcRenderer.invoke("paseo:browser-credentials:list"),
+      remove: (id: string) => ipcRenderer.invoke("paseo:browser-credentials:remove", id),
+    },
   },
 });

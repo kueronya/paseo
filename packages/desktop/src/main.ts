@@ -98,6 +98,7 @@ import {
 import { runDesktopStartup } from "./desktop-startup.js";
 import { registerBrowserAutomationIpc } from "./features/browser-automation/ipc.js";
 import { BrowserKeyboard } from "./features/browser-keyboard/index.js";
+import { registerBrowserCredentials } from "./features/browser-credentials/index.js";
 import { installAppUpdateOnQuit } from "./features/auto-updater.js";
 import {
   buildAgentDeepLinkRoute,
@@ -323,6 +324,10 @@ if (forcedUserDataDir) {
   }
 }
 
+const browserCredentials = registerBrowserCredentials({
+  registry: getPaseoBrowserWebviewRegistry(),
+});
+
 // AppImage runtimes mount the app from /tmp under the user's UID, so the SUID
 // chrome-sandbox helper we ship in .deb/.rpm cannot work there. Disable the
 // sandbox only in that case; .deb/.rpm keep the sandbox on, matching VS Code.
@@ -395,6 +400,7 @@ ipcMain.handle("paseo:browser:register-attached", (event, rawInput: unknown) => 
     throw new Error("Attached browser guest disappeared after registration");
   }
   browserKeyboard.attach({ contents: guest, hostContents: event.sender });
+  browserCredentials.refreshGuest(guest);
   log.info("[browser-webview] registered", {
     browserId: input.browserId,
     webContentsId: input.webContentsId,

@@ -4,6 +4,13 @@ import type { BrowserKeyboardPolicy, BrowserShortcutPrefix } from "./policy.js";
 const POLICY_CHANNEL = "paseo:browser-keyboard-policy";
 const POLICY_REQUEST_CHANNEL = "paseo:browser-keyboard-policy-request";
 const SHORTCUT_INPUT_CHANNEL = "paseo:browser-shortcut-input";
+// Sandboxed Electron preloads cannot require sibling runtime modules. Keep these
+// values aligned with browser-credentials/channels.ts.
+const BROWSER_CREDENTIAL_DISCOVER_CHANNEL = "paseo:browser-credentials:discover";
+const BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL = "paseo:browser-credentials:discover-request";
+const BROWSER_CREDENTIAL_SUBMITTED_CHANNEL = "paseo:browser-credentials:submitted";
+const BROWSER_CREDENTIAL_FILL_CHANNEL = "paseo:browser-credentials:fill";
+const BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL = "paseo:browser-credentials:fill-result";
 
 let browserId: string | null = null;
 let policy: BrowserShortcutPrefix[] = [];
@@ -97,3 +104,213 @@ ipcRenderer.on(POLICY_CHANNEL, (_event, value: BrowserKeyboardPolicyPayload) => 
 });
 
 ipcRenderer.send(POLICY_REQUEST_CHANNEL);
+
+interface BrowserCredentialFillPayload {
+  offerId: string;
+  url: string;
+  username: string;
+  password: string;
+}
+
+function isMainFrame(): boolean {
+  return window.top === window;
+}
+
+function normalizeBrowserCredentialPage(urlValue: string): string | null {
+  try {
+    const url = new URL(urlValue);
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      return null;
+    }
+    const path = url.pathname === "/" ? "/" : url.pathname.replace(/\/+$/g, "") || "/";
+    return `${url.origin}${path}`;
+  } catch {
+    return null;
+  }
+}
+
+function isUsableInput(input: HTMLInputElement): boolean {
+  return !input.disabled && !input.readOnly && input.type !== "hidden";
+}
+
+function passwordInputs(root: ParentNode): HTMLInputElement[] {
+  return Array.from(root.querySelectorAll<HTMLInputElement>('input[type="password"]')).filter(
+    isUsableInput,
+  );
+}
+
+function hasAutocompleteToken(input: HTMLInputElement, token: string): boolean {
+  return input.autocomplete.toLowerCase().split(/\s+/).includes(token);
+}
+
+function credentialPasswordInput(root: ParentNode): HTMLInputElement | null {
+  const candidates = passwordInputs(root).filter(
+    (input) => !hasAutocompleteToken(input, "new-password"),
+  );
+  const currentPasswordInputs = candidates.filter((input) =>
+    hasAutocompleteToken(input, "current-password"),
+  );
+  if (currentPasswordInputs.length === 1) {
+    return currentPasswordInputs[0];
+  }
+  return currentPasswordInputs.length === 0 && candidates.length === 1 ? candidates[0] : null;
+}
+
+function usernameInputForPassword(passwordInput: HTMLInputElement): HTMLInputElement | null {
+  const root = passwordInput.form ?? document;
+  const inputs = Array.from(root.querySelectorAll<HTMLInputElement>("input")).filter(isUsableInput);
+  const explicitUsername = inputs.find((input) =>
+    input.autocomplete.toLowerCase().split(/\s+/).includes("username"),
+  );
+  if (explicitUsername) {
+    return explicitUsername;
+  }
+  const passwordIndex = inputs.indexOf(passwordInput);
+  const precedingInputs = passwordIndex < 0 ? inputs : inputs.slice(0, passwordIndex);
+  for (let index = precedingInputs.length - 1; index >= 0; index -= 1) {
+    if (precedingInputs[index].type === "email") {
+      return precedingInputs[index];
+    }
+  }
+  for (let index = precedingInputs.length - 1; index >= 0; index -= 1) {
+    const candidate = precedingInputs[index];
+    if (candidate.type === "text" || candidate.type === "") {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  descriptor?.set?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+let lastCredentialDiscoveryKey: string | null = null;
+let discoveryScheduled = false;
+
+function discoverCredentials(): void {
+  discoveryScheduled = false;
+  if (!isMainFrame()) {
+    return;
+  }
+  const page = normalizeBrowserCredentialPage(window.location.href);
+  if (!page) {
+    return;
+  }
+  const hasPassword = credentialPasswordInput(document) !== null;
+  const discoveryKey = `${page}\0${hasPassword ? "password" : "no-password"}`;
+  if (discoveryKey === lastCredentialDiscoveryKey) {
+    return;
+  }
+  lastCredentialDiscoveryKey = discoveryKey;
+  ipcRenderer.send(BROWSER_CREDENTIAL_DISCOVER_CHANNEL, { hasPassword });
+}
+
+function scheduleCredentialDiscovery(): void {
+  if (discoveryScheduled) {
+    return;
+  }
+  discoveryScheduled = true;
+  window.setTimeout(discoverCredentials, 0);
+}
+
+function observeCredentialForms(): void {
+  if (!isMainFrame()) {
+    return;
+  }
+  scheduleCredentialDiscovery();
+  const observer = new MutationObserver(scheduleCredentialDiscovery);
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["autocomplete", "disabled", "readonly", "type"],
+  });
+  document.addEventListener(
+    "focusin",
+    (event) => {
+      if (event.target instanceof HTMLInputElement) {
+        scheduleCredentialDiscovery();
+      }
+    },
+    { capture: true },
+  );
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", observeCredentialForms, { once: true });
+} else {
+  observeCredentialForms();
+}
+
+document.addEventListener(
+  "submit",
+  (event) => {
+    if (!isMainFrame() || !event.isTrusted || !(event.target instanceof HTMLFormElement)) {
+      return;
+    }
+    const passwordInput = credentialPasswordInput(event.target);
+    if (!passwordInput || passwordInput.value.length === 0) {
+      return;
+    }
+    const usernameInput = usernameInputForPassword(passwordInput);
+    const username = usernameInput?.value.trim() ?? "";
+    if (!username) {
+      return;
+    }
+    ipcRenderer.send(BROWSER_CREDENTIAL_SUBMITTED_CHANNEL, {
+      username,
+      password: passwordInput.value,
+    });
+  },
+  { capture: true },
+);
+
+ipcRenderer.on(BROWSER_CREDENTIAL_FILL_CHANNEL, (_event, rawPayload: unknown) => {
+  if (!isMainFrame() || typeof rawPayload !== "object" || rawPayload === null) {
+    return;
+  }
+  const payload = rawPayload as Partial<BrowserCredentialFillPayload>;
+  const offerId = typeof payload.offerId === "string" ? payload.offerId : null;
+  if (
+    !offerId ||
+    typeof payload.url !== "string" ||
+    typeof payload.username !== "string" ||
+    typeof payload.password !== "string" ||
+    normalizeBrowserCredentialPage(payload.url) !==
+      normalizeBrowserCredentialPage(window.location.href)
+  ) {
+    if (offerId) {
+      ipcRenderer.send(BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL, { offerId, filled: false });
+    }
+    return;
+  }
+  const passwordInput = credentialPasswordInput(document);
+  if (!passwordInput) {
+    ipcRenderer.send(BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL, { offerId, filled: false });
+    return;
+  }
+  const usernameInput = usernameInputForPassword(passwordInput);
+  if (usernameInput) {
+    setInputValue(usernameInput, payload.username);
+  }
+  setInputValue(passwordInput, payload.password);
+  passwordInput.focus();
+  ipcRenderer.send(BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL, {
+    offerId,
+    filled:
+      passwordInput.value === payload.password &&
+      (!usernameInput || usernameInput.value === payload.username),
+  });
+});
+
+ipcRenderer.on(BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL, () => {
+  if (!isMainFrame()) {
+    return;
+  }
+  lastCredentialDiscoveryKey = null;
+  scheduleCredentialDiscovery();
+});

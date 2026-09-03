@@ -46,6 +46,14 @@ The tools are part of the [Paseo MCP toolset](/docs/mcp), so **Enable Paseo tool
 
 Browser tabs are hosted by the Paseo desktop app. The daemon itself doesn't run a browser — it routes tool calls to a connected desktop app, and returns an error when none is connected. The wire contract is host-neutral, so other hosts can carry the same tools later.
 
+## Saved credentials
+
+After you submit a login form, Paseo can save the username and password on that computer. The next time the login form appears, choose **Fill** to use a saved account. Paseo never fills or saves a credential without your action.
+
+Both the origin and path must match: a credential saved at `https://example.com/admin` is not offered at another origin or at `/client/login`. Paseo ignores signup password fields and does not offer credentials when a page has multiple ambiguous password targets.
+
+Passwords are encrypted through the desktop operating system and stay outside the daemon and browser-tool protocol. On Linux, saving is disabled unless Electron can access a secure keyring such as GNOME Keyring or KWallet. View or remove entries under **Settings → General → Saved browser credentials**.
+
 ## How an agent sees a page
 
 The primary tool is `browser_snapshot`, which returns the page as an accessibility tree — headings, text, form state, and hierarchy — instead of raw HTML:
@@ -78,5 +86,6 @@ agent ──MCP──▶ daemon (broker) ──▶ browser host (desktop app) �
 - Navigation is restricted to `http(s)` URLs.
 - File uploads can only reference files inside the agent's workspace.
 - Tabs share the browser profile you use in Paseo, including cookies and logins — that's what makes logged-in testing work, and why the feature is opt-in per host.
+- Saved passwords are released only into the matching browser guest after you choose **Fill**.
 
 See the [tools reference](/docs/browser-tools) for the full tool list.

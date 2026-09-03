@@ -149,6 +149,15 @@ describe("translation resources", () => {
     expect(findInterpolationMismatches(zhCN)).toEqual([]);
   });
 
+  it("localizes browser credential UI in every supported language", () => {
+    for (const resource of [ar, es, fr, ja, ko, ptBR, ru, zhCN]) {
+      expect(resource.workspace.browser.credentials).not.toEqual(en.workspace.browser.credentials);
+      expect(resource.settings.general.browserCredentials).not.toEqual(
+        en.settings.general.browserCredentials,
+      );
+    }
+  });
+
   it("keeps reported Spanish settings and scripts labels clean", () => {
     expect(es.workspace.scripts.title).toBe("Scripts");
     expect(es.settings.general.terminalScrollback.label).toBe("Historial de terminal");

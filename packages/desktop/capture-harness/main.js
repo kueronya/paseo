@@ -27,6 +27,14 @@ const PRODUCTION_BROWSER_WEBVIEW_REGISTRY_PATH = path.join(
   "browser-webviews",
   "registry.js",
 );
+const PRODUCTION_BROWSER_CREDENTIAL_CHANNELS_PATH = path.join(
+  ROOT,
+  "..",
+  "dist",
+  "features",
+  "browser-credentials",
+  "channels.js",
+);
 const BROWSER_SHORTCUT_INPUT_CHANNEL = "paseo:browser-shortcut-input";
 const VIEWPORT_WIDTH = 1280;
 const VIEWPORT_HEIGHT = 800;
@@ -172,6 +180,22 @@ async function startBrowserProfileServer() {
     await fsp.writeFile(BROWSER_PROFILE_ORIGIN_FILE, `${origin}\n`);
   }
   return { origin, server };
+}
+
+async function startBrowserCredentialServer() {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end("<!doctype html><title>Credential fixture</title><h1>Credential fixture</h1>");
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("browser credential fixture server has no TCP address");
+  }
+  return { origin: `http://127.0.0.1:${address.port}`, server };
 }
 
 async function closeServer(server) {
@@ -514,6 +538,9 @@ function trackAttachedGuests(win, input = {}) {
   const waiters = [];
   const countWaiters = [];
   win.webContents.on("did-attach-webview", (_event, contents) => {
+    contents.on("preload-error", (_preloadEvent, preloadPath, error) => {
+      console.error(`Guest preload failed at ${preloadPath}`, error);
+    });
     if (input.disableGuestBackgroundThrottlingAtAttach) {
       contents.setBackgroundThrottling(false);
     }
@@ -1760,6 +1787,310 @@ async function waitForBrowserShortcutInput(inputs, expectedCount) {
   fail(`browser shortcut input count stayed at ${inputs.length}; expected ${expectedCount}`);
 }
 
+async function waitForCredentialMessages(messages, expectedCount, label) {
+  const deadline = Date.now() + CAPTURE_TIMEOUT_MS;
+  do {
+    if (messages.length >= expectedCount) {
+      return;
+    }
+    await delay(25);
+  } while (Date.now() < deadline);
+  fail(`browser credential ${label} count stayed at ${messages.length}; expected ${expectedCount}`);
+}
+
+async function waitForCredentialMessage(messages, predicate, label) {
+  const deadline = Date.now() + CAPTURE_TIMEOUT_MS;
+  do {
+    const message = messages.find(predicate);
+    if (message) {
+      return message;
+    }
+    await delay(25);
+  } while (Date.now() < deadline);
+  fail(`browser credential ${label} message did not arrive`);
+}
+
+async function verifyBrowserCredentialPreload({ channels, guest }) {
+  const discoveries = [];
+  const fillResults = [];
+  const submissions = [];
+  const onDiscover = (event, payload) => {
+    if (event.sender.id === guest.id) {
+      discoveries.push({ url: event.senderFrame.url, hasPassword: payload?.hasPassword });
+    }
+  };
+  const onFillResult = (event, result) => {
+    if (event.sender.id === guest.id) {
+      fillResults.push(result);
+    }
+  };
+  const onSubmitted = (event, payload) => {
+    if (event.sender.id === guest.id) {
+      submissions.push(payload);
+    }
+  };
+  ipcMain.on(channels.BROWSER_CREDENTIAL_DISCOVER_CHANNEL, onDiscover);
+  ipcMain.on(channels.BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL, onFillResult);
+  ipcMain.on(channels.BROWSER_CREDENTIAL_SUBMITTED_CHANNEL, onSubmitted);
+  try {
+    await guest.executeJavaScript(
+      `(() => {
+        const form = document.createElement("form");
+        form.id = "credential-harness-form";
+        form.innerHTML = [
+          '<input id="credential-username" autocomplete="username">',
+          '<input id="credential-password" type="password">',
+          '<button id="credential-submit" type="submit">Sign in</button>',
+        ].join("");
+        form.addEventListener("submit", (event) => event.preventDefault());
+        document.body.appendChild(form);
+      })()`,
+      true,
+    );
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL);
+    await waitForCredentialMessages(discoveries, 1, "initial discovery");
+
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL);
+    await waitForCredentialMessages(discoveries, 2, "explicit refresh discovery");
+    pass("automation credential refresh rediscovers the current page");
+
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_FILL_CHANNEL, {
+      offerId: "credential-harness-fill",
+      url: guest.getURL(),
+      username: "maya@example.com",
+      password: "correct horse battery staple",
+    });
+    await waitForCredentialMessages(fillResults, 1, "fill result");
+    const values = await guest.executeJavaScript(
+      `({
+        username: document.getElementById("credential-username")?.value ?? null,
+        password: document.getElementById("credential-password")?.value ?? null,
+      })`,
+      true,
+    );
+    if (
+      !isDeepStrictEqual(fillResults[0], {
+        offerId: "credential-harness-fill",
+        filled: true,
+      }) ||
+      !isDeepStrictEqual(values, {
+        username: "maya@example.com",
+        password: "correct horse battery staple",
+      })
+    ) {
+      fail(
+        `automation credential fill was not acknowledged after mutation: result=${JSON.stringify(fillResults[0])} values=${JSON.stringify(values)}`,
+      );
+    }
+    pass("automation credential fill acknowledges the mutated guest inputs");
+
+    const submitButtonPoint = await guest.executeJavaScript(
+      `(() => {
+        const rect = document.getElementById("credential-submit")?.getBoundingClientRect();
+        return rect
+          ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+          : null;
+      })()`,
+      true,
+    );
+    if (!submitButtonPoint) {
+      fail("automation credential submit button was unavailable");
+    }
+    const send = await attachAutomationDebugger(guest);
+    await send("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      x: submitButtonPoint.x,
+      y: submitButtonPoint.y,
+      button: "left",
+      buttons: 1,
+      clickCount: 1,
+    });
+    await send("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x: submitButtonPoint.x,
+      y: submitButtonPoint.y,
+      button: "left",
+      buttons: 0,
+      clickCount: 1,
+    });
+    await waitForCredentialMessages(submissions, 1, "trusted form submission");
+    if (
+      !isDeepStrictEqual(submissions[0], {
+        username: "maya@example.com",
+        password: "correct horse battery staple",
+      })
+    ) {
+      fail(`automation credential submission returned ${JSON.stringify(submissions[0])}`);
+    }
+    pass("automation trusted form submission captures credentials for the save flow");
+
+    await guest.executeJavaScript(
+      'document.getElementById("credential-harness-form")?.remove()',
+      true,
+    );
+    await waitForCredentialMessage(
+      discoveries,
+      (discovery) => discovery.hasPassword === false,
+      "form removal discovery",
+    );
+    pass("automation credential form removal invalidates the current page offer");
+
+    const signupDiscoveryCount = discoveries.length;
+    await guest.executeJavaScript(
+      `(() => {
+        const form = document.createElement("form");
+        form.id = "credential-signup-form";
+        form.innerHTML = [
+          '<input id="credential-signup-username" autocomplete="username">',
+          '<input id="credential-new-password" type="password" autocomplete="new-password">',
+        ].join("");
+        document.body.appendChild(form);
+      })()`,
+      true,
+    );
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL);
+    await waitForCredentialMessages(
+      discoveries,
+      signupDiscoveryCount + 1,
+      "new-password discovery",
+    );
+    if (discoveries.at(-1)?.hasPassword !== false) {
+      fail(`automation new-password discovery returned ${JSON.stringify(discoveries.at(-1))}`);
+    }
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_FILL_CHANNEL, {
+      offerId: "credential-harness-new-password-fill",
+      url: guest.getURL(),
+      username: "maya@example.com",
+      password: "must-not-fill",
+    });
+    await waitForCredentialMessages(fillResults, 2, "new-password fill result");
+    const signupPassword = await guest.executeJavaScript(
+      'document.getElementById("credential-new-password")?.value ?? null',
+      true,
+    );
+    if (
+      !isDeepStrictEqual(fillResults[1], {
+        offerId: "credential-harness-new-password-fill",
+        filled: false,
+      }) ||
+      signupPassword !== ""
+    ) {
+      fail(
+        `automation new-password credential fill was not rejected: result=${JSON.stringify(fillResults[1])} value=${JSON.stringify(signupPassword)}`,
+      );
+    }
+    pass("automation credential fill rejects new-password fields");
+
+    const attributeDiscoveryCount = discoveries.length;
+    await guest.executeJavaScript(
+      `document
+        .getElementById("credential-new-password")
+        ?.setAttribute("autocomplete", "current-password")`,
+      true,
+    );
+    await waitForCredentialMessages(
+      discoveries,
+      attributeDiscoveryCount + 1,
+      "password attribute change discovery",
+    );
+    if (discoveries.at(-1)?.hasPassword !== true) {
+      fail(
+        `automation password attribute change discovery returned ${JSON.stringify(discoveries.at(-1))}`,
+      );
+    }
+    pass("automation credential discovery observes password attribute changes");
+
+    const ambiguousDiscoveryCount = discoveries.length;
+    await guest.executeJavaScript(
+      `(() => {
+        document.getElementById("credential-signup-form")?.remove();
+        const form = document.createElement("form");
+        form.id = "credential-ambiguous-form";
+        form.innerHTML = [
+          '<input id="credential-ambiguous-first" type="password">',
+          '<input id="credential-ambiguous-second" type="password">',
+        ].join("");
+        document.body.appendChild(form);
+      })()`,
+      true,
+    );
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL);
+    await waitForCredentialMessages(
+      discoveries,
+      ambiguousDiscoveryCount + 1,
+      "ambiguous password discovery",
+    );
+    if (discoveries.at(-1)?.hasPassword !== false) {
+      fail(
+        `automation ambiguous password discovery returned ${JSON.stringify(discoveries.at(-1))}`,
+      );
+    }
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_FILL_CHANNEL, {
+      offerId: "credential-harness-ambiguous-fill",
+      url: guest.getURL(),
+      username: "maya@example.com",
+      password: "must-not-fill",
+    });
+    await waitForCredentialMessages(fillResults, 3, "ambiguous password fill result");
+    const ambiguousPasswords = await guest.executeJavaScript(
+      `[
+        document.getElementById("credential-ambiguous-first")?.value ?? null,
+        document.getElementById("credential-ambiguous-second")?.value ?? null,
+      ]`,
+      true,
+    );
+    if (
+      !isDeepStrictEqual(fillResults[2], {
+        offerId: "credential-harness-ambiguous-fill",
+        filled: false,
+      }) ||
+      !isDeepStrictEqual(ambiguousPasswords, ["", ""])
+    ) {
+      fail(
+        `automation ambiguous credential fill was not rejected: result=${JSON.stringify(fillResults[2])} values=${JSON.stringify(ambiguousPasswords)}`,
+      );
+    }
+    pass("automation credential fill rejects ambiguous password targets");
+
+    await guest.executeJavaScript(
+      'document.getElementById("credential-ambiguous-form")?.remove()',
+      true,
+    );
+
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_FILL_CHANNEL, {
+      offerId: "credential-harness-rejected-fill",
+      url: guest.getURL(),
+      username: "maya@example.com",
+      password: "should-not-fill",
+    });
+    await waitForCredentialMessages(fillResults, 4, "rejected fill result");
+    if (
+      !isDeepStrictEqual(fillResults[3], {
+        offerId: "credential-harness-rejected-fill",
+        filled: false,
+      })
+    ) {
+      fail(`automation missing-input credential fill returned ${JSON.stringify(fillResults[3])}`);
+    }
+    pass("automation credential fill reports a missing target to main");
+
+    return [
+      { group: "automation", check: "credential-refresh-rediscovery", pass: true },
+      { group: "automation", check: "credential-form-removal", pass: true },
+      { group: "automation", check: "credential-fill-acknowledged", pass: true },
+      { group: "automation", check: "credential-trusted-submit", pass: true },
+      { group: "automation", check: "credential-new-password-rejected", pass: true },
+      { group: "automation", check: "credential-attribute-change", pass: true },
+      { group: "automation", check: "credential-ambiguous-password-rejected", pass: true },
+      { group: "automation", check: "credential-fill-rejected", pass: true },
+    ];
+  } finally {
+    ipcMain.removeListener(channels.BROWSER_CREDENTIAL_DISCOVER_CHANNEL, onDiscover);
+    ipcMain.removeListener(channels.BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL, onFillResult);
+    ipcMain.removeListener(channels.BROWSER_CREDENTIAL_SUBMITTED_CHANNEL, onSubmitted);
+  }
+}
+
 function installBrowserKeyboardSentinels() {
   const previousApplicationMenu = Menu.getApplicationMenu();
   const state = {
@@ -2096,10 +2427,12 @@ async function runAutomationGroup() {
   const results = [];
   const { BrowserKeyboard } = require(PRODUCTION_BROWSER_KEYBOARD_PATH);
   const { PaseoBrowserWebviewRegistry } = require(PRODUCTION_BROWSER_WEBVIEW_REGISTRY_PATH);
+  const browserCredentialChannels = require(PRODUCTION_BROWSER_CREDENTIAL_CHANNELS_PATH);
   const browserRegistry = new PaseoBrowserWebviewRegistry();
   const browserKeyboard = new BrowserKeyboard(browserRegistry);
   browserKeyboard.registerIpc();
   const browserKeyboardSentinels = installBrowserKeyboardSentinels();
+  const credentialFixture = await startBrowserCredentialServer();
   const handle = createInactiveHarnessWindow({
     width: 1000,
     height: 700,
@@ -2421,6 +2754,20 @@ async function runAutomationGroup() {
     pass("automation upload ref resolves to backendNodeId");
     results.push({ group: "automation", check: "upload-backend-node", pass: true });
 
+    const { guest: credentialGuest } = await appendPermanentWebview({
+      win,
+      tracker,
+      state: { id: "p1-overflow-1x1" },
+      sourceUrl: `${credentialFixture.origin}/login`,
+    });
+    await waitForGuestLoad(credentialGuest);
+    results.push(
+      ...(await verifyBrowserCredentialPreload({
+        channels: browserCredentialChannels,
+        guest: credentialGuest,
+      })),
+    );
+
     const browserKeyboardChecks = await verifyBrowserKeyboardIsolation({
       guest,
       win,
@@ -2445,6 +2792,51 @@ async function runAutomationGroup() {
     browserKeyboard.detachHost(win.webContents.id);
     browserKeyboardSentinels.restore();
     await closeHarnessWindow(win);
+    await closeServer(credentialFixture.server);
+  }
+}
+
+async function runBrowserCredentialGroup() {
+  const channels = require(PRODUCTION_BROWSER_CREDENTIAL_CHANNELS_PATH);
+  const credentialFixture = await startBrowserCredentialServer();
+  const win = new BrowserWindow({
+    width: 800,
+    height: 600,
+    show: false,
+    skipTaskbar: true,
+    webPreferences: {
+      webviewTag: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  installHarnessWebviewGuards(win, {
+    preloadPath: PRODUCTION_BROWSER_GUEST_PRELOAD_PATH,
+  });
+  const tracker = trackAttachedGuests(win, { disableGuestBackgroundThrottlingAtAttach: true });
+  try {
+    await withTimeout(
+      win.loadFile(path.join(ROOT, "index.html"), {
+        query: {
+          webviewCount: "0",
+          permanentParkingState: "p1-overflow-1x1",
+          targetUrl: `${credentialFixture.origin}/login`,
+        },
+      }),
+      "browser credential harness window loadFile",
+    );
+    const { guest } = await appendPermanentWebview({
+      win,
+      tracker,
+      state: { id: "p1-overflow-1x1" },
+      sourceUrl: `${credentialFixture.origin}/login`,
+    });
+    await waitForGuestLoad(guest);
+    return await verifyBrowserCredentialPreload({ channels, guest });
+  } finally {
+    await closeHarnessWindow(win);
+    await closeServer(credentialFixture.server);
   }
 }
 
@@ -2636,9 +3028,14 @@ async function runBrowserProfileGroup() {
 async function main() {
   ensureDirSync(OUT_DIR);
   if (
-    !["all", "existing", "permanent-parking", "automation", "browser-profile"].includes(
-      HARNESS_GROUP,
-    )
+    ![
+      "all",
+      "existing",
+      "permanent-parking",
+      "automation",
+      "browser-credentials",
+      "browser-profile",
+    ].includes(HARNESS_GROUP)
   ) {
     fail(`unknown harness group ${HARNESS_GROUP}`);
   }
@@ -2654,6 +3051,20 @@ async function main() {
       )}\n`,
     );
     pass(`capture harness browser-profile complete output=${OUT_DIR}`);
+    return;
+  }
+
+  if (HARNESS_GROUP === "browser-credentials") {
+    const browserCredentialResults = await runBrowserCredentialGroup();
+    await fsp.writeFile(
+      path.join(OUT_DIR, "results.json"),
+      `${JSON.stringify(
+        { generatedAt: new Date().toISOString(), browserCredentialResults },
+        null,
+        2,
+      )}\n`,
+    );
+    pass(`capture harness browser-credentials complete output=${OUT_DIR}`);
     return;
   }
 

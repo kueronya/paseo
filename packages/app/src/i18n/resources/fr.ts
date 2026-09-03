@@ -568,6 +568,19 @@ export const fr: TranslationResources = {
         label: "Taille de l'appareil",
         responsive: "Adaptatif",
       },
+      credentials: {
+        offerTitle: "Des identifiants enregistrés sont disponibles",
+        saveTitle: "Enregistrer les identifiants de {{username}} ?",
+        updateTitle: "Mettre à jour les identifiants de {{username}} ?",
+        fillAccount: "Remplir {{username}}",
+        fillFailed: "Impossible de remplir les identifiants enregistrés",
+        save: "Enregistrer",
+        update: "Mettre à jour",
+        notNow: "Pas maintenant",
+        saved: "Identifiants enregistrés",
+        saveFailed: "Impossible d’enregistrer les identifiants",
+        dismissFailed: "Impossible de fermer l’invite d’identifiants",
+      },
       errors: {
         failedToLoad: "Échec du chargement de la page",
         invalidUrl: "NavigateurURLinvalide",
@@ -2031,6 +2044,25 @@ export const fr: TranslationResources = {
         confirmMessage: "Vous serez déconnecté des sites et les onglets ouverts seront rechargés.",
         success: "Données du navigateur effacées.",
         error: "Impossible d'effacer les données du navigateur.",
+      },
+      browserCredentials: {
+        title: "Identifiants de navigateur enregistrés",
+        description:
+          "Paseo propose les identifiants uniquement sur le site et le chemin où vous les avez enregistrés.",
+        loading: "Chargement des identifiants enregistrés…",
+        loadFailed: "Impossible de charger les identifiants enregistrés.",
+        unavailable: "Le stockage des identifiants n’est pas disponible",
+        encryptionUnavailable:
+          "Cet ordinateur ne fournit pas de chiffrement sécurisé des identifiants.",
+        insecureLinux:
+          "Installez ou déverrouillez un trousseau de bureau tel que GNOME Keyring ou KWallet pour enregistrer des identifiants.",
+        empty: "Aucun identifiant enregistré",
+        unreadable: "Identifiant illisible",
+        remove: "Supprimer",
+        removeTitle: "Supprimer les identifiants enregistrés ?",
+        removeMessage: "Supprimer les identifiants de {{username}} sur {{scope}} ?",
+        removed: "Identifiants enregistrés supprimés",
+        removeFailed: "Impossible de supprimer les identifiants enregistrés",
       },
       defaultSend: {
         label: "Envoi par défaut",

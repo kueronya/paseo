@@ -86,6 +86,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/component
 import { DesktopPermissionsSection } from "@/desktop/components/desktop-permissions-section";
 import { DesktopNotificationsSection } from "@/desktop/components/desktop-notifications-section";
 import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-section";
+import { BrowserCredentialsSection } from "@/desktop/browser/credentials/settings-section";
 import { IntegrationsSection } from "@/desktop/components/integrations-section";
 import { isElectronRuntime } from "@/desktop/host";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
@@ -1477,7 +1478,12 @@ export default function SettingsScreen({ view, openAddHostIntent = null }: Setti
                   handleLanguageChange={handleLanguageChange}
                   handleTerminalScrollbackLinesChange={handleTerminalScrollbackLinesChange}
                 />
-                {isDesktopApp ? <BrowserDataSection /> : null}
+                {isDesktopApp ? (
+                  <>
+                    <BrowserDataSection />
+                    <BrowserCredentialsSection />
+                  </>
+                ) : null}
               </>
             );
           case "appearance":
