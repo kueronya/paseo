@@ -23,11 +23,13 @@ It validates the compositor behavior that unit tests cannot see:
   native behavior, handlers registered after preload still get first refusal, focused
   iframes share the same boundary, digit wildcard shortcuts cross, and background automation
   stays in the guest.
-- the browser-credentials group loads the compiled sandboxed guest preload in a hidden
-  Electron window, proves explicit refresh requests rediscover the same page, proves form
+- the browser-credentials group loads the compiled desktop and sandboxed guest preloads in a
+  hidden Electron window, proves explicit refresh requests rediscover the same page, proves form
   removal emits an invalidation, submits a real trusted login form through Chromium input,
   observes credential-relevant input attribute changes, rejects `new-password` and ambiguous
   targets, and requires positive and negative fill acknowledgements from the real guest inputs.
+  It also crosses the production main-process IPC controller to save, reopen, fill, list, and
+  remove a persisted credential.
 
 Run it with the repo Electron:
 

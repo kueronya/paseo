@@ -151,6 +151,7 @@ function metadataAccount(entry: ReadableBrowserCredentialMetadata): {
 
 export class BrowserCredentials {
   private readonly discoveryTokensByBrowser = new Map<string, symbol>();
+  private readonly submissionTokensByBrowser = new Map<string, symbol>();
   private readonly pendingFillOffers = new Map<string, PendingFillOffer>();
   private readonly pendingFillAttempts = new Map<string, PendingFillAttempt>();
   private readonly pendingSaveRequests = new Map<string, PendingSaveRequest>();
@@ -173,10 +174,16 @@ export class BrowserCredentials {
 
   public async discover(guest: BrowserCredentialGuest, sourceUrl = guest.getURL()): Promise<void> {
     const context = this.contextForGuest(guest, sourceUrl);
-    if (!context || this.hasPendingSaveForBrowser(context.host.id, context.browserId)) {
+    if (!context) {
       return;
     }
     const browserKey = this.hostBrowserKey(context.host.id, context.browserId);
+    if (
+      this.submissionTokensByBrowser.has(browserKey) ||
+      this.hasPendingSaveForBrowser(context.host.id, context.browserId)
+    ) {
+      return;
+    }
     const discoveryToken = Symbol("browser-credential-discovery");
     this.discoveryTokensByBrowser.set(browserKey, discoveryToken);
     try {
@@ -224,43 +231,60 @@ export class BrowserCredentials {
       return;
     }
     const browserKey = this.hostBrowserKey(context.host.id, context.browserId);
+    const submissionToken = Symbol("browser-credential-submission");
+    this.submissionTokensByBrowser.set(browserKey, submissionToken);
     this.discoveryTokensByBrowser.delete(browserKey);
-    const availability = await this.input.vault.availability();
-    if (!availability.available) {
-      return;
-    }
-
-    const entries = await this.input.vault.find(context.scope);
-    const existing = entries.find((entry) => entry.username === submitted.username) ?? null;
-    if (existing) {
-      const secret = await this.input.vault.read(existing.id, context.scope);
-      if (secret?.password === submitted.password) {
-        this.removePendingForBrowser(context.host.id, context.browserId, "save");
+    try {
+      const availability = await this.input.vault.availability();
+      if (
+        this.submissionTokensByBrowser.get(browserKey) !== submissionToken ||
+        !availability.available
+      ) {
         return;
       }
-    }
 
-    this.removePendingForBrowser(context.host.id, context.browserId, "fill");
-    this.removePendingForBrowser(context.host.id, context.browserId, "save");
-    const requestId = this.createId();
-    this.pendingSaveRequests.set(requestId, {
-      createdAt: this.now(),
-      requestId,
-      browserId: context.browserId,
-      hostWebContentsId: context.host.id,
-      scope: context.scope,
-      username: submitted.username,
-      password: submitted.password,
-    });
-    this.scheduleSaveExpiration(requestId);
-    context.host.send(BROWSER_CREDENTIAL_RENDERER_EVENT_CHANNEL, {
-      type: "save",
-      requestId,
-      browserId: context.browserId,
-      username: submitted.username,
-      isUpdate: existing !== null,
-      ...scopePresentation(context.scope),
-    });
+      const entries = await this.input.vault.find(context.scope);
+      if (this.submissionTokensByBrowser.get(browserKey) !== submissionToken) {
+        return;
+      }
+      const existing = entries.find((entry) => entry.username === submitted.username) ?? null;
+      if (existing) {
+        const secret = await this.input.vault.read(existing.id, context.scope);
+        if (this.submissionTokensByBrowser.get(browserKey) !== submissionToken) {
+          return;
+        }
+        if (secret?.password === submitted.password) {
+          this.removePendingForBrowser(context.host.id, context.browserId, "save");
+          return;
+        }
+      }
+
+      this.removePendingForBrowser(context.host.id, context.browserId, "fill");
+      this.removePendingForBrowser(context.host.id, context.browserId, "save");
+      const requestId = this.createId();
+      this.pendingSaveRequests.set(requestId, {
+        createdAt: this.now(),
+        requestId,
+        browserId: context.browserId,
+        hostWebContentsId: context.host.id,
+        scope: context.scope,
+        username: submitted.username,
+        password: submitted.password,
+      });
+      this.scheduleSaveExpiration(requestId);
+      context.host.send(BROWSER_CREDENTIAL_RENDERER_EVENT_CHANNEL, {
+        type: "save",
+        requestId,
+        browserId: context.browserId,
+        username: submitted.username,
+        isUpdate: existing !== null,
+        ...scopePresentation(context.scope),
+      });
+    } finally {
+      if (this.submissionTokensByBrowser.get(browserKey) === submissionToken) {
+        this.submissionTokensByBrowser.delete(browserKey);
+      }
+    }
   }
 
   public async fill(hostWebContentsId: number, rawInput: unknown): Promise<boolean> {
@@ -420,7 +444,7 @@ export class BrowserCredentials {
     const availability = await this.input.vault.availability();
     return {
       ...availability,
-      credentials: availability.available ? await this.input.vault.list() : [],
+      credentials: await this.input.vault.list(),
     };
   }
 

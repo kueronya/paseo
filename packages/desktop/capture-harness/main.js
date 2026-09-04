@@ -35,6 +35,23 @@ const PRODUCTION_BROWSER_CREDENTIAL_CHANNELS_PATH = path.join(
   "browser-credentials",
   "channels.js",
 );
+const PRODUCTION_BROWSER_CREDENTIAL_INDEX_PATH = path.join(
+  ROOT,
+  "..",
+  "dist",
+  "features",
+  "browser-credentials",
+  "index.js",
+);
+const PRODUCTION_BROWSER_CREDENTIAL_VAULT_PATH = path.join(
+  ROOT,
+  "..",
+  "dist",
+  "features",
+  "browser-credentials",
+  "vault.js",
+);
+const PRODUCTION_DESKTOP_PRELOAD_PATH = path.join(ROOT, "..", "dist", "preload.js");
 const BROWSER_SHORTCUT_INPUT_CHANNEL = "paseo:browser-shortcut-input";
 const VIEWPORT_WIDTH = 1280;
 const VIEWPORT_HEIGHT = 800;
@@ -1810,6 +1827,19 @@ async function waitForCredentialMessage(messages, predicate, label) {
   fail(`browser credential ${label} message did not arrive`);
 }
 
+async function waitForHostCredentialEvent(win, type) {
+  const deadline = Date.now() + CAPTURE_TIMEOUT_MS;
+  do {
+    const events = await renderer(win, "window.browserCredentialHarnessEvents ?? []");
+    const event = events.find((candidate) => candidate?.type === type);
+    if (event) {
+      return event;
+    }
+    await delay(25);
+  } while (Date.now() < deadline);
+  fail(`browser credential host never received a ${type} event`);
+}
+
 async function verifyBrowserCredentialPreload({ channels, guest }) {
   const discoveries = [];
   const fillResults = [];
@@ -2089,6 +2119,164 @@ async function verifyBrowserCredentialPreload({ channels, guest }) {
     ipcMain.removeListener(channels.BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL, onFillResult);
     ipcMain.removeListener(channels.BROWSER_CREDENTIAL_SUBMITTED_CHANNEL, onSubmitted);
   }
+}
+
+async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirectory, win }) {
+  await renderer(
+    win,
+    `(() => {
+      window.browserCredentialHarnessEvents = [];
+      void window.paseoDesktop.events.on("browser-credentials", (event) => {
+        window.browserCredentialHarnessEvents.push(event);
+      });
+      return true;
+    })()`,
+  );
+  await guest.executeJavaScript(
+    `(() => {
+      const form = document.createElement("form");
+      form.id = "credential-e2e-form";
+      form.innerHTML = [
+        '<input id="credential-e2e-username" autocomplete="username">',
+        '<input id="credential-e2e-password" type="password" autocomplete="current-password">',
+        '<button id="credential-e2e-submit" type="submit">Sign in</button>',
+      ].join("");
+      form.addEventListener("submit", (event) => event.preventDefault());
+      document.body.appendChild(form);
+      document.getElementById("credential-e2e-username").value = "maya@example.com";
+      document.getElementById("credential-e2e-password").value = "correct horse battery staple";
+    })()`,
+    true,
+  );
+  const submitButtonPoint = await guest.executeJavaScript(
+    `(() => {
+      const rect = document.getElementById("credential-e2e-submit")?.getBoundingClientRect();
+      return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null;
+    })()`,
+    true,
+  );
+  if (!submitButtonPoint) {
+    fail("browser credential end-to-end submit button was unavailable");
+  }
+  const send = await attachAutomationDebugger(guest);
+  await send("Input.dispatchMouseEvent", {
+    type: "mousePressed",
+    x: submitButtonPoint.x,
+    y: submitButtonPoint.y,
+    button: "left",
+    buttons: 1,
+    clickCount: 1,
+  });
+  await send("Input.dispatchMouseEvent", {
+    type: "mouseReleased",
+    x: submitButtonPoint.x,
+    y: submitButtonPoint.y,
+    button: "left",
+    buttons: 0,
+    clickCount: 1,
+  });
+
+  const saveEvent = await waitForHostCredentialEvent(win, "save");
+  if (saveEvent.username !== "maya@example.com" || saveEvent.path !== "/login") {
+    fail(`browser credential host received an invalid save event: ${JSON.stringify(saveEvent)}`);
+  }
+  const saved = await renderer(
+    win,
+    `window.paseoDesktop.browser.credentials.respondToSave(${JSON.stringify({
+      requestId: saveEvent.requestId,
+      save: true,
+    })})`,
+  );
+  if (!saved) {
+    fail("browser credential host preload rejected the save response");
+  }
+  pass("browser credential trusted submit crosses main IPC and saves through the vault");
+
+  const listed = await renderer(win, "window.paseoDesktop.browser.credentials.list()");
+  if (
+    listed?.available !== true ||
+    listed.credentials?.length !== 1 ||
+    listed.credentials[0]?.username !== "maya@example.com"
+  ) {
+    fail(`browser credential host preload returned an invalid list: ${JSON.stringify(listed)}`);
+  }
+  const { createBrowserCredentialVault } = require(PRODUCTION_BROWSER_CREDENTIAL_VAULT_PATH);
+  const reopenedVault = createBrowserCredentialVault({
+    userDataPath: vaultDirectory,
+    cipher: createHarnessCredentialCipher(),
+  });
+  const reopened = await reopenedVault.read(listed.credentials[0].id, listed.credentials[0].scope);
+  if (reopened?.password !== "correct horse battery staple") {
+    fail(`browser credential vault did not survive reopening: ${JSON.stringify(reopened)}`);
+  }
+  pass("browser credential vault persists across a fresh vault instance");
+
+  await guest.executeJavaScript(
+    `(() => {
+      document.getElementById("credential-e2e-username").value = "";
+      document.getElementById("credential-e2e-password").value = "";
+    })()`,
+    true,
+  );
+  credentials.refreshGuest(guest);
+  const offerEvent = await waitForHostCredentialEvent(win, "offer");
+  const filled = await renderer(
+    win,
+    `window.paseoDesktop.browser.credentials.fillOffer(${JSON.stringify({
+      offerId: offerEvent.offerId,
+      credentialId: listed.credentials[0].id,
+    })})`,
+  );
+  const filledValues = await guest.executeJavaScript(
+    `({
+      username: document.getElementById("credential-e2e-username")?.value ?? null,
+      password: document.getElementById("credential-e2e-password")?.value ?? null,
+    })`,
+    true,
+  );
+  if (
+    !filled ||
+    !isDeepStrictEqual(filledValues, {
+      username: "maya@example.com",
+      password: "correct horse battery staple",
+    })
+  ) {
+    fail(
+      `browser credential end-to-end fill failed: filled=${filled} values=${JSON.stringify(filledValues)}`,
+    );
+  }
+  pass("browser credential offer crosses host IPC and fills the real guest inputs");
+
+  const removed = await renderer(
+    win,
+    `window.paseoDesktop.browser.credentials.remove(${JSON.stringify(listed.credentials[0].id)})`,
+  );
+  const afterRemove = await renderer(win, "window.paseoDesktop.browser.credentials.list()");
+  if (!removed || afterRemove?.credentials?.length !== 0) {
+    fail(`browser credential removal failed: ${JSON.stringify({ removed, afterRemove })}`);
+  }
+  pass("browser credential settings IPC removes the persisted entry");
+
+  return [
+    { group: "browser-credentials", check: "main-ipc-save", pass: true },
+    { group: "browser-credentials", check: "vault-reopen", pass: true },
+    { group: "browser-credentials", check: "main-ipc-fill", pass: true },
+    { group: "browser-credentials", check: "main-ipc-remove", pass: true },
+  ];
+}
+
+function createHarnessCredentialCipher() {
+  return {
+    async availability() {
+      return { available: true, reason: null };
+    },
+    async encrypt(value) {
+      return Buffer.from(value, "utf8").toString("base64");
+    },
+    async decrypt(value) {
+      return Buffer.from(value, "base64").toString("utf8");
+    },
+  };
 }
 
 function installBrowserKeyboardSentinels() {
@@ -2798,7 +2986,13 @@ async function runAutomationGroup() {
 
 async function runBrowserCredentialGroup() {
   const channels = require(PRODUCTION_BROWSER_CREDENTIAL_CHANNELS_PATH);
+  const { registerBrowserCredentials } = require(PRODUCTION_BROWSER_CREDENTIAL_INDEX_PATH);
+  const { createBrowserCredentialVault } = require(PRODUCTION_BROWSER_CREDENTIAL_VAULT_PATH);
+  const { PaseoBrowserWebviewRegistry } = require(PRODUCTION_BROWSER_WEBVIEW_REGISTRY_PATH);
   const credentialFixture = await startBrowserCredentialServer();
+  const vaultDirectory = await fsp.mkdtemp(
+    path.join(app.getPath("temp"), "paseo-browser-credential-harness-"),
+  );
   const win = new BrowserWindow({
     width: 800,
     height: 600,
@@ -2806,6 +3000,7 @@ async function runBrowserCredentialGroup() {
     skipTaskbar: true,
     webPreferences: {
       webviewTag: true,
+      preload: PRODUCTION_DESKTOP_PRELOAD_PATH,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -2833,10 +3028,30 @@ async function runBrowserCredentialGroup() {
       sourceUrl: `${credentialFixture.origin}/login`,
     });
     await waitForGuestLoad(guest);
-    return await verifyBrowserCredentialPreload({ channels, guest });
+    const results = await verifyBrowserCredentialPreload({ channels, guest });
+    const registry = new PaseoBrowserWebviewRegistry();
+    registry.registerWebContents({
+      browserId: "capture-harness-browser",
+      hostWebContentsId: win.webContents.id,
+      webContentsId: guest.id,
+    });
+    const credentials = registerBrowserCredentials({
+      registry,
+      vault: createBrowserCredentialVault({
+        userDataPath: vaultDirectory,
+        cipher: createHarnessCredentialCipher(),
+      }),
+    });
+    results.push(
+      ...(await verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirectory, win })),
+    );
+    return results;
   } finally {
     await closeHarnessWindow(win);
     await closeServer(credentialFixture.server);
+    if (path.dirname(vaultDirectory) === path.resolve(app.getPath("temp"))) {
+      await fsp.rm(vaultDirectory, { recursive: true, force: true });
+    }
   }
 }
 

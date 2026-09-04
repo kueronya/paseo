@@ -125,6 +125,32 @@ describe("browser credential vault", () => {
     await expect(vault.list()).resolves.toEqual([]);
   });
 
+  it("keeps encrypted entry metadata removable when encryption becomes unavailable", async () => {
+    let available = true;
+    const vault = createBrowserCredentialVault({
+      userDataPath: await temporaryDirectory(),
+      cipher: {
+        ...testCipher(),
+        async availability() {
+          return available
+            ? { available: true, reason: null }
+            : { available: false, reason: "encryption-unavailable" };
+        },
+      },
+      createId: () => "credential-1",
+      now: () => new Date("2026-08-30T10:00:00.000Z"),
+    });
+    await vault.save({ scope, username: "admin@example.com", password: "secret" });
+
+    available = false;
+
+    await expect(vault.list()).resolves.toEqual([
+      expect.objectContaining({ id: "credential-1", username: null, scope }),
+    ]);
+    await expect(vault.remove("credential-1")).resolves.toBe(true);
+    await expect(vault.list()).resolves.toEqual([]);
+  });
+
   it("keeps healthy credentials usable and an unreadable entry removable", async () => {
     const unreadableUsernames = new Set<string>();
     let nextId = 0;

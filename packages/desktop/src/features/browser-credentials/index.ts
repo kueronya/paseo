@@ -39,10 +39,11 @@ function createElectronCredentialVault(): BrowserCredentialVault {
 
 export function registerBrowserCredentials(input: {
   registry: PaseoBrowserWebviewRegistry;
+  vault?: BrowserCredentialVault;
 }): BrowserCredentials {
   const credentials = new BrowserCredentials({
     registry: input.registry,
-    vault: createElectronCredentialVault(),
+    vault: input.vault ?? createElectronCredentialVault(),
     findGuest: (id) => webContents.fromId(id) as BrowserCredentialGuest | null,
     findHost: (id) => webContents.fromId(id) ?? null,
     reportError: (message, error) => log.warn(`[browser-credentials] ${message}`, { error }),

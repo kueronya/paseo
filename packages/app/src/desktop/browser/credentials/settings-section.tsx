@@ -135,14 +135,25 @@ export function BrowserCredentialsSection() {
         ? "settings.general.browserCredentials.insecureLinux"
         : "settings.general.browserCredentials.encryptionUnavailable";
     content = (
-      <View style={settingsStyles.row}>
-        <View style={settingsStyles.rowContent}>
-          <Text style={settingsStyles.rowTitle}>
-            {t("settings.general.browserCredentials.unavailable")}
-          </Text>
-          <Text style={settingsStyles.rowHint}>{t(unavailableKey)}</Text>
+      <>
+        <View style={settingsStyles.row}>
+          <View style={settingsStyles.rowContent}>
+            <Text style={settingsStyles.rowTitle}>
+              {t("settings.general.browserCredentials.unavailable")}
+            </Text>
+            <Text style={settingsStyles.rowHint}>{t(unavailableKey)}</Text>
+          </View>
         </View>
-      </View>
+        {state.result.credentials.map((credential) => (
+          <CredentialRow
+            key={credential.id}
+            credential={credential}
+            isFirst={false}
+            isRemoving={state.removingId === credential.id}
+            onRemove={removeCredential}
+          />
+        ))}
+      </>
     );
   } else if (state.result.credentials.length === 0) {
     content = (

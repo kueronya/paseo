@@ -67,6 +67,14 @@ function createVault(overrides: Partial<BrowserCredentialVault> = {}): {
   return { state, vault };
 }
 
+function deferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 interface ScheduledTask {
   callback: () => void;
   cancelled: boolean;
@@ -437,6 +445,91 @@ describe("browser credential controller", () => {
     expect(hostMessages).toEqual([]);
   });
 
+  it("does not let discovery replace a save prompt while submission checks the vault", async () => {
+    const releaseAvailability = deferred<void>();
+    const releaseDiscovery = deferred<ReadableBrowserCredentialMetadata[]>();
+    let submissionCanFind = false;
+    const { vault } = createVault({
+      async availability() {
+        await releaseAvailability.promise;
+        return { available: true, reason: null };
+      },
+      find() {
+        return submissionCanFind ? Promise.resolve([]) : releaseDiscovery.promise;
+      },
+    });
+    const { credentials, guest, hostMessages } = createHarness(vault);
+
+    const submission = credentials.submitted(guest, {
+      username: "new@example.com",
+      password: "new-secret",
+    });
+    const discovery = credentials.discover(guest);
+    submissionCanFind = true;
+    releaseAvailability.resolve();
+    await submission;
+    releaseDiscovery.resolve([metadata]);
+    await discovery;
+
+    expect(hostMessages).toEqual([
+      {
+        channel: BROWSER_CREDENTIAL_RENDERER_EVENT_CHANNEL,
+        args: [
+          {
+            type: "save",
+            requestId: "request-1",
+            browserId: "browser-1",
+            username: "new@example.com",
+            isUpdate: false,
+            scopeLabel: "web--branch--project.localhost:6767",
+            path: "/admin",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("lets the latest submission supersede an older in-flight submission", async () => {
+    const releaseFirstAvailability = deferred<{
+      available: true;
+      reason: null;
+    }>();
+    let availabilityCalls = 0;
+    const { vault } = createVault({
+      availability() {
+        availabilityCalls += 1;
+        return availabilityCalls === 1
+          ? releaseFirstAvailability.promise
+          : Promise.resolve({ available: true, reason: null });
+      },
+    });
+    const { credentials, guest, hostMessages } = createHarness(vault);
+
+    const firstSubmission = credentials.submitted(guest, {
+      username: "first@example.com",
+      password: "first-secret",
+    });
+    const latestSubmission = credentials.submitted(guest, {
+      username: "latest@example.com",
+      password: "latest-secret",
+    });
+    await latestSubmission;
+    releaseFirstAvailability.resolve({ available: true, reason: null });
+    await firstSubmission;
+
+    expect(hostMessages).toEqual([
+      {
+        channel: BROWSER_CREDENTIAL_RENDERER_EVENT_CHANNEL,
+        args: [
+          expect.objectContaining({
+            type: "save",
+            username: "latest@example.com",
+          }),
+        ],
+      },
+    ]);
+  });
+
   it("does not retain a submitted password after the prompt expires", async () => {
     const { state, vault } = createVault();
     const { credentials, guest, hostMessages, runScheduled } = createHarness(vault);
@@ -503,5 +596,24 @@ describe("browser credential controller", () => {
     });
 
     expect(hostMessages).toEqual([]);
+  });
+
+  it("lists removable credential metadata when secure storage is unavailable", async () => {
+    const unavailableMetadata = { ...metadata, username: null };
+    const { vault } = createVault({
+      async availability() {
+        return { available: false, reason: "encryption-unavailable" };
+      },
+      async list() {
+        return [unavailableMetadata];
+      },
+    });
+    const { credentials } = createHarness(vault);
+
+    await expect(credentials.list()).resolves.toEqual({
+      available: false,
+      reason: "encryption-unavailable",
+      credentials: [unavailableMetadata],
+    });
   });
 });

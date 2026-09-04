@@ -211,10 +211,10 @@ export function createBrowserCredentialVault(input: {
     availability: () => input.cipher.availability(),
 
     async list(): Promise<BrowserCredentialMetadata[]> {
-      if (!(await encryptionIsAvailable())) {
-        return [];
-      }
       const document = await loadDocument();
+      if (!(await encryptionIsAvailable())) {
+        return document.entries.map((entry) => metadataForEntry(entry, null)).sort(compareMetadata);
+      }
       const entries = await Promise.all(
         document.entries.map(async (entry) => {
           const secret = await tryDecryptEntry(entry);
