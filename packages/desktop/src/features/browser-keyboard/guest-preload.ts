@@ -9,6 +9,8 @@ const SHORTCUT_INPUT_CHANNEL = "paseo:browser-shortcut-input";
 const BROWSER_CREDENTIAL_DISCOVER_CHANNEL = "paseo:browser-credentials:discover";
 const BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL = "paseo:browser-credentials:discover-request";
 const BROWSER_CREDENTIAL_SUBMITTED_CHANNEL = "paseo:browser-credentials:submitted";
+const BROWSER_CREDENTIAL_USERNAME_SUBMITTED_CHANNEL =
+  "paseo:browser-credentials:username-submitted";
 const BROWSER_CREDENTIAL_FILL_CHANNEL = "paseo:browser-credentials:fill";
 const BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL = "paseo:browser-credentials:fill-result";
 
@@ -130,7 +132,20 @@ function normalizeBrowserCredentialPage(urlValue: string): string | null {
 }
 
 function isUsableInput(input: HTMLInputElement): boolean {
-  return !input.disabled && !input.readOnly && input.type !== "hidden";
+  if (input.disabled || input.readOnly || input.hidden || input.type === "hidden") {
+    return false;
+  }
+  const style = window.getComputedStyle(input);
+  const bounds = input.getBoundingClientRect();
+  return (
+    input.getClientRects().length > 0 &&
+    bounds.width > 0 &&
+    bounds.height > 0 &&
+    style.display !== "none" &&
+    style.visibility !== "hidden" &&
+    style.visibility !== "collapse" &&
+    Number(style.opacity) !== 0
+  );
 }
 
 function passwordInputs(root: ParentNode): HTMLInputElement[] {
@@ -181,6 +196,24 @@ function usernameInputForPassword(passwordInput: HTMLInputElement): HTMLInputEle
   return null;
 }
 
+function usernameInputForAccountStep(form: HTMLFormElement): HTMLInputElement | null {
+  const inputs = Array.from(form.querySelectorAll<HTMLInputElement>("input")).filter(isUsableInput);
+  const explicitUsername = inputs.find((input) => hasAutocompleteToken(input, "username"));
+  if (explicitUsername) {
+    return explicitUsername;
+  }
+  const emailInputs = inputs.filter((input) => input.type === "email");
+  if (emailInputs.length === 1) {
+    return emailInputs[0];
+  }
+  const semanticUsernameInputs = inputs.filter(
+    (input) =>
+      (input.type === "text" || input.type === "") &&
+      /(?:user(?:name)?|email|login|account)/i.test(`${input.name}\0${input.id}`),
+  );
+  return semanticUsernameInputs.length === 1 ? semanticUsernameInputs[0] : null;
+}
+
 function setInputValue(input: HTMLInputElement, value: string): void {
   const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
   descriptor?.set?.call(input, value);
@@ -189,10 +222,10 @@ function setInputValue(input: HTMLInputElement, value: string): void {
 }
 
 let lastCredentialDiscoveryKey: string | null = null;
-let discoveryScheduled = false;
+let discoveryTimer: number | null = null;
 
 function discoverCredentials(): void {
-  discoveryScheduled = false;
+  discoveryTimer = null;
   if (!isMainFrame()) {
     return;
   }
@@ -210,11 +243,10 @@ function discoverCredentials(): void {
 }
 
 function scheduleCredentialDiscovery(): void {
-  if (discoveryScheduled) {
-    return;
+  if (discoveryTimer !== null) {
+    window.clearTimeout(discoveryTimer);
   }
-  discoveryScheduled = true;
-  window.setTimeout(discoverCredentials, 0);
+  discoveryTimer = window.setTimeout(discoverCredentials, 75);
 }
 
 function observeCredentialForms(): void {
@@ -227,7 +259,7 @@ function observeCredentialForms(): void {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["autocomplete", "disabled", "readonly", "type"],
+    attributeFilter: ["autocomplete", "class", "disabled", "hidden", "readonly", "style", "type"],
   });
   document.addEventListener(
     "focusin",
@@ -253,16 +285,23 @@ document.addEventListener(
       return;
     }
     const passwordInput = credentialPasswordInput(event.target);
-    if (!passwordInput || passwordInput.value.length === 0) {
+    if (!passwordInput) {
+      if (passwordInputs(event.target).length > 0) {
+        return;
+      }
+      const username = usernameInputForAccountStep(event.target)?.value.trim() ?? "";
+      if (username) {
+        ipcRenderer.send(BROWSER_CREDENTIAL_USERNAME_SUBMITTED_CHANNEL, { username });
+      }
+      return;
+    }
+    if (passwordInput.value.length === 0) {
       return;
     }
     const usernameInput = usernameInputForPassword(passwordInput);
     const username = usernameInput?.value.trim() ?? "";
-    if (!username) {
-      return;
-    }
     ipcRenderer.send(BROWSER_CREDENTIAL_SUBMITTED_CHANNEL, {
-      username,
+      ...(username ? { username } : {}),
       password: passwordInput.value,
     });
   },

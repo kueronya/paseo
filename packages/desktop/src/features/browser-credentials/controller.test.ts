@@ -81,7 +81,10 @@ interface ScheduledTask {
   delayMs: number;
 }
 
-function createHarness(vault: BrowserCredentialVault) {
+function createHarness(
+  vault: BrowserCredentialVault,
+  options: { discoveryIntervalMs?: number; now?: () => number } = {},
+) {
   const registry = new PaseoBrowserWebviewRegistry();
   registry.registerWebContents({
     webContentsId: 7,
@@ -123,8 +126,9 @@ function createHarness(vault: BrowserCredentialVault) {
     findGuest: (id) => (id === guest.id ? guest : null),
     findHost: (id) => (id === host.id ? host : null),
     createId: () => "request-1",
-    now: () => 1_000,
+    now: options.now ?? (() => 1_000),
     schedule,
+    discoveryIntervalMs: options.discoveryIntervalMs ?? 0,
   });
   return {
     credentials,
@@ -220,6 +224,49 @@ describe("browser credential controller", () => {
         args: [{ type: "clear", browserId: "browser-1", promptId: "request-1" }],
       },
     ]);
+  });
+
+  it("coalesces repeated discovery work inside the main-process rate limit", async () => {
+    let discoveryCount = 0;
+    const { vault } = createVault({
+      async find() {
+        discoveryCount += 1;
+        return [];
+      },
+    });
+    const { credentials, guest, runScheduled } = createHarness(vault, {
+      discoveryIntervalMs: 250,
+    });
+
+    await credentials.discover(guest);
+    const secondDiscovery = credentials.discover(guest);
+    const latestDiscovery = credentials.discover(guest);
+
+    expect(discoveryCount).toBe(1);
+    runScheduled(250);
+    await Promise.all([secondDiscovery, latestDiscovery]);
+    expect(discoveryCount).toBe(2);
+  });
+
+  it("cancels rate-limited discovery when the password form disappears", async () => {
+    let discoveryCount = 0;
+    const { vault } = createVault({
+      async find() {
+        discoveryCount += 1;
+        return [];
+      },
+    });
+    const { credentials, guest, runScheduled } = createHarness(vault, {
+      discoveryIntervalMs: 250,
+    });
+
+    await credentials.discover(guest);
+    const queuedDiscovery = credentials.discover(guest);
+    expect(credentials.clearFillOffers(guest)).toBe(true);
+    runScheduled(250);
+    await queuedDiscovery;
+
+    expect(discoveryCount).toBe(1);
   });
 
   it("does not publish a discovery result after the form disappears during guest replacement", async () => {
@@ -424,6 +471,69 @@ describe("browser credential controller", () => {
       },
     ]);
     expect(state.saves).toEqual([{ scope, username: "admin@example.com", password: "secret" }]);
+  });
+
+  it("carries a trusted username submission into a password-only step on the same origin", async () => {
+    const { state, vault } = createVault();
+    const { credentials, guest, hostMessages, setCurrentUrl } = createHarness(vault);
+
+    expect(
+      credentials.rememberUsername(
+        guest,
+        { username: "admin@example.com" },
+        "http://web--branch--project.localhost:6767/account",
+      ),
+    ).toBe(true);
+    setCurrentUrl("http://web--branch--project.localhost:6767/password");
+    await credentials.submitted(guest, { password: "secret" });
+    await credentials.respondToSave(10, { requestId: "request-1", save: true });
+
+    expect(hostMessages[0]).toEqual({
+      channel: BROWSER_CREDENTIAL_RENDERER_EVENT_CHANNEL,
+      args: [
+        expect.objectContaining({
+          type: "save",
+          username: "admin@example.com",
+          path: "/password",
+        }),
+      ],
+    });
+    expect(state.saves).toEqual([
+      {
+        scope: { ...scope, path: "/password" },
+        username: "admin@example.com",
+        password: "secret",
+      },
+    ]);
+  });
+
+  it("does not carry a username submission across origins", async () => {
+    const { vault } = createVault();
+    const { credentials, guest, hostMessages, setCurrentUrl } = createHarness(vault);
+
+    expect(
+      credentials.rememberUsername(
+        guest,
+        { username: "admin@example.com" },
+        "http://web--branch--project.localhost:6767/account",
+      ),
+    ).toBe(true);
+    setCurrentUrl("https://attacker.example/password");
+    await credentials.submitted(guest, { password: "secret" });
+
+    expect(hostMessages).toEqual([]);
+  });
+
+  it("expires a remembered username before accepting a password-only step", async () => {
+    let now = 1_000;
+    const { vault } = createVault();
+    const { credentials, guest, hostMessages } = createHarness(vault, { now: () => now });
+
+    expect(credentials.rememberUsername(guest, { username: "admin@example.com" })).toBe(true);
+    now += 5 * 60 * 1_000 + 1;
+    await credentials.submitted(guest, { password: "secret" });
+
+    expect(hostMessages).toEqual([]);
   });
 
   it("does not prompt when the saved password already matches", async () => {

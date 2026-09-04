@@ -5,6 +5,7 @@ import {
   BROWSER_CREDENTIAL_DISCOVER_CHANNEL,
   BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL,
   BROWSER_CREDENTIAL_SUBMITTED_CHANNEL,
+  BROWSER_CREDENTIAL_USERNAME_SUBMITTED_CHANNEL,
 } from "./channels.js";
 import { BrowserCredentials, type BrowserCredentialGuest } from "./controller.js";
 import { createBrowserCredentialVault, type BrowserCredentialVault } from "./vault.js";
@@ -73,6 +74,12 @@ export function registerBrowserCredentials(input: {
     void credentials
       .submitted(event.sender, rawInput, event.senderFrame.url)
       .catch((error) => log.warn("[browser-credentials] submission handling failed", { error }));
+  });
+  ipcMain.on(BROWSER_CREDENTIAL_USERNAME_SUBMITTED_CHANNEL, (event, rawInput: unknown) => {
+    if (event.senderFrame !== event.sender.mainFrame) {
+      return;
+    }
+    credentials.rememberUsername(event.sender, rawInput, event.senderFrame.url);
   });
   ipcMain.on(BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL, (event, rawInput: unknown) => {
     if (event.senderFrame !== event.sender.mainFrame) {
