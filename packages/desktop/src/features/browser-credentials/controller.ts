@@ -327,8 +327,11 @@ export class BrowserCredentials {
     sourceUrl = guest.getURL(),
   ): Promise<void> {
     const rawSubmitted = readSubmittedCredential(rawInput);
-    const context = rawSubmitted ? this.contextForGuest(guest, sourceUrl) : null;
-    if (!rawSubmitted || !context) {
+    if (!rawSubmitted) {
+      return;
+    }
+    const context = this.contextForGuest(guest, sourceUrl);
+    if (!context) {
       return;
     }
     const browserKey = this.hostBrowserKey(context.host.id, context.browserId);
@@ -339,7 +342,10 @@ export class BrowserCredentials {
       rememberedUsername.scopeKey === context.scope.key
         ? rememberedUsername.username
         : null);
-    this.deletePendingUsername(browserKey);
+    // Keep the account step for password retries until its original expiry.
+    if (rawSubmitted.username !== null || username === null) {
+      this.deletePendingUsername(browserKey);
+    }
     if (!username) {
       return;
     }

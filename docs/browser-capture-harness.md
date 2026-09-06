@@ -29,7 +29,9 @@ It validates the compositor behavior that unit tests cannot see:
   observes credential-relevant input attribute changes, rejects `new-password` and ambiguous
   targets, and requires positive and negative fill acknowledgements from the real guest inputs.
   It also crosses the production main-process IPC controller to save, reopen, fill, list, and
-  remove a persisted credential.
+  remove a persisted credential, including a corrected password retry after an account-first
+  submission. Revealed passwords retain the same targeting rules. The animation regression
+  uses Chromium virtual time so scheduler pauses cannot let an unbounded debounce pass.
 
 Run it with the repo Electron:
 

@@ -148,10 +148,25 @@ function isUsableInput(input: HTMLInputElement): boolean {
   );
 }
 
-function passwordInputs(root: ParentNode): HTMLInputElement[] {
-  return Array.from(root.querySelectorAll<HTMLInputElement>('input[type="password"]')).filter(
-    isUsableInput,
+// Visibility toggles change the input type without changing its credential role.
+const observedPasswordInputs = new WeakSet<HTMLInputElement>();
+
+function isPasswordInput(input: HTMLInputElement): boolean {
+  if (input.type === "password") {
+    observedPasswordInputs.add(input);
+    return true;
+  }
+  return (
+    input.type === "text" &&
+    (observedPasswordInputs.has(input) ||
+      hasAutocompleteToken(input, "current-password") ||
+      hasAutocompleteToken(input, "new-password"))
   );
+}
+
+function passwordInputs(root: ParentNode): HTMLInputElement[] {
+  const inputs = Array.from(root.querySelectorAll<HTMLInputElement>("input"));
+  return inputs.filter(isPasswordInput).filter(isUsableInput);
 }
 
 function hasAutocompleteToken(input: HTMLInputElement, token: string): boolean {
@@ -189,7 +204,7 @@ function usernameInputForPassword(passwordInput: HTMLInputElement): HTMLInputEle
   }
   for (let index = precedingInputs.length - 1; index >= 0; index -= 1) {
     const candidate = precedingInputs[index];
-    if (candidate.type === "text" || candidate.type === "") {
+    if (candidate.type === "text" && !isPasswordInput(candidate)) {
       return candidate;
     }
   }
@@ -244,8 +259,9 @@ function discoverCredentials(): void {
 
 function scheduleCredentialDiscovery(): void {
   if (discoveryTimer !== null) {
-    window.clearTimeout(discoveryTimer);
+    return;
   }
+  // Keep a bounded delay even when unrelated page mutations never stop.
   discoveryTimer = window.setTimeout(discoverCredentials, 75);
 }
 
@@ -254,11 +270,23 @@ function observeCredentialForms(): void {
     return;
   }
   scheduleCredentialDiscovery();
-  const observer = new MutationObserver(scheduleCredentialDiscovery);
+  const observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      if (
+        mutation.attributeName === "type" &&
+        mutation.oldValue?.toLowerCase() === "password" &&
+        mutation.target instanceof HTMLInputElement
+      ) {
+        observedPasswordInputs.add(mutation.target);
+      }
+    }
+    scheduleCredentialDiscovery();
+  });
   observer.observe(document.documentElement, {
     childList: true,
     subtree: true,
     attributes: true,
+    attributeOldValue: true,
     attributeFilter: ["autocomplete", "class", "disabled", "hidden", "readonly", "style", "type"],
   });
   document.addEventListener(

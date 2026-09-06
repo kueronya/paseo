@@ -1869,6 +1869,212 @@ async function clickTrustedGuestElement(guest, send, elementId, label) {
   });
 }
 
+async function verifyRevealedBrowserCredentials({
+  channels,
+  guest,
+  send,
+  discoveries,
+  fillResults,
+  submissions,
+}) {
+  for (const field of [
+    { name: "toggled-password", type: "password", autocomplete: "" },
+    { name: "visible-current-password", type: "text", autocomplete: "current-password" },
+  ]) {
+    const initialDiscoveryCount = discoveries.length;
+    await guest.executeJavaScript(
+      `(() => {
+          const field = ${JSON.stringify(field)};
+          const form = document.createElement("form");
+          form.id = "credential-revealed-form";
+          form.innerHTML = [
+            '<input id="credential-revealed-username" autocomplete="username">',
+            '<input id="credential-revealed-password">',
+            '<button id="credential-revealed-submit" type="submit">Sign in</button>',
+          ].join("");
+          const password = form.querySelector("#credential-revealed-password");
+          password.type = field.type;
+          password.autocomplete = field.autocomplete;
+          form.addEventListener("submit", event => event.preventDefault());
+          document.body.appendChild(form);
+        })()`,
+      true,
+    );
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL);
+    await waitForCredentialMessages(discoveries, initialDiscoveryCount + 1, field.name);
+    const revealedDiscoveryCount = discoveries.length;
+    await guest.executeJavaScript(
+      'document.getElementById("credential-revealed-password").type = "text"',
+      true,
+    );
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL);
+    await waitForCredentialMessages(discoveries, revealedDiscoveryCount + 1, field.name);
+    if (discoveries.at(-1)?.hasPassword !== true) {
+      fail(`automation ${field.name} was not recognized after revealing the password`);
+    }
+
+    const offerId = `credential-harness-${field.name}`;
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_FILL_CHANNEL, {
+      offerId,
+      url: guest.getURL(),
+      username: "maya@example.com",
+      password: "revealed-password",
+    });
+    const fillResult = await waitForCredentialMessage(
+      fillResults,
+      (result) => result.offerId === offerId,
+      field.name,
+    );
+    if (!isDeepStrictEqual(fillResult, { offerId, filled: true })) {
+      fail(`automation ${field.name} rejected the fill: ${JSON.stringify(fillResult)}`);
+    }
+    const submissionCount = submissions.length;
+    await clickTrustedGuestElement(guest, send, "credential-revealed-submit", field.name);
+    await waitForCredentialMessages(submissions, submissionCount + 1, field.name);
+    if (
+      !isDeepStrictEqual(submissions.at(-1), {
+        username: "maya@example.com",
+        password: "revealed-password",
+      })
+    ) {
+      fail(`automation ${field.name} did not submit the filled credentials`);
+    }
+    await guest.executeJavaScript(
+      'document.getElementById("credential-revealed-form").remove()',
+      true,
+    );
+  }
+  pass("automation revealed passwords remain discoverable, fillable, and saveable");
+
+  for (const formCase of [
+    {
+      name: "revealed-new-password",
+      passwordMarkup: '<input type="password" autocomplete="new-password">',
+      expectedValues: [""],
+    },
+    {
+      name: "revealed-ambiguous-passwords",
+      passwordMarkup: '<input type="password"><input type="password">',
+      expectedValues: ["", ""],
+    },
+  ]) {
+    const discoveryCount = discoveries.length;
+    await guest.executeJavaScript(
+      `(() => {
+      const form = document.createElement("form");
+      form.id = "credential-revealed-form";
+      form.innerHTML = '<input autocomplete="username" value="maya@example.com">' +
+        ${JSON.stringify(formCase.passwordMarkup)} +
+        '<button id="credential-revealed-submit" type="submit">Sign in</button>';
+      form.addEventListener("submit", event => event.preventDefault());
+      document.body.appendChild(form);
+      for (const input of form.querySelectorAll('input[type="password"]')) {
+        input.dataset.password = "true";
+        input.type = "text";
+      }
+    })()`,
+      true,
+    );
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL);
+    await waitForCredentialMessages(discoveries, discoveryCount + 1, formCase.name);
+    if (discoveries.at(-1)?.hasPassword !== false) {
+      fail(`automation ${formCase.name} offered credentials`);
+    }
+    const submissionCount = submissions.length;
+    await clickTrustedGuestElement(guest, send, "credential-revealed-submit", formCase.name);
+    const offerId = `credential-harness-${formCase.name}`;
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_FILL_CHANNEL, {
+      offerId,
+      url: guest.getURL(),
+      username: "maya@example.com",
+      password: "must-not-fill",
+    });
+    const fillResult = await waitForCredentialMessage(
+      fillResults,
+      (result) => result.offerId === offerId,
+      formCase.name,
+    );
+    const values = await guest.executeJavaScript(
+      'Array.from(document.querySelectorAll("#credential-revealed-form [data-password]"), input => input.value)',
+      true,
+    );
+    if (
+      !isDeepStrictEqual(
+        { fillResult, values, submissions: submissions.slice(submissionCount) },
+        {
+          fillResult: { offerId, filled: false },
+          values: formCase.expectedValues,
+          submissions: [],
+        },
+      )
+    ) {
+      fail(`automation ${formCase.name} accepted credentials for an ineligible form`);
+    }
+    await guest.executeJavaScript(
+      'document.getElementById("credential-revealed-form").remove()',
+      true,
+    );
+  }
+  pass("automation revealing passwords preserves signup and ambiguous-target exclusions");
+}
+
+async function verifyCredentialDiscoveryDuringAnimation({ channels, guest }) {
+  const discoveries = [];
+  const onDiscover = (event, payload) => {
+    if (event.sender.id === guest.id) {
+      discoveries.push(payload);
+    }
+  };
+  let finishBudget;
+  const budgetExpired = new Promise((resolve) => {
+    finishBudget = resolve;
+  });
+  const onDebuggerMessage = (_event, method) => {
+    if (method === "Emulation.virtualTimeBudgetExpired") {
+      finishBudget();
+    }
+  };
+  ipcMain.on(channels.BROWSER_CREDENTIAL_DISCOVER_CHANNEL, onDiscover);
+  guest.debugger.on("message", onDebuggerMessage);
+  try {
+    await guest.executeJavaScript('document.getElementById("credential-e2e-form").remove()', true);
+    guest.mainFrame.send(channels.BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL);
+    await waitForCredentialMessage(
+      discoveries,
+      (event) => event.hasPassword === false,
+      "empty page",
+    );
+    const send = await attachAutomationDebugger(guest);
+    await send("Emulation.setVirtualTimePolicy", { policy: "pause" });
+    await guest.executeJavaScript(
+      `(() => {
+      const form = document.createElement("form");
+      form.id = "credential-animation-form";
+      form.innerHTML = '<input type="password"><span id="credential-animation-indicator"></span>';
+      document.body.appendChild(form);
+      const indicator = document.getElementById("credential-animation-indicator");
+      let ticks = 0;
+      window.credentialAnimationTimer = setInterval(() => {
+        indicator.className = "frame-" + (++ticks % 2);
+      }, 16);
+    })()`,
+      true,
+    );
+    await send("Emulation.setVirtualTimePolicy", { policy: "advance", budget: 1000 });
+    await withTimeout(budgetExpired, "credential discovery virtual time budget");
+    await waitForCredentialMessage(
+      discoveries,
+      (event) => event.hasPassword === true,
+      "password discovery during continuous animation",
+    );
+    pass("browser credential discovery runs while unrelated DOM animation continues");
+  } finally {
+    ipcMain.removeListener(channels.BROWSER_CREDENTIAL_DISCOVER_CHANNEL, onDiscover);
+    guest.debugger.removeListener("message", onDebuggerMessage);
+    await guest.executeJavaScript("clearInterval(window.credentialAnimationTimer)", true);
+  }
+}
+
 async function verifyBrowserCredentialPreload({ channels, guest }) {
   const discoveries = [];
   const fillResults = [];
@@ -2192,6 +2398,15 @@ async function verifyBrowserCredentialPreload({ channels, guest }) {
     }
     pass("automation credential fill reports a missing target to main");
 
+    await verifyRevealedBrowserCredentials({
+      channels,
+      guest,
+      send,
+      discoveries,
+      fillResults,
+      submissions,
+    });
+
     return [
       { group: "automation", check: "credential-refresh-rediscovery", pass: true },
       { group: "automation", check: "credential-form-removal", pass: true },
@@ -2203,6 +2418,8 @@ async function verifyBrowserCredentialPreload({ channels, guest }) {
       { group: "automation", check: "credential-css-hidden-password", pass: true },
       { group: "automation", check: "credential-ambiguous-password-rejected", pass: true },
       { group: "automation", check: "credential-fill-rejected", pass: true },
+      { group: "automation", check: "credential-revealed-password", pass: true },
+      { group: "automation", check: "credential-revealed-password-exclusions", pass: true },
     ];
   } finally {
     ipcMain.removeListener(channels.BROWSER_CREDENTIAL_DISCOVER_CHANNEL, onDiscover);
@@ -2252,7 +2469,7 @@ async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirect
     `(() => {
       const form = document.getElementById("credential-e2e-form");
       form.innerHTML = [
-        '<input id="credential-e2e-password" type="password" autocomplete="current-password" value="correct horse battery staple">',
+        '<input id="credential-e2e-password" type="password" autocomplete="current-password" value="incorrect first attempt">',
         '<button id="credential-e2e-password-submit" type="submit">Sign in</button>',
       ].join("");
     })()`,
@@ -2265,7 +2482,29 @@ async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirect
     "browser credential end-to-end password-step submit button",
   );
 
+  const firstSaveEvent = await waitForHostCredentialEvent(win, "save");
+  await renderer(win, "window.browserCredentialHarnessEvents = []");
+  await guest.executeJavaScript(
+    'document.getElementById("credential-e2e-password").value = "correct horse battery staple"',
+    true,
+  );
+  await clickTrustedGuestElement(
+    guest,
+    send,
+    "credential-e2e-password-submit",
+    "browser credential password retry submit button",
+  );
   const saveEvent = await waitForHostCredentialEvent(win, "save");
+  const staleSaveAccepted = await renderer(
+    win,
+    `window.paseoDesktop.browser.credentials.respondToSave(${JSON.stringify({
+      requestId: firstSaveEvent.requestId,
+      save: true,
+    })})`,
+  );
+  if (staleSaveAccepted || saveEvent.requestId === firstSaveEvent.requestId) {
+    fail("browser credential password retry did not invalidate the first save request");
+  }
   if (saveEvent.username !== "maya@example.com" || saveEvent.path !== "/login") {
     fail(`browser credential host received an invalid save event: ${JSON.stringify(saveEvent)}`);
   }
@@ -2279,7 +2518,9 @@ async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirect
   if (!saved) {
     fail("browser credential host preload rejected the save response");
   }
-  pass("browser credential account-first submit crosses main IPC and saves through the vault");
+  pass(
+    "browser credential account-first password retry replaces the pending save through main IPC",
+  );
 
   const listed = await renderer(win, "window.paseoDesktop.browser.credentials.list()");
   if (
@@ -2352,7 +2593,7 @@ async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirect
   pass("browser credential settings IPC removes the persisted entry");
 
   return [
-    { group: "browser-credentials", check: "main-ipc-account-first-save", pass: true },
+    { group: "browser-credentials", check: "main-ipc-account-first-retry-save", pass: true },
     { group: "browser-credentials", check: "vault-reopen", pass: true },
     { group: "browser-credentials", check: "main-ipc-fill", pass: true },
     { group: "browser-credentials", check: "main-ipc-remove", pass: true },
@@ -3139,6 +3380,9 @@ async function runBrowserCredentialGroup() {
     results.push(
       ...(await verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirectory, win })),
     );
+    // Virtual time stays paused after this final check; the guest is closed below.
+    await verifyCredentialDiscoveryDuringAnimation({ channels, guest });
+    results.push({ group: "browser-credentials", check: "discovery-during-animation", pass: true });
     return results;
   } finally {
     await closeHarnessWindow(win);

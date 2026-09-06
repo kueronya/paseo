@@ -83,7 +83,7 @@ interface ScheduledTask {
 
 function createHarness(
   vault: BrowserCredentialVault,
-  options: { discoveryIntervalMs?: number; now?: () => number } = {},
+  options: { discoveryIntervalMs?: number; now?: () => number; createId?: () => string } = {},
 ) {
   const registry = new PaseoBrowserWebviewRegistry();
   registry.registerWebContents({
@@ -125,7 +125,7 @@ function createHarness(
     vault,
     findGuest: (id) => (id === guest.id ? guest : null),
     findHost: (id) => (id === host.id ? host : null),
-    createId: () => "request-1",
+    createId: options.createId ?? (() => "request-1"),
     now: options.now ?? (() => 1_000),
     schedule,
     discoveryIntervalMs: options.discoveryIntervalMs ?? 0,
@@ -504,6 +504,64 @@ describe("browser credential controller", () => {
         username: "admin@example.com",
         password: "secret",
       },
+    ]);
+  });
+
+  it("replaces the first save prompt with the latest password-only retry", async () => {
+    const { state, vault } = createVault();
+    let nextId = 0;
+    const { credentials, guest, hostMessages, setCurrentUrl } = createHarness(vault, {
+      createId: () => `request-${++nextId}`,
+    });
+
+    expect(credentials.rememberUsername(guest, { username: "admin@example.com" })).toBe(true);
+    setCurrentUrl("http://web--branch--project.localhost:6767/password");
+    await credentials.submitted(guest, { password: "incorrect-attempt" });
+    await credentials.submitted(guest, { password: "corrected-password" });
+
+    expect(hostMessages.at(-1)).toEqual({
+      channel: BROWSER_CREDENTIAL_RENDERER_EVENT_CHANNEL,
+      args: [
+        {
+          type: "save",
+          requestId: "request-2",
+          browserId: "browser-1",
+          username: "admin@example.com",
+          isUpdate: false,
+          scopeLabel: scope.label,
+          path: "/password",
+        },
+      ],
+    });
+    await expect(
+      credentials.respondToSave(10, { requestId: "request-1", save: true }),
+    ).resolves.toBe(false);
+    await expect(
+      credentials.respondToSave(10, { requestId: "request-2", save: true }),
+    ).resolves.toBe(true);
+    expect(state.saves).toEqual([
+      {
+        scope: { ...scope, path: "/password" },
+        username: "admin@example.com",
+        password: "corrected-password",
+      },
+    ]);
+  });
+
+  it("keeps the account for a password retry after dismissing the first save prompt", async () => {
+    const { state, vault } = createVault();
+    const { credentials, guest } = createHarness(vault);
+
+    expect(credentials.rememberUsername(guest, { username: "admin@example.com" })).toBe(true);
+    await credentials.submitted(guest, { password: "incorrect-attempt" });
+    expect(credentials.dismiss(10, { requestId: "request-1" })).toBe(true);
+    await credentials.submitted(guest, { password: "corrected-password" });
+    await expect(
+      credentials.respondToSave(10, { requestId: "request-1", save: true }),
+    ).resolves.toBe(true);
+
+    expect(state.saves).toEqual([
+      { scope, username: "admin@example.com", password: "corrected-password" },
     ]);
   });
 
