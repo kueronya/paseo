@@ -124,7 +124,9 @@ describe("saved browser credentials settings", () => {
     });
 
     expect(container.textContent).toContain("maya@example.com");
-    expect(toast.error).toHaveBeenCalledWith("Couldn't remove saved credentials");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+      "Couldn't remove saved credentials",
+    );
 
     await act(async () => {
       buttonWithText(container, "Remove").click();
@@ -135,6 +137,7 @@ describe("saved browser credentials settings", () => {
     expect(remove).toHaveBeenCalledTimes(2);
     expect(container.textContent).not.toContain("maya@example.com");
     expect(container.textContent).toContain("No saved credentials");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(toast.show).toHaveBeenCalledWith("Saved credentials removed", {
       variant: "success",
     });

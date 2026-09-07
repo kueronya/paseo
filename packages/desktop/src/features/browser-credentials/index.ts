@@ -54,17 +54,8 @@ export function registerBrowserCredentials(input: {
     if (event.senderFrame !== event.sender.mainFrame) {
       return;
     }
-    if (
-      typeof rawInput === "object" &&
-      rawInput !== null &&
-      !Array.isArray(rawInput) &&
-      (rawInput as Record<string, unknown>).hasPassword === false
-    ) {
-      credentials.clearFillOffers(event.sender);
-      return;
-    }
     void credentials
-      .discover(event.sender, event.senderFrame.url)
+      .discover(event.sender, rawInput, event.senderFrame.url)
       .catch((error) => log.warn("[browser-credentials] discovery failed", { error }));
   });
   ipcMain.on(BROWSER_CREDENTIAL_SUBMITTED_CHANNEL, (event, rawInput: unknown) => {

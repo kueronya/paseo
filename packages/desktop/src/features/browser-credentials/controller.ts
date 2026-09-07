@@ -4,6 +4,9 @@ import {
   BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL,
   BROWSER_CREDENTIAL_FILL_CHANNEL,
   BROWSER_CREDENTIAL_RENDERER_EVENT_CHANNEL,
+  BrowserCredentialDiscoverySchema,
+  MAX_BROWSER_CREDENTIAL_USERNAME_LENGTH,
+  type BrowserCredentialUsernameTarget,
 } from "./channels.js";
 import {
   browserCredentialScopesEqual,
@@ -17,7 +20,6 @@ import type {
   ReadableBrowserCredentialMetadata,
 } from "./vault.js";
 
-const MAX_USERNAME_LENGTH = 1_000;
 const MAX_PASSWORD_LENGTH = 10_000;
 const PENDING_REQUEST_TTL_MS = 5 * 60 * 1_000;
 const FILL_RESULT_TIMEOUT_MS = 5_000;
@@ -47,6 +49,14 @@ interface PendingFillOffer {
   hostWebContentsId: number;
   scope: BrowserCredentialScope;
   credentialIds: Set<string>;
+  accountUsername: string | null;
+}
+
+interface CredentialDiscoveryContext {
+  browserKey: string;
+  guest: BrowserCredentialGuest;
+  sourceUrl: string;
+  usernameTarget: BrowserCredentialUsernameTarget;
 }
 
 interface PendingFillAttempt {
@@ -115,7 +125,7 @@ function readSubmittedCredential(input: unknown): SubmittedCredential | null {
   }
   const username = typeof record.username === "string" ? record.username.trim() : null;
   if (
-    (username !== null && username.length > MAX_USERNAME_LENGTH) ||
+    (username !== null && username.length > MAX_BROWSER_CREDENTIAL_USERNAME_LENGTH) ||
     record.password.length === 0 ||
     record.password.length > MAX_PASSWORD_LENGTH
   ) {
@@ -133,7 +143,9 @@ function readSubmittedUsername(input: unknown): string | null {
     return null;
   }
   const normalized = username.trim();
-  return normalized.length > 0 && normalized.length <= MAX_USERNAME_LENGTH ? normalized : null;
+  return normalized.length > 0 && normalized.length <= MAX_BROWSER_CREDENTIAL_USERNAME_LENGTH
+    ? normalized
+    : null;
 }
 
 function readRequestChoice(
@@ -205,7 +217,19 @@ export class BrowserCredentials {
     },
   ) {}
 
-  public async discover(guest: BrowserCredentialGuest, sourceUrl = guest.getURL()): Promise<void> {
+  public async discover(
+    guest: BrowserCredentialGuest,
+    rawInput: unknown,
+    sourceUrl = guest.getURL(),
+  ): Promise<void> {
+    const parsed = BrowserCredentialDiscoverySchema.safeParse(rawInput);
+    if (!parsed.success) {
+      return;
+    }
+    if (!parsed.data.hasPassword) {
+      this.clearFillOffers(guest);
+      return;
+    }
     const context = this.contextForGuest(guest, sourceUrl);
     if (!context) {
       return;
@@ -225,18 +249,16 @@ export class BrowserCredentials {
       lastStartedAt === undefined
         ? 0
         : Math.min(intervalMs, Math.max(0, lastStartedAt + intervalMs - this.now()));
+    const discovery = { browserKey, guest, sourceUrl, usernameTarget: parsed.data.usernameTarget };
     if (remainingMs > 0) {
-      return this.scheduleDiscovery(browserKey, guest, sourceUrl, remainingMs);
+      return this.scheduleDiscovery(discovery, remainingMs);
     }
     this.cancelScheduledDiscovery(browserKey);
-    return this.executeDiscovery(browserKey, guest, sourceUrl);
+    return this.executeDiscovery(discovery);
   }
 
-  private async executeDiscovery(
-    browserKey: string,
-    guest: BrowserCredentialGuest,
-    sourceUrl: string,
-  ): Promise<void> {
+  private async executeDiscovery(discovery: CredentialDiscoveryContext): Promise<void> {
+    const { browserKey, guest, sourceUrl, usernameTarget } = discovery;
     const context = this.contextForGuest(guest, sourceUrl);
     if (
       !context ||
@@ -248,14 +270,32 @@ export class BrowserCredentials {
     ) {
       return;
     }
+    let accountUsername: string | null = null;
+    if (usernameTarget.kind === "fixed") {
+      accountUsername = usernameTarget.username;
+    } else if (usernameTarget.kind === "absent") {
+      const remembered = this.pendingUsernamesByBrowser.get(browserKey);
+      if (
+        !remembered ||
+        remembered.scopeKind !== context.scope.kind ||
+        remembered.scopeKey !== context.scope.key
+      ) {
+        return;
+      }
+      accountUsername = remembered.username;
+    }
     this.discoveryStartedAtByBrowser.set(browserKey, this.now());
     const discoveryToken = Symbol("browser-credential-discovery");
     this.discoveryTokensByBrowser.set(browserKey, discoveryToken);
     try {
-      const credentials = await this.input.vault.find(context.scope);
+      const entries = await this.input.vault.find(context.scope);
       if (this.discoveryTokensByBrowser.get(browserKey) !== discoveryToken) {
         return;
       }
+      const credentials =
+        accountUsername === null
+          ? entries
+          : entries.filter((entry) => entry.username === accountUsername);
       if (credentials.length === 0) {
         return;
       }
@@ -268,6 +308,7 @@ export class BrowserCredentials {
         hostWebContentsId: context.host.id,
         scope: context.scope,
         credentialIds: new Set(credentials.map((entry) => entry.id)),
+        accountUsername,
       });
       this.scheduleFillExpiration(offerId);
       context.host.send(BROWSER_CREDENTIAL_RENDERER_EVENT_CHANNEL, {
@@ -284,12 +325,8 @@ export class BrowserCredentials {
     }
   }
 
-  private scheduleDiscovery(
-    browserKey: string,
-    guest: BrowserCredentialGuest,
-    sourceUrl: string,
-    delayMs: number,
-  ): Promise<void> {
+  private scheduleDiscovery(discovery: CredentialDiscoveryContext, delayMs: number): Promise<void> {
+    const { browserKey } = discovery;
     const existing = this.scheduledDiscoveriesByBrowser.get(browserKey);
     existing?.cancel();
     existing?.resolve();
@@ -305,7 +342,7 @@ export class BrowserCredentials {
           return;
         }
         this.scheduledDiscoveriesByBrowser.delete(browserKey);
-        void this.executeDiscovery(browserKey, guest, sourceUrl).then(resolve, reject);
+        void this.executeDiscovery(discovery).then(resolve, reject);
       }, delayMs);
       this.scheduledDiscoveriesByBrowser.set(browserKey, scheduled);
     });
@@ -417,6 +454,7 @@ export class BrowserCredentials {
     if (!username || !context) {
       return false;
     }
+    this.clearFillOffers(guest);
     const browserKey = this.hostBrowserKey(context.host.id, context.browserId);
     this.deletePendingUsername(browserKey);
     const pending: PendingUsername = {
@@ -479,6 +517,7 @@ export class BrowserCredentials {
       url: target.expectedPage,
       username: credential.username,
       password: credential.password,
+      accountUsername: offer.accountUsername,
     });
     if (!(await fillResult)) {
       return false;

@@ -27,6 +27,8 @@ const metadata: ReadableBrowserCredentialMetadata = {
   lastUsedAt: null,
 };
 
+const editableDiscovery = { hasPassword: true, usernameTarget: { kind: "editable" } };
+
 interface VaultState {
   markedIds: string[];
   removals: string[];
@@ -164,6 +166,69 @@ async function waitForGuestMessage(
 }
 
 describe("browser credential controller", () => {
+  it.each([{ kind: "absent" }, { kind: "fixed", username: metadata.username }])(
+    "binds $kind username offers to the page account",
+    async (usernameTarget) => {
+      const other = { ...metadata, id: "credential-2", username: "other@example.com" };
+      const { vault } = createVault({
+        async find() {
+          return [metadata, other];
+        },
+      });
+      const { credentials, guest, hostMessages, guestMessages } = createHarness(vault);
+      credentials.rememberUsername(guest, { username: metadata.username });
+
+      await credentials.discover(guest, { hasPassword: true, usernameTarget });
+
+      expect(hostMessages.at(-1)?.args).toEqual([
+        expect.objectContaining({
+          accounts: [{ credentialId: metadata.id, username: metadata.username }],
+        }),
+      ]);
+      await expect(
+        credentials.fill(10, { offerId: "request-1", credentialId: other.id }),
+      ).resolves.toBe(false);
+      expect(guestMessages).toEqual([]);
+    },
+  );
+
+  it("does not offer a password-only fill without a known account on that origin", async () => {
+    const { vault } = createVault({
+      async find() {
+        return [metadata];
+      },
+    });
+    const { credentials, guest, hostMessages, setCurrentUrl } = createHarness(vault);
+    const discovery = { hasPassword: true, usernameTarget: { kind: "absent" } };
+    await credentials.discover(guest, discovery);
+    credentials.rememberUsername(guest, { username: metadata.username });
+    setCurrentUrl("https://another.example/admin");
+    await credentials.discover(guest, discovery);
+    expect(hostMessages).toEqual([]);
+  });
+
+  it("invalidates a fill when a different account is submitted during decryption", async () => {
+    const read = deferred<BrowserCredentialSecret>();
+    const { vault } = createVault({
+      async find() {
+        return [metadata];
+      },
+      read() {
+        return read.promise;
+      },
+    });
+    const { credentials, guest, guestMessages } = createHarness(vault);
+    credentials.rememberUsername(guest, { username: metadata.username });
+    await credentials.discover(guest, { hasPassword: true, usernameTarget: { kind: "absent" } });
+
+    const fill = credentials.fill(10, { offerId: "request-1", credentialId: metadata.id });
+    credentials.rememberUsername(guest, { username: "other@example.com" });
+    read.resolve({ ...metadata, password: "secret" });
+
+    await expect(fill).resolves.toBe(false);
+    expect(guestMessages).toEqual([]);
+  });
+
   it("offers only account metadata to the renderer", async () => {
     const { vault } = createVault({
       async find() {
@@ -172,7 +237,7 @@ describe("browser credential controller", () => {
     });
     const { credentials, guest, hostMessages } = createHarness(vault);
 
-    await credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
 
     expect(hostMessages).toEqual([
       {
@@ -202,8 +267,8 @@ describe("browser credential controller", () => {
     });
     const { credentials, guest, hostMessages } = createHarness(vault);
 
-    await credentials.discover(guest);
-    await credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
+    await credentials.discover(guest, editableDiscovery);
 
     expect(hostMessages).toEqual([
       {
@@ -238,9 +303,9 @@ describe("browser credential controller", () => {
       discoveryIntervalMs: 250,
     });
 
-    await credentials.discover(guest);
-    const secondDiscovery = credentials.discover(guest);
-    const latestDiscovery = credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
+    const secondDiscovery = credentials.discover(guest, editableDiscovery);
+    const latestDiscovery = credentials.discover(guest, editableDiscovery);
 
     expect(discoveryCount).toBe(1);
     runScheduled(250);
@@ -260,8 +325,8 @@ describe("browser credential controller", () => {
       discoveryIntervalMs: 250,
     });
 
-    await credentials.discover(guest);
-    const queuedDiscovery = credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
+    const queuedDiscovery = credentials.discover(guest, editableDiscovery);
     expect(credentials.clearFillOffers(guest)).toBe(true);
     runScheduled(250);
     await queuedDiscovery;
@@ -281,7 +346,7 @@ describe("browser credential controller", () => {
     });
     const { credentials, guest, hostMessages, registry } = createHarness(vault);
 
-    const discovery = credentials.discover(guest);
+    const discovery = credentials.discover(guest, editableDiscovery);
     registry.registerWebContents({
       webContentsId: 8,
       browserId: "browser-1",
@@ -305,7 +370,7 @@ describe("browser credential controller", () => {
       },
     });
     const { credentials, guest, guestMessages, setCurrentUrl } = createHarness(vault);
-    await credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
     setCurrentUrl("http://web--branch--project.localhost:6767/client/login");
 
     await expect(
@@ -327,7 +392,7 @@ describe("browser credential controller", () => {
       },
     });
     const { credentials, guest, guestMessages, setCurrentUrl } = createHarness(vault);
-    await credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
 
     const fill = credentials.fill(10, {
       offerId: "request-1",
@@ -350,7 +415,7 @@ describe("browser credential controller", () => {
       },
     });
     const { credentials, guest, guestMessages } = createHarness(vault);
-    await credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
 
     const fill = credentials.fill(10, {
       offerId: "request-1",
@@ -363,6 +428,7 @@ describe("browser credential controller", () => {
         url: "http://web--branch--project.localhost:6767/admin",
         username: "admin@example.com",
         password: "secret",
+        accountUsername: null,
       },
     ]);
     expect(state.markedIds).toEqual([]);
@@ -382,7 +448,7 @@ describe("browser credential controller", () => {
       },
     });
     const { credentials, guest, guestMessages } = createHarness(vault);
-    await credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
 
     const fill = credentials.fill(10, {
       offerId: "request-1",
@@ -405,7 +471,7 @@ describe("browser credential controller", () => {
       },
     });
     const { credentials, guest, guestMessages, runScheduled } = createHarness(vault);
-    await credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
 
     const fill = credentials.fill(10, {
       offerId: "request-1",
@@ -425,7 +491,7 @@ describe("browser credential controller", () => {
       },
     });
     const { credentials, guest, hostMessages, runScheduled } = createHarness(vault);
-    await credentials.discover(guest);
+    await credentials.discover(guest, editableDiscovery);
 
     runScheduled(5 * 60 * 1_000);
 
@@ -632,7 +698,7 @@ describe("browser credential controller", () => {
       username: "new@example.com",
       password: "new-secret",
     });
-    const discovery = credentials.discover(guest);
+    const discovery = credentials.discover(guest, editableDiscovery);
     submissionCanFind = true;
     releaseAvailability.resolve();
     await submission;

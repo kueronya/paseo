@@ -7,17 +7,17 @@ import { getDesktopHost, type DesktopBrowserCredentialMetadata } from "@/desktop
 import { SettingsSection } from "@/screens/settings/settings-section";
 import { settingsStyles } from "@/styles/settings";
 import { confirmDialog } from "@/utils/confirm-dialog";
-import { reduceBrowserCredentials } from "./settings-model";
+import { reduceBrowserCredentials, type BrowserCredentialRemovalStatus } from "./settings-model";
 
 function CredentialRow({
   credential,
   isFirst,
-  isRemoving,
+  removalStatus,
   onRemove,
 }: {
   credential: DesktopBrowserCredentialMetadata;
   isFirst: boolean;
-  isRemoving: boolean;
+  removalStatus: BrowserCredentialRemovalStatus | undefined;
   onRemove: (credential: DesktopBrowserCredentialMetadata) => void;
 }) {
   const { t } = useTranslation();
@@ -31,8 +31,13 @@ function CredentialRow({
           {credential.scope.label}
           {credential.scope.path}
         </Text>
+        {removalStatus === "error" ? (
+          <Text style={settingsStyles.rowError} accessibilityRole="alert">
+            {t("settings.general.browserCredentials.removeFailed")}
+          </Text>
+        ) : null}
       </View>
-      <Button variant="outline" size="sm" loading={isRemoving} onPress={remove}>
+      <Button variant="outline" size="sm" loading={removalStatus === "pending"} onPress={remove}>
         {t("settings.general.browserCredentials.remove")}
       </Button>
     </View>
@@ -75,7 +80,7 @@ export function BrowserCredentialsSection() {
 
   const removeCredential = useCallback(
     async (credential: DesktopBrowserCredentialMetadata) => {
-      if (state.status !== "ready" || state.removingId) {
+      if (state.status !== "ready" || Object.values(state.removalsById).includes("pending")) {
         return;
       }
       const confirmed = await confirmDialog({
@@ -101,7 +106,6 @@ export function BrowserCredentialsSection() {
         toast.show(t("settings.general.browserCredentials.removed"), { variant: "success" });
       } catch {
         dispatch({ type: "removeFinished", id: credential.id, removed: false });
-        toast.error(t("settings.general.browserCredentials.removeFailed"));
       }
     },
     [state, t, toast],
@@ -149,7 +153,7 @@ export function BrowserCredentialsSection() {
             key={credential.id}
             credential={credential}
             isFirst={false}
-            isRemoving={state.removingId === credential.id}
+            removalStatus={state.removalsById[credential.id]}
             onRemove={removeCredential}
           />
         ))}
@@ -174,7 +178,7 @@ export function BrowserCredentialsSection() {
         key={credential.id}
         credential={credential}
         isFirst={index === 0}
-        isRemoving={state.removingId === credential.id}
+        removalStatus={state.removalsById[credential.id]}
         onRemove={removeCredential}
       />
     ));

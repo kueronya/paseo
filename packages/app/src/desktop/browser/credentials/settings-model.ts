@@ -1,12 +1,14 @@
 import type { DesktopBrowserCredentialListResult } from "@/desktop/host";
 
+export type BrowserCredentialRemovalStatus = "pending" | "error";
+
 export type BrowserCredentialsState =
   | { status: "loading" }
   | { status: "error" }
   | {
       status: "ready";
       result: DesktopBrowserCredentialListResult;
-      removingId: string | null;
+      removalsById: Record<string, BrowserCredentialRemovalStatus | undefined>;
     };
 
 export type BrowserCredentialsAction =
@@ -24,18 +26,26 @@ export function reduceBrowserCredentials(
     case "loadStarted":
       return { status: "loading" };
     case "loaded":
-      return { status: "ready", result: action.result, removingId: null };
+      return { status: "ready", result: action.result, removalsById: {} };
     case "failed":
       return { status: "error" };
     case "removeStarted":
-      return state.status === "ready" ? { ...state, removingId: action.id } : state;
-    case "removeFinished":
+      return state.status === "ready"
+        ? { ...state, removalsById: { ...state.removalsById, [action.id]: "pending" } }
+        : state;
+    case "removeFinished": {
       if (state.status !== "ready") {
         return state;
       }
+      const removalsById = { ...state.removalsById };
+      if (action.removed) {
+        delete removalsById[action.id];
+      } else {
+        removalsById[action.id] = "error";
+      }
       return {
         ...state,
-        removingId: null,
+        removalsById,
         result: action.removed
           ? {
               ...state.result,
@@ -43,5 +53,6 @@ export function reduceBrowserCredentials(
             }
           : state.result,
       };
+    }
   }
 }
