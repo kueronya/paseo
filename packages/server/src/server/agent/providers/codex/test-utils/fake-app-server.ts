@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import type { AgentSession, AgentStreamEvent } from "../../../agent-sdk-types.js";
 
 type JsonObject = Record<string, unknown>;
-type FakeCodexAppServerHandler = (params: unknown) => unknown;
+export type FakeCodexAppServerHandler = (params: unknown) => unknown;
 interface FakeSubAgentActivity {
   callId: string;
   threadId: string;

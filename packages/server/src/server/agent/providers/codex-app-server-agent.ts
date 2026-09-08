@@ -72,7 +72,11 @@ import {
 import { createPathEquivalenceMatcher } from "../../../utils/path.js";
 import { spawnProcess } from "../../../utils/spawn.js";
 import { extractCodexTerminalSessionId, nonEmptyString } from "./tool-call-mapper-utils.js";
-import { buildCodexFeatures, codexModelSupportsFastMode } from "./codex-feature-definitions.js";
+import {
+  buildCodexFeatures,
+  type CodexModelSpeedInfo,
+  resolveCodexFastModeAvailability,
+} from "./codex-feature-definitions.js";
 import {
   CodexAppServerClient,
   CodexAppServerRpcError,
@@ -137,6 +141,7 @@ function isCodexAlreadyUnarchivedError(error: unknown, threadId: string): boolea
 
 const TURN_START_TIMEOUT_MS = 90 * 1000;
 const INTERRUPT_TIMEOUT_MS = 2_000;
+const MODEL_SPEED_INFO_TIMEOUT_MS = 5_000;
 const CODEX_PROVIDER = "codex" as const;
 // Codex treats most app-server client names as the model-request originator.
 // This reserved Codex name is non-originating, so requests keep Codex's default
@@ -891,6 +896,7 @@ interface CodexModel {
 }
 
 const CodexModelListResponseSchema = z.object({
+  nextCursor: z.string().nullable().optional(),
   data: z
     .array(
       z.object({
@@ -898,6 +904,16 @@ const CodexModelListResponseSchema = z.object({
         displayName: z.string().optional(),
         description: z.string().optional(),
         isDefault: z.boolean().optional(),
+        additionalSpeedTiers: z.array(z.string()).optional(),
+        serviceTiers: z
+          .array(
+            z.object({
+              id: z.string(),
+              name: z.string().optional(),
+              description: z.string().optional(),
+            }),
+          )
+          .optional(),
         model: z.string().optional(),
         defaultReasoningEffort: z.string().optional(),
         supportedReasoningEfforts: z
@@ -3319,6 +3335,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   private activeClientMessageId: string | null = null;
   private cachedRuntimeInfo: AgentRuntimeInfo | null = null;
   private serviceTier: "fast" | null = null;
+  private modelSpeedInfo = new Map<string, CodexModelSpeedInfo>();
   private planModeEnabled = false;
   private historyPending = false;
   private persistedHistory: PersistedTimelineEntry[] = [];
@@ -3406,9 +3423,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     this.providerOptions = CodexProviderOptionsSchema.parse(config.providerOptions ?? {});
     this.config = config;
     this.config.thinkingOptionId = normalizeCodexThinkingOptionId(this.config.thinkingOptionId);
-    if (this.config.featureValues?.fast_mode && codexModelSupportsFastMode(this.config.model)) {
-      this.serviceTier = "fast";
-    }
+    this.serviceTier = this.resolveFastModeEnabled() ? "fast" : null;
     if (this.config.featureValues?.plan_mode) {
       this.planModeEnabled = true;
     }
@@ -3425,11 +3440,15 @@ export class CodexAppServerAgentSession implements AgentSession {
 
   get features(): AgentFeature[] {
     return buildCodexFeatures({
-      modelId: this.config.model,
+      fastMode: this.resolveFastModeAvailability(),
       fastModeEnabled: this.serviceTier === "fast",
       planModeEnabled: this.planModeEnabled,
       planModeAvailable: this.hasPlanCollaborationMode(),
     });
+  }
+
+  get featureValues(): Readonly<Record<string, unknown>> | undefined {
+    return this.config.featureValues;
   }
 
   async connect(): Promise<void> {
@@ -3480,6 +3499,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       await this.loadResolvedWorkspaceWrite();
       await this.loadCollaborationModes();
       await this.loadSkills();
+      await this.loadModelSpeedInfo();
 
       if (this.currentThreadId) {
         await this.ensureThreadLoaded({
@@ -3522,8 +3542,14 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
-  private rememberResolvedSandboxPolicy(response: unknown): void {
-    const sandbox = toObjectRecord(toObjectRecord(response)?.sandbox);
+  private rememberResolvedThreadConfig(response: unknown): void {
+    const resolved = toObjectRecord(response);
+    if (!this.config.model && typeof resolved?.model === "string") {
+      this.config.model = normalizeCodexModelId(resolved.model);
+      this.syncFastMode();
+      this.refreshResolvedCollaborationMode();
+    }
+    const sandbox = toObjectRecord(resolved?.sandbox);
     this.resolvedSandboxPolicy = sandbox ?? null;
     if (sandbox?.type !== "workspaceWrite") return;
     this.resolvedWorkspaceWrite = readSandboxWorkspaceWrite(sandbox);
@@ -3858,7 +3884,10 @@ export class CodexAppServerAgentSession implements AgentSession {
     options: { allowArchivedHistory?: boolean } = {},
   ): Promise<void> {
     if (!this.client || !this.currentThreadId) return;
-    const params: Record<string, unknown> = { threadId: this.currentThreadId };
+    const params: Record<string, unknown> = {
+      threadId: this.currentThreadId,
+      serviceTier: this.serviceTier,
+    };
     const developerInstructions = composeSystemPromptParts(
       this.config.systemPrompt,
       this.config.daemonAppendSystemPrompt,
@@ -3877,7 +3906,7 @@ export class CodexAppServerAgentSession implements AgentSession {
         return;
       }
       const response = await this.client.request("thread/resume", params);
-      this.rememberResolvedSandboxPolicy(response);
+      this.rememberResolvedThreadConfig(response);
     } catch (error) {
       const threadId = this.currentThreadId;
       const message = error instanceof Error ? error.message : String(error);
@@ -3900,7 +3929,7 @@ export class CodexAppServerAgentSession implements AgentSession {
           }
         }
         const response = await this.client.request("thread/resume", params);
-        this.rememberResolvedSandboxPolicy(response);
+        this.rememberResolvedThreadConfig(response);
         this.logger.info({ threadId }, "Unarchived Codex thread to restore active Paseo agent");
         return;
       }
@@ -4000,6 +4029,8 @@ export class CodexAppServerAgentSession implements AgentSession {
     const params: Record<string, unknown> = {
       threadId: this.currentThreadId,
       input,
+      // Omission inherits the native thread's tier; null clears a previous Fast turn.
+      serviceTier: this.serviceTier,
     };
     const { approvalPolicy, sandboxPolicyType } = this.applyTurnWorkflowPolicy(params, preset);
 
@@ -4009,9 +4040,6 @@ export class CodexAppServerAgentSession implements AgentSession {
     const thinkingOptionId = normalizeCodexThinkingOptionId(this.config.thinkingOptionId);
     if (thinkingOptionId) {
       params.effort = thinkingOptionId;
-    }
-    if (this.serviceTier) {
-      params.serviceTier = this.serviceTier;
     }
     if (this.resolvedCollaborationMode) {
       params.collaborationMode = {
@@ -4428,11 +4456,70 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
+  private resolveFastModeAvailability() {
+    const modelId = this.config.model?.trim();
+    return resolveCodexFastModeAvailability({
+      modelId,
+      speedInfo: modelId ? this.modelSpeedInfo.get(modelId) : undefined,
+    });
+  }
+
+  private resolveFastModeEnabled(): boolean {
+    return (
+      this.config.featureValues?.fast_mode === true &&
+      this.resolveFastModeAvailability().available === true
+    );
+  }
+
+  private syncFastMode(): void {
+    if (this.resolveFastModeAvailability().available === null) {
+      this.serviceTier = null;
+      this.cachedRuntimeInfo = null;
+      return;
+    }
+    this.applyFeatureValue("fast_mode", this.resolveFastModeEnabled());
+  }
+
+  private async loadModelSpeedInfo(): Promise<void> {
+    if (!this.client) return;
+    try {
+      // Configured models can be hidden from the picker but still support Fast.
+      const speedInfo = new Map<string, CodexModelSpeedInfo>();
+      const deadline = performance.now() + MODEL_SPEED_INFO_TIMEOUT_MS;
+      let cursor: string | null | undefined;
+      do {
+        const remainingMs = deadline - performance.now();
+        if (remainingMs <= 0) {
+          this.logger.debug("Codex model speed tier deadline expired");
+          return;
+        }
+        const response = await this.client.request(
+          "model/list",
+          {
+            includeHidden: true,
+            ...(cursor ? { cursor } : {}),
+          },
+          remainingMs,
+        );
+        const parsed = CodexModelListResponseSchema.parse(response);
+        for (const model of parsed.data ?? []) {
+          speedInfo.set(model.id, model);
+          // Keep completed pages even if a later request fails or times out.
+          this.modelSpeedInfo.set(model.id, model);
+        }
+        cursor = parsed.nextCursor;
+      } while (cursor);
+      this.modelSpeedInfo = speedInfo;
+    } catch (error) {
+      this.logger.debug({ error }, "Failed to load Codex model speed tiers");
+    } finally {
+      this.syncFastMode();
+    }
+  }
+
   async setModel(modelId: string | null): Promise<void> {
     this.config.model = modelId ?? undefined;
-    if (!codexModelSupportsFastMode(this.config.model)) {
-      this.serviceTier = null;
-    }
+    this.syncFastMode();
     this.refreshResolvedCollaborationMode();
     this.cachedRuntimeInfo = null;
   }
@@ -4448,7 +4535,7 @@ export class CodexAppServerAgentSession implements AgentSession {
 
   async setFeature(featureId: string, value: unknown): Promise<void> {
     if (featureId === "fast_mode") {
-      if (Boolean(value) && !codexModelSupportsFastMode(this.config.model)) {
+      if (Boolean(value) && !this.resolveFastModeAvailability().available) {
         throw new Error(
           `Codex fast mode is not available for model '${this.config.model ?? "default"}'`,
         );
@@ -5039,10 +5126,12 @@ export class CodexAppServerAgentSession implements AgentSession {
     const { model, thinkingOptionId } = await this.resolveModelAndThinking();
     this.config.model = model;
     this.config.thinkingOptionId = thinkingOptionId;
+    this.syncFastMode();
+    this.refreshResolvedCollaborationMode();
 
     const { params, approvalPolicy, sandbox } = this.buildThreadStartRequest(model);
     const rawResponse = await this.client.request("thread/start", params);
-    this.rememberResolvedSandboxPolicy(rawResponse);
+    this.rememberResolvedThreadConfig(rawResponse);
     const response = toObjectRecord(rawResponse);
     const threadRecord = toObjectRecord(response?.thread);
     const threadId = typeof threadRecord?.id === "string" ? threadRecord.id : undefined;
@@ -5080,6 +5169,7 @@ export class CodexAppServerAgentSession implements AgentSession {
     const params: Record<string, unknown> = {
       model,
       cwd: this.config.cwd ?? null,
+      serviceTier: this.serviceTier,
       ...(approvalPolicy && this.providerOptions.approval_policy === undefined
         ? { approvalPolicy }
         : {}),

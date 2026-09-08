@@ -3657,6 +3657,7 @@ export class AgentManager {
     if (agent.internal) {
       return;
     }
+    this.syncFeaturesFromSession(agent);
     await this.registry.applySnapshot(agent, options);
   }
 
@@ -4554,6 +4555,12 @@ export class AgentManager {
   private syncFeaturesFromSession(agent: ManagedAgent): void {
     if ("session" in agent && agent.session?.features) {
       agent.features = agent.session.features;
+    }
+    if ("session" in agent && agent.session?.featureValues) {
+      agent.config.featureValues = {
+        ...agent.config.featureValues,
+        ...agent.session.featureValues,
+      };
     }
   }
 
