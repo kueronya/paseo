@@ -1,23 +1,22 @@
 import type { AgentFeature, AgentFeatureToggle } from "../agent-sdk-types.js";
 
-const CODEX_FAST_MODE_SUPPORTED_MODEL_PREFIXES = ["gpt-5", "gpt-4.1", "o3", "o4-mini"] as const;
-
-export interface CodexModelSpeedInfo {
-  additionalSpeedTiers?: string[];
-  serviceTiers?: Array<{ id: string; name?: string; description?: string }>;
-}
-
-export interface CodexFastModeAvailability {
-  /** Null means neither catalog metadata nor the legacy fallback establishes availability. */
-  available: boolean | null;
-  description?: string;
-}
+// Codex Fast is distinct from API Priority processing. Keep model support aligned with
+// https://developers.openai.com/codex/speed and https://developers.openai.com/codex/models.
+const CODEX_FAST_MODE_SUPPORTED_MODELS = new Set([
+  "gpt-6-astra",
+  "gpt-5.6",
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5.6-luna",
+  "gpt-5.5",
+  "gpt-5.4",
+]);
 
 export const CODEX_FAST_MODE_FEATURE: Omit<AgentFeatureToggle, "value"> = {
   type: "toggle",
   id: "fast_mode",
   label: "Fast",
-  description: "Priority inference at 2x usage",
+  description: "Priority inference at increased usage",
   tooltip: "Toggle fast mode",
   icon: "zap",
 };
@@ -36,46 +35,25 @@ function normalizeCodexModelId(modelId: string | null | undefined): string | nul
   return normalized.length > 0 ? normalized : null;
 }
 
-function codexModelSupportsFastMode(modelId: string | null | undefined): boolean {
+export function codexModelSupportsFastMode(modelId: string | null | undefined): boolean {
   const normalizedModelId = normalizeCodexModelId(modelId);
   if (!normalizedModelId) {
     return false;
   }
-  return CODEX_FAST_MODE_SUPPORTED_MODEL_PREFIXES.some(
-    (prefix) => normalizedModelId === prefix || normalizedModelId.startsWith(prefix),
-  );
-}
-
-export function resolveCodexFastModeAvailability(input: {
-  modelId: string | null | undefined;
-  speedInfo: CodexModelSpeedInfo | undefined;
-}): CodexFastModeAvailability {
-  const serviceTiers = input.speedInfo?.serviceTiers;
-  if (serviceTiers !== undefined) {
-    const priority = serviceTiers.find((tier) => tier.id === "priority");
-    return { available: priority !== undefined, description: priority?.description };
-  }
-  const speedTiers = input.speedInfo?.additionalSpeedTiers;
-  if (speedTiers === undefined) {
-    // COMPAT(codex-speed-tier-metadata): added in v0.7.2, remove after 2027-03-07.
-    // Older CLIs and custom catalogs can omit speed metadata. An empty list explicitly disables Fast.
-    return { available: codexModelSupportsFastMode(input.modelId) ? true : null };
-  }
-  return { available: speedTiers.includes("fast") };
+  return CODEX_FAST_MODE_SUPPORTED_MODELS.has(normalizedModelId);
 }
 
 export function buildCodexFeatures(input: {
-  fastMode: CodexFastModeAvailability;
+  modelId: string | null | undefined;
   fastModeEnabled: boolean;
   planModeEnabled: boolean;
   planModeAvailable?: boolean;
 }): AgentFeature[] {
   const features: AgentFeature[] = [];
 
-  if (input.fastMode.available) {
+  if (codexModelSupportsFastMode(input.modelId)) {
     features.push({
       ...CODEX_FAST_MODE_FEATURE,
-      description: input.fastMode.description ?? CODEX_FAST_MODE_FEATURE.description,
       value: input.fastModeEnabled,
     });
   }
