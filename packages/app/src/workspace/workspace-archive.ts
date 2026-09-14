@@ -1,6 +1,7 @@
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import {
   clearWorkspaceArchivePending,
+  isWorkspaceArchivePending,
   markWorkspaceArchivePending,
 } from "@/contexts/session-workspace-upserts";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
@@ -19,6 +20,8 @@ interface WorkspaceArchiveClient {
 interface OptimisticWorkspaceArchiveSnapshot {
   workspace: WorkspaceDescriptor | null;
 }
+
+const archiveRequestsByWorkspace = new Map<string, Promise<void>>();
 
 export interface WorkspaceArchiveFailure {
   serverId: string;
@@ -60,6 +63,11 @@ function restoreOptimisticallyHiddenWorkspace(input: {
   workspaceId: string;
   snapshot: OptimisticWorkspaceArchiveSnapshot;
 }): void {
+  // The daemon clears pending when it publishes removal, before cleanup finishes.
+  // A late RPC failure must not restore the snapshot over that confirmed removal.
+  if (!isWorkspaceArchivePending(input)) {
+    return;
+  }
   clearWorkspaceArchivePending({
     serverId: input.serverId,
     workspaceId: input.workspaceId,
@@ -83,21 +91,35 @@ export async function archiveWorkspaceOptimistically(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
 }): Promise<void> {
+  const key = JSON.stringify([input.workspace.serverId.trim(), input.workspace.workspaceId.trim()]);
+  const pendingRequest = archiveRequestsByWorkspace.get(key);
+  if (pendingRequest && isWorkspaceArchivePending(input.workspace)) {
+    return pendingRequest;
+  }
   const snapshot = hideWorkspaceOptimistically(input.workspace);
 
-  try {
-    await archiveWorkspaceOrThrow({
-      client: input.client,
-      workspaceId: input.workspace.workspaceId,
+  const request = archiveWorkspaceOrThrow({
+    client: input.client,
+    workspaceId: input.workspace.workspaceId,
+  })
+    .catch((error: unknown) => {
+      // A restored workspace can be archived again before the old request settles.
+      if (archiveRequestsByWorkspace.get(key) === request) {
+        restoreOptimisticallyHiddenWorkspace({
+          serverId: input.workspace.serverId,
+          workspaceId: input.workspace.workspaceId,
+          snapshot,
+        });
+      }
+      throw error;
+    })
+    .finally(() => {
+      if (archiveRequestsByWorkspace.get(key) === request) {
+        archiveRequestsByWorkspace.delete(key);
+      }
     });
-  } catch (error) {
-    restoreOptimisticallyHiddenWorkspace({
-      serverId: input.workspace.serverId,
-      workspaceId: input.workspace.workspaceId,
-      snapshot,
-    });
-    throw error;
-  }
+  archiveRequestsByWorkspace.set(key, request);
+  return request;
 }
 
 export async function archiveWorkspacesOptimistically(input: {

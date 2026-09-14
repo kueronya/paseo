@@ -1151,6 +1151,70 @@ test("defaults session RPC waiters to sixty seconds", async () => {
   await expect(responsePromise).rejects.toThrow("Timeout waiting for message (60000ms)");
 });
 
+test("allows workspace archive cleanup to finish after the default RPC timeout", async () => {
+  useHeartbeatClock();
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "archive-cleanup",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  const archive = client.archiveWorkspace("workspace-1", "archive-request");
+  const outcome = archive.then(
+    (payload) => ({ status: "success", payload }),
+    (error: unknown) => ({ status: "error", error }),
+  );
+  expect(parseSentFrame(mock.sent[0])).toEqual({
+    type: "archive_workspace_request",
+    workspaceId: "workspace-1",
+    requestId: "archive-request",
+  });
+
+  await vi.advanceTimersByTimeAsync(101_000);
+  const payload = {
+    requestId: "archive-request",
+    workspaceId: "workspace-1",
+    archivedAt: "2026-09-14T12:50:05.009Z",
+    error: null,
+  };
+  mock.triggerMessage(wrapSessionMessage({ type: "archive_workspace_response", payload }));
+
+  expect(await outcome).toEqual({ status: "success", payload });
+});
+
+test("times out workspace archiving after five minutes", async () => {
+  useHeartbeatClock();
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "archive-timeout",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen();
+  await connected;
+
+  const archive = client.archiveWorkspace("workspace-1");
+  const settled = vi.fn();
+  void archive.then(settled, settled);
+  await vi.advanceTimersByTimeAsync(299_999);
+  expect(settled).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(archive).rejects.toThrow("Timeout waiting for message (300000ms)");
+  expect(client.getConnectionState().status).toBe("connected");
+});
+
 test("honors explicit fetchAgent timeout below the session RPC default", async () => {
   useHeartbeatClock();
   const logger = createMockLogger();

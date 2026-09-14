@@ -2603,6 +2603,8 @@ export class DaemonClient {
         workspaceId,
       },
       responseType: "archive_workspace_response",
+      // Archiving includes teardown, Git removal (up to two minutes), and disk cleanup.
+      timeout: 300_000,
     });
   }
 
