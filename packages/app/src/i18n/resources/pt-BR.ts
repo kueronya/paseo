@@ -2,6 +2,23 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const ptBR: TranslationResources = {
+  workspaceWindows: {
+    unsupportedPanel: "Este painel não pode ser movido para uma janela do espaço de trabalho.",
+    moveTab: "Mover aba para janela",
+    movePane: "Mover painel para janela",
+    newWindow: "Nova janela",
+    mainWindow: "Janela principal",
+    windowNumber: "Janela {{number}}",
+    showWindow: "Mostrar janela do espaço de trabalho",
+    moving: "Movendo para a janela…",
+    failed: "Não foi possível atualizar as janelas do espaço de trabalho",
+    workspaceUnavailable: "Este espaço de trabalho não está mais disponível.",
+    unsavedFile: "Salve ou descarte as alterações deste painel antes de movê-lo para outra janela.",
+    moveBrowserTitle: "Mover aba do navegador?",
+    moveBrowserMessage:
+      "Mover uma aba do navegador para outra janela recarrega a página. As entradas não salvas e o histórico de navegação serão perdidos. Seu login no navegador será preservado.",
+    moveAndReload: "Mover e recarregar",
+  },
   common: {
     back: "Voltar",
     loading: "Carregando...",

@@ -54,13 +54,16 @@ lifecycle.
 ## Side pane
 
 `packages/app/src/workspace-tabs/open-beside.ts` owns content opened beside the user's work. The
-layout store remembers one ordinary pane per workspace. The first side open creates a full-height
-right split around the workspace root; later side opens reuse it.
+layout store remembers one ordinary side pane per workspace window. The first side open creates a
+full-height right split around that window's workspace content; later side opens reuse it.
 
-Closing the pane or moving away its final tab removes it normally and clears the remembered id. A
-later side open creates a new pane. There is no hidden side-pane lifecycle.
+Closing the pane or moving away its final tab removes it normally. A later side open creates a new
+pane. There is no hidden side-pane lifecycle.
 
 Placement intent still controls existing tabs:
+
+Across [workspace windows](workspace-windows.md), revealing an existing resource focuses its current
+window. Only an explicit window move performs the editor or browser handover.
 
 | Mode      | New target                  | Existing target                   |
 | --------- | --------------------------- | --------------------------------- |

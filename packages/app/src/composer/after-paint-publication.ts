@@ -2,6 +2,13 @@ export interface AfterPaintScheduler {
   schedule: (callback: () => void) => () => void;
 }
 
+const pendingPublications = new Set<{ flush(): void }>();
+
+/** Publish staged text before another renderer mounts the same composer. */
+export function flushPendingComposerPublications(): void {
+  for (const publication of pendingPublications) publication.flush();
+}
+
 export const browserAfterPaintScheduler: AfterPaintScheduler = {
   schedule: (callback) => {
     if (typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
@@ -35,6 +42,7 @@ export class AfterPaintPublication<T> {
   ) {}
 
   stage(value: T): void {
+    pendingPublications.add(this);
     this.pending = value;
     if (this.cancelScheduled) return;
     this.cancelScheduled = this.scheduler.schedule(() => {
@@ -44,6 +52,7 @@ export class AfterPaintPublication<T> {
   }
 
   flush(): void {
+    pendingPublications.delete(this);
     if (this.pending === null) return;
     this.cancelScheduled?.();
     this.cancelScheduled = null;
@@ -53,6 +62,7 @@ export class AfterPaintPublication<T> {
   }
 
   cancel(): void {
+    pendingPublications.delete(this);
     this.cancelScheduled?.();
     this.cancelScheduled = null;
     this.pending = null;

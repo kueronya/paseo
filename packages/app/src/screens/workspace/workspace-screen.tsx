@@ -36,6 +36,8 @@ import {
   FloatingPanelPortalHostNameProvider,
 } from "@/components/ui/floating-panel-portal";
 import { SplitContainer } from "@/components/split-container";
+import { layoutForCurrentWindow } from "@/desktop/workspace-windows/layout";
+import { WorkspaceWindowsProvider, focusWindowForTab } from "@/desktop/workspace-windows/provider";
 import { RetainedPanel } from "@/components/retained-panel";
 import { WorkspaceActions } from "@/git/workspace-actions";
 import { WorkspaceOpenInEditorButton } from "@/workspace/open-in-editor/button";
@@ -1302,14 +1304,27 @@ function WorkspaceScreenGateFrame({ children }: { children: ReactNode }) {
 function WorkspaceContentProviders({
   children,
   workspaceKey,
+  serverId,
+  workspaceId,
+  active,
 }: {
   children: ReactNode;
   workspaceKey: string | null;
+  serverId: string;
+  workspaceId: string;
+  active: boolean;
 }) {
   return (
-    <WorkspaceFocusProvider workspaceKey={workspaceKey}>
-      <DiffDocumentWorkspaceCacheProvider>{children}</DiffDocumentWorkspaceCacheProvider>
-    </WorkspaceFocusProvider>
+    <WorkspaceWindowsProvider
+      serverId={serverId}
+      workspaceId={workspaceId}
+      workspaceKey={workspaceKey ?? ""}
+      active={active}
+    >
+      <WorkspaceFocusProvider workspaceKey={workspaceKey}>
+        <DiffDocumentWorkspaceCacheProvider>{children}</DiffDocumentWorkspaceCacheProvider>
+      </WorkspaceFocusProvider>
+    </WorkspaceWindowsProvider>
   );
 }
 
@@ -1620,8 +1635,11 @@ function WorkspaceScreenContent({
   const openTab = useWorkspaceLayoutStore((state) => state.openTab);
   const replaceWorkspaceTabTarget = useWorkspaceLayoutStore((state) => state.replaceTab);
   const openWorkspaceTabFocused = useCallback(
-    (workspaceKey: string, target: WorkspaceTabTarget, placement?: WorkspaceTabPlacement) =>
-      openTab({ workspaceKey, target, intent: "reveal", placement }),
+    (workspaceKey: string, target: WorkspaceTabTarget, placement?: WorkspaceTabPlacement) => {
+      const tabId = openTab({ workspaceKey, target, intent: "reveal", placement });
+      if (tabId) focusWindowForTab(workspaceKey, tabId);
+      return tabId;
+    },
     [openTab],
   );
   const createWorkspaceTab = useCallback(
@@ -1804,9 +1822,13 @@ function WorkspaceScreenContent({
     return () => handler.remove();
   }, [isExplorerSidebarShowing, isMobile, isRouteFocused, showMobileAgent]);
 
-  const workspaceLayout = useWorkspaceLayoutStore((state) =>
+  const fullWorkspaceLayout = useWorkspaceLayoutStore((state) =>
     persistenceKey ? (state.layoutByWorkspace[persistenceKey] ?? null) : null,
   );
+  const workspaceLayout = useMemo(() => {
+    const windowId = getDesktopHost()?.workspaceWindows?.windowId;
+    return layoutForCurrentWindow(fullWorkspaceLayout, windowId);
+  }, [fullWorkspaceLayout]);
   const unfocusedPaneId = useWorkspaceLayoutStore((state) =>
     persistenceKey ? state.focusRestorationByWorkspace[persistenceKey]?.restorePaneId : undefined,
   );
@@ -2085,6 +2107,7 @@ function WorkspaceScreenContent({
         return;
       }
       focusWorkspaceTab(persistenceKey, tabId);
+      focusWindowForTab(persistenceKey, tabId);
     },
     [focusWorkspaceTab, persistenceKey],
   );
@@ -4126,7 +4149,13 @@ function WorkspaceScreenContent({
     return gatedWorkspaceScreen;
   }
   return (
-    <WorkspaceContentProviders key={persistenceKey} workspaceKey={persistenceKey}>
+    <WorkspaceContentProviders
+      key={persistenceKey}
+      workspaceKey={persistenceKey}
+      serverId={normalizedServerId}
+      workspaceId={normalizedWorkspaceId}
+      active={isRouteFocused}
+    >
       {renderedWorkspaceScreen}
     </WorkspaceContentProviders>
   );

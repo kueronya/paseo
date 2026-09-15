@@ -1,4 +1,21 @@
 import type { FileVersion, FileWriteResult } from "@getpaseo/protocol/messages";
+import { FileVersionSchema } from "@getpaseo/protocol/messages";
+import { z } from "zod";
+
+export const FileEditorTransferSchema = z.object({
+  snapshot: z.object({
+    status: z.enum(["clean", "dirty", "conflict", "error"]),
+    content: z.string(),
+    lineSeparator: z.enum(["\n", "\r\n", "\r"]),
+    modified: z.boolean(),
+    version: FileVersionSchema,
+    observedVersion: FileVersionSchema,
+    error: z.string().nullable(),
+  }),
+  persistedContent: z.string(),
+  hasBom: z.boolean(),
+});
+export type FileEditorTransfer = z.infer<typeof FileEditorTransferSchema>;
 
 export type FileEditorStatus = "clean" | "dirty" | "saving" | "conflict" | "error";
 export type FileLineSeparator = "\n" | "\r\n" | "\r";
@@ -65,6 +82,9 @@ export class FileEditorModel {
   private snapshot: FileEditorSnapshot;
   private autosave: ReturnType<typeof setTimeout> | null = null;
   private saveSequence = 0;
+  private readonly writesInFlight = new Set<Promise<void>>();
+  private movingWindow = false;
+  private cancelWindowMove: (() => void) | null = null;
   private disposed = false;
   private observedWhileSaving: FileEditorObservation | null = null;
   private observed: ObservedDiskState;
@@ -79,6 +99,7 @@ export class FileEditorModel {
     file: FileEditorFile;
     session: FileEditorSession;
     clock?: FileEditorClock;
+    transfer?: FileEditorTransfer;
   }) {
     this.session = input.session;
     this.clock = input.clock ?? systemClock;
@@ -94,6 +115,47 @@ export class FileEditorModel {
       observedVersion: input.file.version,
       error: null,
     };
+    if (input.transfer) {
+      this.persistedContent = input.transfer.persistedContent;
+      this.hasBom = input.transfer.hasBom;
+      this.snapshot = input.transfer.snapshot;
+      if (this.snapshot.status === "dirty") this.scheduleAutosave();
+    }
+  }
+
+  async prepareWindowMove(): Promise<{ snapshot: () => FileEditorTransfer; resume: () => void }> {
+    if (this.disposed || this.movingWindow)
+      throw new Error("The editor is no longer available for moving");
+    this.movingWindow = true;
+    this.clearAutosave();
+    const resume = () => {
+      this.movingWindow = false;
+      if (!this.disposed && this.snapshot.status === "dirty") this.scheduleAutosave();
+    };
+    try {
+      await Promise.race([
+        Promise.all(this.writesInFlight),
+        new Promise<never>((_resolve, reject) => {
+          this.cancelWindowMove = () => reject(new Error("The editor was closed during the move"));
+        }),
+      ]);
+      return {
+        snapshot: () => {
+          if (this.disposed) throw new Error("The editor was closed during the move");
+          return FileEditorTransferSchema.parse({
+            snapshot: this.snapshot,
+            persistedContent: this.persistedContent,
+            hasBom: this.hasBom,
+          });
+        },
+        resume,
+      };
+    } catch (error) {
+      resume();
+      throw error;
+    } finally {
+      this.cancelWindowMove = null;
+    }
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -134,7 +196,11 @@ export class FileEditorModel {
   }
 
   async save(): Promise<void> {
-    if (this.disposed || (this.snapshot.status !== "dirty" && this.snapshot.status !== "error")) {
+    if (
+      this.disposed ||
+      this.movingWindow ||
+      (this.snapshot.status !== "dirty" && this.snapshot.status !== "error")
+    ) {
       return;
     }
     if (this.snapshot.observedVersion.status !== "ready") {
@@ -176,6 +242,7 @@ export class FileEditorModel {
   }
 
   async overwrite(): Promise<void> {
+    if (this.movingWindow) return;
     if (this.disposed || this.snapshot.status !== "conflict") return;
     if (this.snapshot.observedVersion.status !== "ready") return;
     await this.performWrite(this.snapshot.observedVersion);
@@ -192,6 +259,7 @@ export class FileEditorModel {
   }
 
   dispose(): void {
+    this.cancelWindowMove?.();
     this.disposed = true;
     this.reloadRequested = false;
     this.saveSequence += 1;
@@ -211,7 +279,15 @@ export class FileEditorModel {
     };
   }
 
-  private async performWrite(
+  private performWrite(expectedVersion: Extract<FileVersion, { status: "ready" }>): Promise<void> {
+    const write = this.writeFile(expectedVersion).finally(() => {
+      this.writesInFlight.delete(write);
+    });
+    this.writesInFlight.add(write);
+    return write;
+  }
+
+  private async writeFile(
     expectedVersion: Extract<FileVersion, { status: "ready" }>,
   ): Promise<void> {
     this.clearAutosave();
@@ -340,6 +416,7 @@ export class FileEditorModel {
 
   private scheduleAutosave(): void {
     this.clearAutosave();
+    if (this.movingWindow || this.disposed) return;
     this.autosave = this.clock.setTimeout(() => {
       this.autosave = null;
       void this.save();

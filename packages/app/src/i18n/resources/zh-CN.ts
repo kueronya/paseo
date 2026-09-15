@@ -2,6 +2,23 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
+  workspaceWindows: {
+    unsupportedPanel: "此面板无法移至工作区窗口。",
+    moveTab: "将标签页移至窗口",
+    movePane: "将面板移至窗口",
+    newWindow: "新建窗口",
+    mainWindow: "主窗口",
+    windowNumber: "窗口 {{number}}",
+    showWindow: "显示工作区窗口",
+    moving: "正在移至窗口…",
+    failed: "无法更新工作区窗口",
+    workspaceUnavailable: "此工作区已不可用。",
+    unsavedFile: "移至其他窗口前，请保存或放弃此面板的更改。",
+    moveBrowserTitle: "移动浏览器标签页？",
+    moveBrowserMessage:
+      "将浏览器标签页移至其他窗口会重新加载页面。未保存的输入和导航历史记录将丢失。浏览器登录状态会保留。",
+    moveAndReload: "移动并重新加载",
+  },
   common: {
     back: "返回",
     loading: "加载中...",

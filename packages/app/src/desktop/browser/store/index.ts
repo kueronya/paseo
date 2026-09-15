@@ -2,6 +2,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BrowserAutomationBrowserIdSchema } from "@getpaseo/protocol/browser-automation/rpc-schemas";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+  sharedDesktopStore,
+  connectSharedDesktopStore,
+} from "@/desktop/workspace-windows/shared-store";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
 import {
   applyBrowserPatch,
@@ -45,35 +49,39 @@ function createBrowserId(): string {
 
 export const useBrowserStore = create<BrowserStoreState>()(
   persist(
-    (set) => ({
-      browsersById: {},
-      createBrowser: (input) => {
-        const browserId = createBrowserId();
-        const record = createBrowserRecord({
-          browserId,
-          initialUrl: input?.initialUrl,
-          now: Date.now(),
-        });
+    sharedDesktopStore<BrowserStoreState>(
+      "workspace-browsers-v1",
+      BrowserIndexStateSchema,
+      (set) => ({
+        browsersById: {},
+        createBrowser: (input) => {
+          const browserId = createBrowserId();
+          const record = createBrowserRecord({
+            browserId,
+            initialUrl: input?.initialUrl,
+            now: Date.now(),
+          });
 
-        set((state) => ({
-          browsersById: {
-            ...state.browsersById,
-            [browserId]: record,
-          },
-        }));
+          set((state) => ({
+            browsersById: {
+              ...state.browsersById,
+              [browserId]: record,
+            },
+          }));
 
-        return browserId;
-      },
-      updateBrowser: (browserId, patch) => {
-        set((state) => applyBrowserPatch(state, browserId, patch));
-      },
-      setBrowserViewport: (browserId, viewport) => {
-        set((state) => applyBrowserPatch(state, browserId, { viewport }));
-      },
-      removeBrowser: (browserId) => {
-        set((state) => removeBrowserFromIndex(state, browserId));
-      },
-    }),
+          return browserId;
+        },
+        updateBrowser: (browserId, patch) => {
+          set((state) => applyBrowserPatch(state, browserId, patch));
+        },
+        setBrowserViewport: (browserId, viewport) => {
+          set((state) => applyBrowserPatch(state, browserId, { viewport }));
+        },
+        removeBrowser: (browserId) => {
+          set((state) => removeBrowserFromIndex(state, browserId));
+        },
+      }),
+    ),
     {
       name: "workspace-browser-store",
       storage: createValidatedPersistStorage(AsyncStorage, BrowserIndexStateSchema),
@@ -85,6 +93,7 @@ export const useBrowserStore = create<BrowserStoreState>()(
     },
   ),
 );
+connectSharedDesktopStore(useBrowserStore);
 
 export function getBrowserRecord(browserId: string): BrowserRecord | null {
   const normalizedBrowserId = trimNonEmpty(browserId);

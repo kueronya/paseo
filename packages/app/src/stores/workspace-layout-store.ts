@@ -60,6 +60,17 @@ import {
 import { normalizeWorkspaceTabTarget } from "@/workspace-tabs/identity";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
 import { panelTargetSupportsHostForWorkspaceKey } from "@/plugins/workspace-panels/locations";
+import {
+  sharedDesktopStore,
+  connectSharedDesktopStore,
+} from "@/desktop/workspace-windows/shared-store";
+import {
+  moveTabsToWindow,
+  layoutForWindow,
+  replaceWindowLayout,
+  placementForWindow,
+} from "@/desktop/workspace-windows/layout";
+import { getDesktopHost } from "@/desktop/host";
 
 export {
   AMBIENT_PLACEMENT,
@@ -103,6 +114,14 @@ export interface OpenWorkspaceTabInput {
 }
 
 interface WorkspaceLayoutStore {
+  moveTabsToWindow: (
+    workspaceKey: string,
+    tabIds: string[],
+    windowId: string,
+    asPane: boolean,
+    transferStates?: Record<string, JsonValue>,
+  ) => void;
+  clearWindowTransfer: (workspaceKey: string, tabId: string) => void;
   layoutByWorkspace: Record<string, WorkspaceLayout>;
   splitSizesByWorkspace: Record<string, Record<string, number[]>>;
   explorerSidebarWidthByWorkspace: Record<string, number>;
@@ -111,6 +130,7 @@ interface WorkspaceLayoutStore {
   focusRestorationByWorkspace: Record<string, WorkspaceFocusRestorationState>;
   explorerSidebarPaneIdByWorkspace: Record<string, string | null>;
   sidePaneIdByWorkspace: Record<string, string | null>;
+  companionSidePaneIds: Record<string, Record<string, string>>;
   openTab: (input: OpenWorkspaceTabInput) => string | null;
   /** Reveals the Explorer sidebar without selecting a view. Returns its pane id. */
   showExplorerSidebar: (workspaceKey: string) => string | null;
@@ -238,6 +258,7 @@ const WorkspaceTabStorageSchema = z.strictObject({
   target: WorkspaceTabTargetStorageSchema,
   createdAt: z.number(),
   state: z.json().optional(),
+  windowTransfer: z.json().optional(),
 });
 const SplitNodeStorageSchema: z.ZodType<SplitNode> = z.lazy(() =>
   z.discriminatedUnion("kind", [
@@ -249,6 +270,10 @@ const SplitNodeStorageSchema: z.ZodType<SplitNode> = z.lazy(() =>
         focusedTabId: z.string().nullable(),
         tabs: z.array(WorkspaceTabStorageSchema).optional(),
         hidden: z.boolean().optional(),
+        windowId: z
+          .string()
+          .regex(/^(main|[1-9]\d*)$/)
+          .optional(),
       }),
     }),
     z.strictObject({
@@ -265,9 +290,11 @@ const SplitNodeStorageSchema: z.ZodType<SplitNode> = z.lazy(() =>
 const WorkspaceLayoutStorageSchema: z.ZodType<WorkspaceLayout> = z.strictObject({
   root: SplitNodeStorageSchema,
   focusedPaneId: z.string().nullable(),
+  focusedPaneIdByWindow: z.record(z.string(), z.string()).optional(),
   parentTabIdByTabId: z.record(z.string(), z.string()).optional(),
 });
 const WorkspaceLayoutPersistedStateSchema = z.strictObject({
+  companionSidePaneIds: z.record(z.string(), z.record(z.string(), z.string())).optional(),
   pinnedAgentIdsByWorkspace: z.record(z.string(), z.array(z.string())).optional(),
   layoutByWorkspace: z.record(z.string(), WorkspaceLayoutStorageSchema),
   splitSizesByWorkspace: z.record(z.string(), z.record(z.string(), z.array(z.number()))).optional(),
@@ -288,6 +315,25 @@ const WorkspaceLayoutPersistedStateSchema = z.strictObject({
 
 const LEGACY_EXPLORER_SIDEBAR_REFERENCE_WIDTH = 1440;
 const WORKSPACE_LAYOUT_PERSIST_VERSION = 2;
+
+const WindowLayoutStateSchema = z.object({
+  companionSidePaneIds: z.record(z.string(), z.record(z.string(), z.string())).default({}),
+  layoutByWorkspace: z.record(z.string(), WorkspaceLayoutStorageSchema),
+  splitSizesByWorkspace: z.record(z.string(), z.record(z.string(), z.array(z.number()))),
+  explorerSidebarWidthByWorkspace: z.record(z.string(), z.number()),
+  pinnedAgentIdsByWorkspace: z
+    .record(z.string(), z.array(z.string()))
+    .transform((rows) =>
+      Object.fromEntries(Object.entries(rows).map(([key, ids]) => [key, new Set(ids)])),
+    ),
+  hiddenAgentIdsByWorkspace: z
+    .record(z.string(), z.array(z.string()))
+    .transform((rows) =>
+      Object.fromEntries(Object.entries(rows).map(([key, ids]) => [key, new Set(ids)])),
+    ),
+  explorerSidebarPaneIdByWorkspace: z.record(z.string(), z.string().nullable()),
+  sidePaneIdByWorkspace: z.record(z.string(), z.string().nullable()),
+});
 
 function convertLegacyExplorerSidebarRatios(
   ratiosByWorkspace: Record<string, number>,
@@ -659,7 +705,12 @@ function getOpenTabPlacement(
     layout,
     state.explorerSidebarPaneIdByWorkspace[workspaceKey],
   );
-  const requestedPlacement = placement ?? AMBIENT_PLACEMENT;
+  const requestedPlacement = placementForWindow(
+    layout,
+    target,
+    placement ?? AMBIENT_PLACEMENT,
+    getDesktopHost()?.workspaceWindows?.windowId,
+  );
   const supportsPane = (pane: SplitPane) =>
     panelTargetSupportsHostForWorkspaceKey(
       workspaceKey,
@@ -753,235 +804,358 @@ function createExplorerSidebarPane(
   return targetPaneId ? splitPaneEmpty(workspaceKey, { targetPaneId, position: "right" }) : null;
 }
 
+function sharedLayoutState(state: WorkspaceLayoutStore): object {
+  // Menus and dialogs suspend focus in their own renderer only.
+  const { focusRestorationByWorkspace: _localFocus, ...shared } = state;
+  return shared;
+}
+
 export function createWorkspaceLayoutStore(
   ids: WorkspaceLayoutIdSource = defaultWorkspaceLayoutIds,
 ) {
   return create<WorkspaceLayoutStore>()(
     persist(
-      (set, get) => ({
-        layoutByWorkspace: {},
-        splitSizesByWorkspace: {},
-        explorerSidebarWidthByWorkspace: {},
-        pinnedAgentIdsByWorkspace: {},
-        hiddenAgentIdsByWorkspace: {},
-        focusRestorationByWorkspace: {},
-        explorerSidebarPaneIdByWorkspace: {},
-        sidePaneIdByWorkspace: {},
-        openTab: (input) => {
-          const normalizedWorkspaceKey = trimNonEmpty(input.workspaceKey);
-          const normalizedTarget = normalizeWorkspaceTabTarget(input.target);
-          if (!normalizedWorkspaceKey || !normalizedTarget) {
-            return null;
-          }
-          const placement = getOpenTabPlacement(
-            get(),
-            normalizedWorkspaceKey,
-            normalizedTarget,
-            input.placement,
-          );
-          let result;
-          if (input.intent === "new") {
-            result = createTabInLayout({
-              ...placement,
-              target: normalizedTarget,
-              now: Date.now(),
-              createTabId: createWorkspaceTabInstanceId,
-              state: input.state,
+      sharedDesktopStore<WorkspaceLayoutStore>(
+        "workspace-layout-v1",
+        WindowLayoutStateSchema,
+        (set, get) => ({
+          layoutByWorkspace: {},
+          splitSizesByWorkspace: {},
+          explorerSidebarWidthByWorkspace: {},
+          pinnedAgentIdsByWorkspace: {},
+          hiddenAgentIdsByWorkspace: {},
+          focusRestorationByWorkspace: {},
+          explorerSidebarPaneIdByWorkspace: {},
+          sidePaneIdByWorkspace: {},
+          companionSidePaneIds: {},
+          clearWindowTransfer: (workspaceKey, tabId) => {
+            set((state) => {
+              const layout = state.layoutByWorkspace[workspaceKey];
+              if (
+                !layout ||
+                !collectAllTabs(layout.root).some(
+                  (tab) => tab.tabId === tabId && tab.windowTransfer !== undefined,
+                )
+              )
+                return state;
+              function clear(node: SplitNode): SplitNode {
+                if (node.kind === "group")
+                  return {
+                    kind: "group",
+                    group: { ...node.group, children: node.group.children.map(clear) },
+                  };
+                const tabs = collectAllTabs(node).map((tab) =>
+                  tab.tabId === tabId ? Object.assign({}, tab, { windowTransfer: undefined }) : tab,
+                );
+                const pane = { ...node.pane, tabs };
+                return { kind: "pane", pane };
+              }
+              return {
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [workspaceKey]: { ...layout, root: clear(layout.root) },
+                },
+              };
             });
-          } else if (input.intent === "background") {
-            result = openTabInLayoutBackground({
-              ...placement,
-              target: normalizedTarget,
-              now: Date.now(),
+          },
+          moveTabsToWindow: (workspaceKey, tabIds, windowId, asPane, transferStates) => {
+            if (!/^(main|[1-9]\d*)$/.test(windowId)) return;
+            set((state) => {
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, workspaceKey);
+              const tabs = collectAllTabs(layout.root).filter((tab) => tabIds.includes(tab.tabId));
+              if (
+                !tabs.every((tab) =>
+                  panelTargetSupportsHostForWorkspaceKey(workspaceKey, tab.target, "main"),
+                )
+              )
+                return state;
+              const moved = moveTabsToWindow({
+                layout,
+                tabIds,
+                windowId,
+                ids,
+                asPane,
+                transferStates,
+                explorerPaneId: state.explorerSidebarPaneIdByWorkspace[workspaceKey] ?? null,
+              });
+              return { layoutByWorkspace: { ...state.layoutByWorkspace, [workspaceKey]: moved } };
             });
-          } else {
-            result = revealTargetInLayout({
-              ...placement,
-              target: normalizedTarget,
-              now: Date.now(),
-              createTabId: createWorkspaceTabInstanceId,
-            });
-          }
-          if (!result) {
-            return null;
-          }
-          const nextLayout = keepWorkspaceFocusOutOfExplorerSidebar(
-            result.layout,
-            placement.explorerSidebarPaneId,
-            placement.layout.focusedPaneId,
-          );
-          const shouldPinAgent = input.pin === true && normalizedTarget.kind === "agent";
-          set((state) => ({
-            ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-            hiddenAgentIdsByWorkspace:
-              normalizedTarget.kind !== "agent"
-                ? state.hiddenAgentIdsByWorkspace
-                : removeAgentIdFromWorkspaceSet(
-                    state.hiddenAgentIdsByWorkspace,
+          },
+          openTab: (input) => {
+            const normalizedWorkspaceKey = trimNonEmpty(input.workspaceKey);
+            const normalizedTarget = normalizeWorkspaceTabTarget(input.target);
+            if (!normalizedWorkspaceKey || !normalizedTarget) {
+              return null;
+            }
+            const placement = getOpenTabPlacement(
+              get(),
+              normalizedWorkspaceKey,
+              normalizedTarget,
+              input.placement,
+            );
+            let result;
+            if (input.intent === "new") {
+              result = createTabInLayout({
+                ...placement,
+                target: normalizedTarget,
+                now: Date.now(),
+                createTabId: createWorkspaceTabInstanceId,
+                state: input.state,
+              });
+            } else if (input.intent === "background") {
+              result = openTabInLayoutBackground({
+                ...placement,
+                target: normalizedTarget,
+                now: Date.now(),
+              });
+            } else {
+              result = revealTargetInLayout({
+                ...placement,
+                target: normalizedTarget,
+                now: Date.now(),
+                createTabId: createWorkspaceTabInstanceId,
+              });
+            }
+            if (!result) {
+              return null;
+            }
+            const nextLayout = keepWorkspaceFocusOutOfExplorerSidebar(
+              result.layout,
+              placement.explorerSidebarPaneId,
+              placement.layout.focusedPaneId,
+            );
+            const shouldPinAgent = input.pin === true && normalizedTarget.kind === "agent";
+            set((state) => ({
+              ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+              hiddenAgentIdsByWorkspace:
+                normalizedTarget.kind !== "agent"
+                  ? state.hiddenAgentIdsByWorkspace
+                  : removeAgentIdFromWorkspaceSet(
+                      state.hiddenAgentIdsByWorkspace,
+                      normalizedWorkspaceKey,
+                      normalizedTarget.agentId,
+                    ),
+              pinnedAgentIdsByWorkspace: shouldPinAgent
+                ? addAgentIdToWorkspaceSet(
+                    state.pinnedAgentIdsByWorkspace,
                     normalizedWorkspaceKey,
                     normalizedTarget.agentId,
-                  ),
-            pinnedAgentIdsByWorkspace: shouldPinAgent
-              ? addAgentIdToWorkspaceSet(
-                  state.pinnedAgentIdsByWorkspace,
-                  normalizedWorkspaceKey,
-                  normalizedTarget.agentId,
-                )
-              : state.pinnedAgentIdsByWorkspace,
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: input.parentTabId
-                ? attachParentTab({
-                    layout: nextLayout,
-                    childTabId: result.tabId,
-                    parentTabId: input.parentTabId,
-                  })
-                : nextLayout,
-            },
-          }));
-          return result.tabId;
-        },
-        showExplorerSidebar: (workspaceKey) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          if (!normalizedWorkspaceKey) {
-            return null;
-          }
-
-          const layout = getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey);
-          const paneId =
-            resolveExplorerSidebarPaneId(
-              layout,
-              get().explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-            ) ?? createExplorerSidebarPane(normalizedWorkspaceKey, layout, get().splitPaneEmpty);
-          if (!paneId) {
-            return null;
-          }
-
-          set((state) => {
-            const currentLayout = getWorkspaceLayout(
-              state.layoutByWorkspace,
-              normalizedWorkspaceKey,
-            );
-            const revealedLayout =
-              setPaneHiddenInLayout({ layout: currentLayout, paneId, hidden: false }) ??
-              currentLayout;
-            return {
+                  )
+                : state.pinnedAgentIdsByWorkspace,
               layoutByWorkspace: {
                 ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: keepWorkspaceFocusOutOfExplorerSidebar(
-                  revealedLayout,
-                  paneId,
-                  currentLayout.focusedPaneId,
-                ),
+                [normalizedWorkspaceKey]: input.parentTabId
+                  ? attachParentTab({
+                      layout: nextLayout,
+                      childTabId: result.tabId,
+                      parentTabId: input.parentTabId,
+                    })
+                  : nextLayout,
               },
-              explorerSidebarPaneIdByWorkspace: {
-                ...state.explorerSidebarPaneIdByWorkspace,
-                [normalizedWorkspaceKey]: paneId,
-              },
-            };
-          });
-          return paneId;
-        },
-        hideExplorerSidebar: (workspaceKey) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          if (!normalizedWorkspaceKey) {
-            return;
-          }
-
-          set((state) => {
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
-            const paneId = resolveExplorerSidebarPaneId(
-              layout,
-              state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-            );
-            const nextLayout = paneId
-              ? setPaneHiddenInLayout({ layout, paneId, hidden: true })
-              : null;
-            if (!nextLayout) {
-              return state;
+            }));
+            return result.tabId;
+          },
+          showExplorerSidebar: (workspaceKey) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            if (!normalizedWorkspaceKey) {
+              return null;
             }
 
-            return {
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
-            };
-          });
-        },
-        ensureSidePane: (workspaceKey) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          if (!normalizedWorkspaceKey) {
-            return null;
-          }
-          const currentState = get();
-          const layout = getWorkspaceLayout(currentState.layoutByWorkspace, normalizedWorkspaceKey);
-          const explorerPaneId = resolveExplorerSidebarPaneId(
-            layout,
-            currentState.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-          );
-          const rememberedPaneId = trimNonEmpty(
-            currentState.sidePaneIdByWorkspace[normalizedWorkspaceKey],
-          );
-          const rememberedPane = findPaneById(layout.root, rememberedPaneId);
-          if (rememberedPane && rememberedPane.id !== explorerPaneId) {
-            return rememberedPane.id;
-          }
+            const layout = getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey);
+            const paneId =
+              resolveExplorerSidebarPaneId(
+                layout,
+                get().explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+              ) ?? createExplorerSidebarPane(normalizedWorkspaceKey, layout, get().splitPaneEmpty);
+            if (!paneId) {
+              return null;
+            }
 
-          const result = splitWorkspaceRootRightInLayout({
-            layout,
-            maxTreeDepth: MAX_TREE_DEPTH,
-            createNodeId: ids.createNodeId,
-          });
-          if (!result) {
-            return null;
-          }
-          set((state) => ({
-            ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
-            sidePaneIdByWorkspace: {
-              ...state.sidePaneIdByWorkspace,
-              [normalizedWorkspaceKey]: result.paneId,
-            },
-          }));
-          return result.paneId;
-        },
-        closeTab: (workspaceKey, tabId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedTabId = trimNonEmpty(tabId);
-          if (!normalizedWorkspaceKey || !normalizedTabId) {
-            return;
-          }
+            set((state) => {
+              const currentLayout = getWorkspaceLayout(
+                state.layoutByWorkspace,
+                normalizedWorkspaceKey,
+              );
+              const revealedLayout =
+                setPaneHiddenInLayout({ layout: currentLayout, paneId, hidden: false }) ??
+                currentLayout;
+              return {
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: keepWorkspaceFocusOutOfExplorerSidebar(
+                    revealedLayout,
+                    paneId,
+                    currentLayout.focusedPaneId,
+                  ),
+                },
+                explorerSidebarPaneIdByWorkspace: {
+                  ...state.explorerSidebarPaneIdByWorkspace,
+                  [normalizedWorkspaceKey]: paneId,
+                },
+              };
+            });
+            return paneId;
+          },
+          hideExplorerSidebar: (workspaceKey) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            if (!normalizedWorkspaceKey) {
+              return;
+            }
 
-          set((state) => {
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
-            const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
-              layout,
-              state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-            );
-            const closingPane = findPaneContainingTab(layout.root, normalizedTabId);
-            const closingTab = collectAllTabs(layout.root).find(
-              (tab) => tab.tabId === normalizedTabId,
-            );
-            if (closingPane?.tabIds.length === 1 && closingTab?.target.kind === "new_tab") {
-              const nextLayout =
-                closingPane.id === explorerSidebarPaneId
-                  ? setPaneHiddenInLayout({
-                      layout,
-                      paneId: closingPane.id,
-                      hidden: true,
-                    })
-                  : closePaneInLayout({
-                      layout,
-                      paneId: closingPane.id,
-                      explorerSidebarPaneId,
-                    });
+            set((state) => {
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+              const paneId = resolveExplorerSidebarPaneId(
+                layout,
+                state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+              );
+              const nextLayout = paneId
+                ? setPaneHiddenInLayout({ layout, paneId, hidden: true })
+                : null;
               if (!nextLayout) {
                 return state;
               }
+
+              return {
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: nextLayout,
+                },
+              };
+            });
+          },
+          ensureSidePane: (workspaceKey) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            if (!normalizedWorkspaceKey) {
+              return null;
+            }
+            const currentState = get();
+            const layout = getWorkspaceLayout(
+              currentState.layoutByWorkspace,
+              normalizedWorkspaceKey,
+            );
+            const windowId = getDesktopHost()?.workspaceWindows?.windowId ?? "main";
+            const localLayout = layoutForWindow(layout, windowId);
+            if (!localLayout) return null;
+            const explorerPaneId = resolveExplorerSidebarPaneId(
+              layout,
+              currentState.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+            );
+            const rememberedPaneId = trimNonEmpty(
+              windowId === "main"
+                ? currentState.sidePaneIdByWorkspace[normalizedWorkspaceKey]
+                : currentState.companionSidePaneIds[normalizedWorkspaceKey]?.[windowId],
+            );
+            const rememberedPane = findPaneById(layout.root, rememberedPaneId);
+            if (rememberedPane && rememberedPane.id !== explorerPaneId) {
+              return rememberedPane.id;
+            }
+
+            const result = splitWorkspaceRootRightInLayout({
+              layout: localLayout,
+              maxTreeDepth: MAX_TREE_DEPTH,
+              createNodeId: ids.createNodeId,
+            });
+            if (!result) {
+              return null;
+            }
+            set((state) => ({
+              ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+              layoutByWorkspace: {
+                ...state.layoutByWorkspace,
+                [normalizedWorkspaceKey]: replaceWindowLayout(layout, windowId, result.layout),
+              },
+              companionSidePaneIds:
+                windowId === "main"
+                  ? state.companionSidePaneIds
+                  : {
+                      ...state.companionSidePaneIds,
+                      [normalizedWorkspaceKey]: {
+                        ...state.companionSidePaneIds[normalizedWorkspaceKey],
+                        [windowId]: result.paneId,
+                      },
+                    },
+              sidePaneIdByWorkspace:
+                windowId !== "main"
+                  ? state.sidePaneIdByWorkspace
+                  : {
+                      ...state.sidePaneIdByWorkspace,
+                      [normalizedWorkspaceKey]: result.paneId,
+                    },
+            }));
+            return result.paneId;
+          },
+          closeTab: (workspaceKey, tabId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedTabId = trimNonEmpty(tabId);
+            if (!normalizedWorkspaceKey || !normalizedTabId) {
+              return;
+            }
+
+            set((state) => {
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+              const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
+                layout,
+                state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+              );
+              const closingPane = findPaneContainingTab(layout.root, normalizedTabId);
+              const closingTab = collectAllTabs(layout.root).find(
+                (tab) => tab.tabId === normalizedTabId,
+              );
+              if (closingPane?.tabIds.length === 1 && closingTab?.target.kind === "new_tab") {
+                const nextLayout =
+                  closingPane.id === explorerSidebarPaneId
+                    ? setPaneHiddenInLayout({
+                        layout,
+                        paneId: closingPane.id,
+                        hidden: true,
+                      })
+                    : closePaneInLayout({
+                        layout,
+                        paneId: closingPane.id,
+                        explorerSidebarPaneId,
+                      });
+                if (!nextLayout) {
+                  return state;
+                }
+                return {
+                  ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+                  ...reconcileRememberedSidePane(state, normalizedWorkspaceKey, nextLayout),
+                  layoutByWorkspace: {
+                    ...state.layoutByWorkspace,
+                    [normalizedWorkspaceKey]: nextLayout,
+                  },
+                };
+              }
+              const preserveEmptyPaneId =
+                closingPane?.id === "main" || closingPane?.id === explorerSidebarPaneId
+                  ? closingPane.id
+                  : null;
+              const closedLayout = closeTabInLayout({
+                layout,
+                tabId: normalizedTabId,
+                preserveEmptyPaneId,
+              });
+              const nextLayoutBeforeFocusNormalization =
+                closedLayout &&
+                closingPane?.id === explorerSidebarPaneId &&
+                closingPane.tabIds.length === 1
+                  ? (setPaneHiddenInLayout({
+                      layout: closedLayout,
+                      paneId: explorerSidebarPaneId,
+                      hidden: true,
+                    }) ?? closedLayout)
+                  : closedLayout;
+              const nextLayout = nextLayoutBeforeFocusNormalization
+                ? keepWorkspaceFocusOutOfExplorerSidebar(
+                    nextLayoutBeforeFocusNormalization,
+                    explorerSidebarPaneId,
+                    layout.focusedPaneId,
+                  )
+                : null;
+              if (!nextLayout) {
+                return state;
+              }
+
               return {
                 ...withoutFocusRestoration(state, normalizedWorkspaceKey),
                 ...reconcileRememberedSidePane(state, normalizedWorkspaceKey, nextLayout),
@@ -990,787 +1164,760 @@ export function createWorkspaceLayoutStore(
                   [normalizedWorkspaceKey]: nextLayout,
                 },
               };
-            }
-            const preserveEmptyPaneId =
-              closingPane?.id === "main" || closingPane?.id === explorerSidebarPaneId
-                ? closingPane.id
-                : null;
-            const closedLayout = closeTabInLayout({
-              layout,
-              tabId: normalizedTabId,
-              preserveEmptyPaneId,
             });
-            const nextLayoutBeforeFocusNormalization =
-              closedLayout &&
-              closingPane?.id === explorerSidebarPaneId &&
-              closingPane.tabIds.length === 1
-                ? (setPaneHiddenInLayout({
-                    layout: closedLayout,
+          },
+          focusTab: (workspaceKey, tabId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedTabId = trimNonEmpty(tabId);
+            if (!normalizedWorkspaceKey || !normalizedTabId) {
+              return;
+            }
+
+            set((state) => {
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+              const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
+                layout,
+                state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+              );
+              const tabPane = findPaneContainingTab(layout.root, normalizedTabId);
+              let nextLayout: WorkspaceLayout | null;
+              if (tabPane?.id === explorerSidebarPaneId) {
+                const revealedLayout =
+                  setPaneHiddenInLayout({
+                    layout,
                     paneId: explorerSidebarPaneId,
-                    hidden: true,
-                  }) ?? closedLayout)
-                : closedLayout;
-            const nextLayout = nextLayoutBeforeFocusNormalization
-              ? keepWorkspaceFocusOutOfExplorerSidebar(
-                  nextLayoutBeforeFocusNormalization,
-                  explorerSidebarPaneId,
-                  layout.focusedPaneId,
-                )
-              : null;
-            if (!nextLayout) {
-              return state;
-            }
+                    hidden: false,
+                  }) ?? layout;
+                nextLayout =
+                  selectTabInPaneInLayout({
+                    layout: revealedLayout,
+                    paneId: explorerSidebarPaneId,
+                    tabId: normalizedTabId,
+                  }) ?? revealedLayout;
+              } else {
+                nextLayout = focusTabInLayout({ layout, tabId: normalizedTabId });
+              }
+              if (!nextLayout) {
+                return state;
+              }
 
-            return {
-              ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-              ...reconcileRememberedSidePane(state, normalizedWorkspaceKey, nextLayout),
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
-            };
-          });
-        },
-        focusTab: (workspaceKey, tabId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedTabId = trimNonEmpty(tabId);
-          if (!normalizedWorkspaceKey || !normalizedTabId) {
-            return;
-          }
-
-          set((state) => {
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
-            const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
-              layout,
-              state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-            );
-            const tabPane = findPaneContainingTab(layout.root, normalizedTabId);
-            let nextLayout: WorkspaceLayout | null;
-            if (tabPane?.id === explorerSidebarPaneId) {
-              const revealedLayout =
-                setPaneHiddenInLayout({
-                  layout,
-                  paneId: explorerSidebarPaneId,
-                  hidden: false,
-                }) ?? layout;
-              nextLayout =
-                selectTabInPaneInLayout({
-                  layout: revealedLayout,
-                  paneId: explorerSidebarPaneId,
-                  tabId: normalizedTabId,
-                }) ?? revealedLayout;
-            } else {
-              nextLayout = focusTabInLayout({ layout, tabId: normalizedTabId });
-            }
-            if (!nextLayout) {
-              return state;
-            }
-
-            return {
-              ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
-            };
-          });
-        },
-        selectTabInPane: (workspaceKey, paneId, tabId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedPaneId = trimNonEmpty(paneId);
-          const normalizedTabId = trimNonEmpty(tabId);
-          if (!normalizedWorkspaceKey || !normalizedPaneId || !normalizedTabId) {
-            return;
-          }
-          set((state) => {
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
-            const nextLayout = selectTabInPaneInLayout({
-              layout,
-              paneId: normalizedPaneId,
-              tabId: normalizedTabId,
+              return {
+                ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: nextLayout,
+                },
+              };
             });
-            return nextLayout
-              ? {
-                  layoutByWorkspace: {
-                    ...state.layoutByWorkspace,
-                    [normalizedWorkspaceKey]: nextLayout,
-                  },
-                }
-              : state;
-          });
-        },
-        replaceTab: (workspaceKey, tabId, target, tabState) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedTabId = trimNonEmpty(tabId);
-          const normalizedTarget = normalizeWorkspaceTabTarget(target);
-          if (!normalizedWorkspaceKey || !normalizedTabId || !normalizedTarget) return null;
-          const result = replaceTabTargetInLayout({
-            layout: getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey),
-            tabId: normalizedTabId,
-            target: normalizedTarget,
-            createTabId: createWorkspaceTabInstanceId,
-            state: tabState,
-          });
-          if (!result) return null;
-          set((state) => ({
-            ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-            hiddenAgentIdsByWorkspace:
-              normalizedTarget.kind !== "agent"
-                ? state.hiddenAgentIdsByWorkspace
-                : removeAgentIdFromWorkspaceSet(
-                    state.hiddenAgentIdsByWorkspace,
-                    normalizedWorkspaceKey,
-                    normalizedTarget.agentId,
-                  ),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
-          }));
-          return result.tabId;
-        },
-        setTabState: (workspaceKey, tabId, tabState) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedTabId = trimNonEmpty(tabId);
-          if (!normalizedWorkspaceKey || !normalizedTabId) return;
-          set((state) => {
-            const layout = setTabStateInLayout({
-              layout: getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey),
+          },
+          selectTabInPane: (workspaceKey, paneId, tabId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedPaneId = trimNonEmpty(paneId);
+            const normalizedTabId = trimNonEmpty(tabId);
+            if (!normalizedWorkspaceKey || !normalizedPaneId || !normalizedTabId) {
+              return;
+            }
+            set((state) => {
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+              const nextLayout = selectTabInPaneInLayout({
+                layout,
+                paneId: normalizedPaneId,
+                tabId: normalizedTabId,
+              });
+              return nextLayout
+                ? {
+                    layoutByWorkspace: {
+                      ...state.layoutByWorkspace,
+                      [normalizedWorkspaceKey]: nextLayout,
+                    },
+                  }
+                : state;
+            });
+          },
+          replaceTab: (workspaceKey, tabId, target, tabState) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedTabId = trimNonEmpty(tabId);
+            const normalizedTarget = normalizeWorkspaceTabTarget(target);
+            if (!normalizedWorkspaceKey || !normalizedTabId || !normalizedTarget) return null;
+            const result = replaceTabTargetInLayout({
+              layout: getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey),
               tabId: normalizedTabId,
+              target: normalizedTarget,
+              createTabId: createWorkspaceTabInstanceId,
               state: tabState,
             });
-            if (!layout) return state;
-            return {
+            if (!result) return null;
+            set((state) => ({
+              ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+              hiddenAgentIdsByWorkspace:
+                normalizedTarget.kind !== "agent"
+                  ? state.hiddenAgentIdsByWorkspace
+                  : removeAgentIdFromWorkspaceSet(
+                      state.hiddenAgentIdsByWorkspace,
+                      normalizedWorkspaceKey,
+                      normalizedTarget.agentId,
+                    ),
               layoutByWorkspace: {
                 ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: layout,
+                [normalizedWorkspaceKey]: result.layout,
               },
-            };
-          });
-        },
-        convertDraftToAgent: (workspaceKey, tabId, agentId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedTabId = trimNonEmpty(tabId);
-          const normalizedAgentId = trimNonEmpty(agentId);
-          if (!normalizedWorkspaceKey || !normalizedTabId || !normalizedAgentId) {
-            return null;
-          }
-
-          const result = convertDraftToAgentInLayout({
-            layout: getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey),
-            tabId: normalizedTabId,
-            agentId: normalizedAgentId,
-          });
-          if (!result) {
-            return null;
-          }
-
-          set((state) => ({
-            ...(result.layout.focusedPaneId !== null
-              ? (withoutFocusRestoration(state, normalizedWorkspaceKey) ?? {})
-              : {}),
-            hiddenAgentIdsByWorkspace: removeAgentIdFromWorkspaceSet(
-              state.hiddenAgentIdsByWorkspace,
-              normalizedWorkspaceKey,
-              normalizedAgentId,
-            ),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
-          }));
-
-          return result.tabId;
-        },
-        reconcileTabs: (workspaceKey, snapshot) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          if (!normalizedWorkspaceKey) {
-            return;
-          }
-
-          set((state) => {
-            const rawLayout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
-            const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
-              rawLayout,
-              state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-            );
-            const currentLayout = keepWorkspaceFocusOutOfExplorerSidebar(
-              rawLayout,
-              explorerSidebarPaneId,
-              rawLayout.focusedPaneId,
-            );
-            const nextState = reconcileWorkspaceTabs(
-              {
-                layout: currentLayout,
-                pinnedAgentIds: state.pinnedAgentIdsByWorkspace[normalizedWorkspaceKey] ?? null,
-                hiddenAgentIds: state.hiddenAgentIdsByWorkspace[normalizedWorkspaceKey] ?? null,
-                explorerSidebarPaneId,
-              },
-              snapshot,
-            );
-            const nextLayout = keepWorkspaceFocusOutOfExplorerSidebar(
-              nextState.layout,
-              explorerSidebarPaneId,
-              currentLayout.focusedPaneId,
-            );
-            let pinnedAgentIdsByWorkspace = state.pinnedAgentIdsByWorkspace;
-            for (const agentId of state.pinnedAgentIdsByWorkspace[normalizedWorkspaceKey] ?? []) {
-              if (!nextState.pinnedAgentIds?.has(agentId)) {
-                pinnedAgentIdsByWorkspace = removeAgentIdFromWorkspaceSet(
-                  pinnedAgentIdsByWorkspace,
-                  normalizedWorkspaceKey,
-                  agentId,
-                );
-              }
-            }
-            if (
-              nextLayout === rawLayout &&
-              pinnedAgentIdsByWorkspace === state.pinnedAgentIdsByWorkspace
-            ) {
-              return state;
-            }
-
-            return {
-              pinnedAgentIdsByWorkspace,
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
-            };
-          });
-        },
-        reorderTabs: (workspaceKey, tabIds) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          if (!normalizedWorkspaceKey) {
-            return;
-          }
-
-          set((state) => {
-            const nextLayout = reorderFocusedPaneTabsInLayout({
-              layout: getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey),
-              tabIds,
+            }));
+            return result.tabId;
+          },
+          setTabState: (workspaceKey, tabId, tabState) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedTabId = trimNonEmpty(tabId);
+            if (!normalizedWorkspaceKey || !normalizedTabId) return;
+            set((state) => {
+              const layout = setTabStateInLayout({
+                layout: getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey),
+                tabId: normalizedTabId,
+                state: tabState,
+              });
+              if (!layout) return state;
+              return {
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: layout,
+                },
+              };
             });
-            if (!nextLayout) {
-              return state;
+          },
+          convertDraftToAgent: (workspaceKey, tabId, agentId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedTabId = trimNonEmpty(tabId);
+            const normalizedAgentId = trimNonEmpty(agentId);
+            if (!normalizedWorkspaceKey || !normalizedTabId || !normalizedAgentId) {
+              return null;
             }
 
-            return {
+            const result = convertDraftToAgentInLayout({
+              layout: getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey),
+              tabId: normalizedTabId,
+              agentId: normalizedAgentId,
+            });
+            if (!result) {
+              return null;
+            }
+
+            set((state) => ({
+              ...(result.layout.focusedPaneId !== null
+                ? (withoutFocusRestoration(state, normalizedWorkspaceKey) ?? {})
+                : {}),
+              hiddenAgentIdsByWorkspace: removeAgentIdFromWorkspaceSet(
+                state.hiddenAgentIdsByWorkspace,
+                normalizedWorkspaceKey,
+                normalizedAgentId,
+              ),
               layoutByWorkspace: {
                 ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
+                [normalizedWorkspaceKey]: result.layout,
               },
-            };
-          });
-        },
-        getWorkspaceTabs: (workspaceKey) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          if (!normalizedWorkspaceKey) {
-            return [];
-          }
-          return collectAllTabs(
-            getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey).root,
-          );
-        },
-        splitPane: (workspaceKey, input) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedTabId = trimNonEmpty(input.tabId);
-          const normalizedTargetPaneId = trimNonEmpty(input.targetPaneId);
-          if (!normalizedWorkspaceKey || !normalizedTabId || !normalizedTargetPaneId) {
-            return null;
-          }
+            }));
 
-          const currentLayout = getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey);
-          const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
-            currentLayout,
-            get().explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-          );
-          if (normalizedTargetPaneId === explorerSidebarPaneId) {
-            return null;
-          }
-          const movingTab = collectAllTabs(currentLayout.root).find(
-            (tab) => tab.tabId === normalizedTabId,
-          );
-          if (
-            !movingTab ||
-            !panelTargetSupportsHostForWorkspaceKey(
+            return result.tabId;
+          },
+          reconcileTabs: (workspaceKey, snapshot) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            if (!normalizedWorkspaceKey) {
+              return;
+            }
+
+            set((state) => {
+              const rawLayout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+              const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
+                rawLayout,
+                state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+              );
+              const currentLayout = keepWorkspaceFocusOutOfExplorerSidebar(
+                rawLayout,
+                explorerSidebarPaneId,
+                rawLayout.focusedPaneId,
+              );
+              const nextState = reconcileWorkspaceTabs(
+                {
+                  layout: currentLayout,
+                  pinnedAgentIds: state.pinnedAgentIdsByWorkspace[normalizedWorkspaceKey] ?? null,
+                  hiddenAgentIds: state.hiddenAgentIdsByWorkspace[normalizedWorkspaceKey] ?? null,
+                  explorerSidebarPaneId,
+                },
+                snapshot,
+              );
+              const nextLayout = keepWorkspaceFocusOutOfExplorerSidebar(
+                nextState.layout,
+                explorerSidebarPaneId,
+                currentLayout.focusedPaneId,
+              );
+              let pinnedAgentIdsByWorkspace = state.pinnedAgentIdsByWorkspace;
+              for (const agentId of state.pinnedAgentIdsByWorkspace[normalizedWorkspaceKey] ?? []) {
+                if (!nextState.pinnedAgentIds?.has(agentId)) {
+                  pinnedAgentIdsByWorkspace = removeAgentIdFromWorkspaceSet(
+                    pinnedAgentIdsByWorkspace,
+                    normalizedWorkspaceKey,
+                    agentId,
+                  );
+                }
+              }
+              if (
+                nextLayout === rawLayout &&
+                pinnedAgentIdsByWorkspace === state.pinnedAgentIdsByWorkspace
+              ) {
+                return state;
+              }
+
+              return {
+                pinnedAgentIdsByWorkspace,
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: nextLayout,
+                },
+              };
+            });
+          },
+          reorderTabs: (workspaceKey, tabIds) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            if (!normalizedWorkspaceKey) {
+              return;
+            }
+
+            set((state) => {
+              const nextLayout = reorderFocusedPaneTabsInLayout({
+                layout: getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey),
+                tabIds,
+              });
+              if (!nextLayout) {
+                return state;
+              }
+
+              return {
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: nextLayout,
+                },
+              };
+            });
+          },
+          getWorkspaceTabs: (workspaceKey) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            if (!normalizedWorkspaceKey) {
+              return [];
+            }
+            return collectAllTabs(
+              getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey).root,
+            );
+          },
+          splitPane: (workspaceKey, input) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedTabId = trimNonEmpty(input.tabId);
+            const normalizedTargetPaneId = trimNonEmpty(input.targetPaneId);
+            if (!normalizedWorkspaceKey || !normalizedTabId || !normalizedTargetPaneId) {
+              return null;
+            }
+
+            const currentLayout = getWorkspaceLayout(
+              get().layoutByWorkspace,
               normalizedWorkspaceKey,
-              movingTab.target,
-              "main",
-            )
-          ) {
-            return null;
-          }
-
-          const result = splitPaneInLayout({
-            layout: currentLayout,
-            tabId: normalizedTabId,
-            targetPaneId: normalizedTargetPaneId,
-            position: input.position,
-            maxTreeDepth: MAX_TREE_DEPTH,
-            createNodeId: ids.createNodeId,
-          });
-          if (!result) {
-            return null;
-          }
-
-          set((state) => ({
-            ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
-          }));
-
-          return result.paneId;
-        },
-        splitPaneEmpty: (workspaceKey, input) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedTargetPaneId = trimNonEmpty(input.targetPaneId);
-          if (!normalizedWorkspaceKey || !normalizedTargetPaneId) {
-            return null;
-          }
-
-          const currentLayout = getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey);
-          const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
-            currentLayout,
-            get().explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-          );
-          if (normalizedTargetPaneId === explorerSidebarPaneId) {
-            return null;
-          }
-
-          const result = splitPaneEmptyInLayout({
-            layout: currentLayout,
-            targetPaneId: normalizedTargetPaneId,
-            position: input.position,
-            maxTreeDepth: MAX_TREE_DEPTH,
-            createNodeId: ids.createNodeId,
-          });
-          if (!result) {
-            return null;
-          }
-
-          set((state) => ({
-            ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-            layoutByWorkspace: {
-              ...state.layoutByWorkspace,
-              [normalizedWorkspaceKey]: result.layout,
-            },
-          }));
-
-          return result.paneId;
-        },
-        moveTabToPane: (workspaceKey, tabId, toPaneId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedTabId = trimNonEmpty(tabId);
-          const normalizedToPaneId = trimNonEmpty(toPaneId);
-          if (!normalizedWorkspaceKey || !normalizedTabId || !normalizedToPaneId) {
-            return;
-          }
-
-          set((state) => {
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
-            const movingTab = collectAllTabs(layout.root).find(
+            );
+            const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
+              currentLayout,
+              get().explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+            );
+            if (normalizedTargetPaneId === explorerSidebarPaneId) {
+              return null;
+            }
+            const movingTab = collectAllTabs(currentLayout.root).find(
               (tab) => tab.tabId === normalizedTabId,
             );
-            const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
-              layout,
-              state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-            );
-            const destinationHost =
-              normalizedToPaneId === explorerSidebarPaneId ? "explorer" : "main";
             if (
               !movingTab ||
               !panelTargetSupportsHostForWorkspaceKey(
                 normalizedWorkspaceKey,
                 movingTab.target,
-                destinationHost,
+                "main",
               )
             ) {
-              return state;
+              return null;
             }
-            const nextLayout = moveTabToPaneInLayout({
-              layout,
+
+            const result = splitPaneInLayout({
+              layout: currentLayout,
               tabId: normalizedTabId,
-              toPaneId: normalizedToPaneId,
-              explorerSidebarPaneId,
+              targetPaneId: normalizedTargetPaneId,
+              position: input.position,
+              maxTreeDepth: MAX_TREE_DEPTH,
+              createNodeId: ids.createNodeId,
             });
-            if (!nextLayout) {
-              return state;
+            if (!result) {
+              return null;
             }
-            const restoredLayout =
-              normalizedToPaneId === explorerSidebarPaneId
-                ? restoreEmptyPanesInLayout(nextLayout, explorerSidebarPaneId)
-                : nextLayout;
-            const normalizedNextLayout = keepWorkspaceFocusOutOfExplorerSidebar(
-              restoredLayout,
-              explorerSidebarPaneId,
-              layout.focusedPaneId,
-            );
-            const rememberedSidePaneId = state.sidePaneIdByWorkspace[normalizedWorkspaceKey];
 
-            return {
+            set((state) => ({
               ...withoutFocusRestoration(state, normalizedWorkspaceKey),
               layoutByWorkspace: {
                 ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: normalizedNextLayout,
+                [normalizedWorkspaceKey]: result.layout,
               },
-              sidePaneIdByWorkspace:
-                rememberedSidePaneId &&
-                !findPaneById(normalizedNextLayout.root, rememberedSidePaneId)
-                  ? { ...state.sidePaneIdByWorkspace, [normalizedWorkspaceKey]: null }
-                  : state.sidePaneIdByWorkspace,
-            };
-          });
-        },
-        closePane: (workspaceKey, paneId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedPaneId = trimNonEmpty(paneId);
-          if (!normalizedWorkspaceKey || !normalizedPaneId) {
-            return;
-          }
+            }));
 
-          set((state) => {
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
-            // The Explorer is a surface the user summons, so closing it puts it
-            // away rather than dismantling the split it lives in.
-            const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
-              layout,
-              state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
-            );
-            const isExplorerSidebar = explorerSidebarPaneId === normalizedPaneId;
-            const nextLayout = isExplorerSidebar
-              ? setPaneHiddenInLayout({ layout, paneId: normalizedPaneId, hidden: true })
-              : closePaneInLayout({
-                  layout,
-                  paneId: normalizedPaneId,
-                  explorerSidebarPaneId,
-                });
-            if (!nextLayout) {
-              return state;
+            return result.paneId;
+          },
+          splitPaneEmpty: (workspaceKey, input) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedTargetPaneId = trimNonEmpty(input.targetPaneId);
+            if (!normalizedWorkspaceKey || !normalizedTargetPaneId) {
+              return null;
             }
 
-            return {
-              ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
-              },
-              sidePaneIdByWorkspace:
-                state.sidePaneIdByWorkspace[normalizedWorkspaceKey] === normalizedPaneId
-                  ? {
-                      ...state.sidePaneIdByWorkspace,
-                      [normalizedWorkspaceKey]: null,
-                    }
-                  : state.sidePaneIdByWorkspace,
-            };
-          });
-        },
-        focusPane: (workspaceKey, paneId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedPaneId = trimNonEmpty(paneId);
-          if (!normalizedWorkspaceKey || !normalizedPaneId) {
-            return;
-          }
-
-          set((state) => {
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
-            const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
-              layout,
-              state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+            const currentLayout = getWorkspaceLayout(
+              get().layoutByWorkspace,
+              normalizedWorkspaceKey,
             );
-            if (normalizedPaneId === explorerSidebarPaneId) {
-              return state;
+            const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
+              currentLayout,
+              get().explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+            );
+            if (normalizedTargetPaneId === explorerSidebarPaneId) {
+              return null;
             }
-            const nextLayout = focusPaneInLayout({
-              layout,
-              paneId: normalizedPaneId,
+
+            const result = splitPaneEmptyInLayout({
+              layout: currentLayout,
+              targetPaneId: normalizedTargetPaneId,
+              position: input.position,
+              maxTreeDepth: MAX_TREE_DEPTH,
+              createNodeId: ids.createNodeId,
             });
-            if (!nextLayout) {
-              return state;
+            if (!result) {
+              return null;
             }
 
-            return {
+            set((state) => ({
               ...withoutFocusRestoration(state, normalizedWorkspaceKey),
               layoutByWorkspace: {
                 ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
+                [normalizedWorkspaceKey]: result.layout,
               },
-            };
-          });
-        },
-        unfocusPane: (workspaceKey) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          if (!normalizedWorkspaceKey) {
-            return null;
-          }
+            }));
 
-          const token = ids.createFocusRestorationToken();
-          set((state) => {
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
-            const currentRestoration = state.focusRestorationByWorkspace[normalizedWorkspaceKey];
-            const restorePaneId = currentRestoration?.restorePaneId ?? layout.focusedPaneId;
-
-            return {
-              focusRestorationByWorkspace: {
-                ...state.focusRestorationByWorkspace,
-                [normalizedWorkspaceKey]: {
-                  restorePaneId,
-                  tokens: [...(currentRestoration?.tokens ?? []), token],
-                },
-              },
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]:
-                  layout.focusedPaneId === null ? layout : { ...layout, focusedPaneId: null },
-              },
-            };
-          });
-          return token;
-        },
-        restorePaneFocus: (workspaceKey, token) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedToken = trimNonEmpty(token);
-          if (!normalizedWorkspaceKey || !normalizedToken) {
-            return;
-          }
-
-          set((state) => {
-            const restoration = state.focusRestorationByWorkspace[normalizedWorkspaceKey];
-            if (!restoration?.tokens.includes(normalizedToken)) {
-              return state;
+            return result.paneId;
+          },
+          moveTabToPane: (workspaceKey, tabId, toPaneId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedTabId = trimNonEmpty(tabId);
+            const normalizedToPaneId = trimNonEmpty(toPaneId);
+            if (!normalizedWorkspaceKey || !normalizedTabId || !normalizedToPaneId) {
+              return;
             }
 
-            const nextTokens = restoration.tokens.filter((entry) => entry !== normalizedToken);
-            const { [normalizedWorkspaceKey]: _removed, ...remainingRestorations } =
-              state.focusRestorationByWorkspace;
-            const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+            set((state) => {
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+              const movingTab = collectAllTabs(layout.root).find(
+                (tab) => tab.tabId === normalizedTabId,
+              );
+              const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
+                layout,
+                state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+              );
+              const destinationHost =
+                normalizedToPaneId === explorerSidebarPaneId ? "explorer" : "main";
+              if (
+                !movingTab ||
+                !panelTargetSupportsHostForWorkspaceKey(
+                  normalizedWorkspaceKey,
+                  movingTab.target,
+                  destinationHost,
+                )
+              ) {
+                return state;
+              }
+              const nextLayout = moveTabToPaneInLayout({
+                layout,
+                tabId: normalizedTabId,
+                toPaneId: normalizedToPaneId,
+                explorerSidebarPaneId,
+              });
+              if (!nextLayout) {
+                return state;
+              }
+              const restoredLayout =
+                normalizedToPaneId === explorerSidebarPaneId
+                  ? restoreEmptyPanesInLayout(nextLayout, explorerSidebarPaneId)
+                  : nextLayout;
+              const normalizedNextLayout = keepWorkspaceFocusOutOfExplorerSidebar(
+                restoredLayout,
+                explorerSidebarPaneId,
+                layout.focusedPaneId,
+              );
+              const rememberedSidePaneId = state.sidePaneIdByWorkspace[normalizedWorkspaceKey];
 
-            if (layout.focusedPaneId !== null) {
               return {
-                focusRestorationByWorkspace: remainingRestorations,
+                ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: normalizedNextLayout,
+                },
+                sidePaneIdByWorkspace:
+                  rememberedSidePaneId &&
+                  !findPaneById(normalizedNextLayout.root, rememberedSidePaneId)
+                    ? { ...state.sidePaneIdByWorkspace, [normalizedWorkspaceKey]: null }
+                    : state.sidePaneIdByWorkspace,
               };
+            });
+          },
+          closePane: (workspaceKey, paneId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedPaneId = trimNonEmpty(paneId);
+            if (!normalizedWorkspaceKey || !normalizedPaneId) {
+              return;
             }
 
-            if (nextTokens.length > 0) {
+            set((state) => {
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+              // The Explorer is a surface the user summons, so closing it puts it
+              // away rather than dismantling the split it lives in.
+              const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
+                layout,
+                state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+              );
+              const isExplorerSidebar = explorerSidebarPaneId === normalizedPaneId;
+              const nextLayout = isExplorerSidebar
+                ? setPaneHiddenInLayout({ layout, paneId: normalizedPaneId, hidden: true })
+                : closePaneInLayout({
+                    layout,
+                    paneId: normalizedPaneId,
+                    explorerSidebarPaneId,
+                  });
+              if (!nextLayout) {
+                return state;
+              }
+
+              return {
+                ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: nextLayout,
+                },
+                sidePaneIdByWorkspace:
+                  state.sidePaneIdByWorkspace[normalizedWorkspaceKey] === normalizedPaneId
+                    ? {
+                        ...state.sidePaneIdByWorkspace,
+                        [normalizedWorkspaceKey]: null,
+                      }
+                    : state.sidePaneIdByWorkspace,
+              };
+            });
+          },
+          focusPane: (workspaceKey, paneId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedPaneId = trimNonEmpty(paneId);
+            if (!normalizedWorkspaceKey || !normalizedPaneId) {
+              return;
+            }
+
+            set((state) => {
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+              const explorerSidebarPaneId = resolveExplorerSidebarPaneId(
+                layout,
+                state.explorerSidebarPaneIdByWorkspace[normalizedWorkspaceKey],
+              );
+              if (normalizedPaneId === explorerSidebarPaneId) {
+                return state;
+              }
+              const nextLayout = focusPaneInLayout({
+                layout,
+                paneId: normalizedPaneId,
+              });
+              if (!nextLayout) {
+                return state;
+              }
+
+              return {
+                ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: nextLayout,
+                },
+              };
+            });
+          },
+          unfocusPane: (workspaceKey) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            if (!normalizedWorkspaceKey) {
+              return null;
+            }
+
+            const token = ids.createFocusRestorationToken();
+            set((state) => {
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+              const currentRestoration = state.focusRestorationByWorkspace[normalizedWorkspaceKey];
+              const restorePaneId = currentRestoration?.restorePaneId ?? layout.focusedPaneId;
+
               return {
                 focusRestorationByWorkspace: {
-                  ...remainingRestorations,
+                  ...state.focusRestorationByWorkspace,
                   [normalizedWorkspaceKey]: {
-                    restorePaneId: restoration.restorePaneId,
-                    tokens: nextTokens,
+                    restorePaneId,
+                    tokens: [...(currentRestoration?.tokens ?? []), token],
+                  },
+                },
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]:
+                    layout.focusedPaneId === null ? layout : { ...layout, focusedPaneId: null },
+                },
+              };
+            });
+            return token;
+          },
+          restorePaneFocus: (workspaceKey, token) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedToken = trimNonEmpty(token);
+            if (!normalizedWorkspaceKey || !normalizedToken) {
+              return;
+            }
+
+            set((state) => {
+              const restoration = state.focusRestorationByWorkspace[normalizedWorkspaceKey];
+              if (!restoration?.tokens.includes(normalizedToken)) {
+                return state;
+              }
+
+              const nextTokens = restoration.tokens.filter((entry) => entry !== normalizedToken);
+              const { [normalizedWorkspaceKey]: _removed, ...remainingRestorations } =
+                state.focusRestorationByWorkspace;
+              const layout = getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey);
+
+              if (layout.focusedPaneId !== null) {
+                return {
+                  focusRestorationByWorkspace: remainingRestorations,
+                };
+              }
+
+              if (nextTokens.length > 0) {
+                return {
+                  focusRestorationByWorkspace: {
+                    ...remainingRestorations,
+                    [normalizedWorkspaceKey]: {
+                      restorePaneId: restoration.restorePaneId,
+                      tokens: nextTokens,
+                    },
+                  },
+                };
+              }
+
+              const restorePane = findPaneById(layout.root, restoration.restorePaneId);
+              const restorePaneId = restorePane?.hidden === true ? null : (restorePane?.id ?? null);
+              if (!restorePaneId) {
+                return {
+                  focusRestorationByWorkspace: remainingRestorations,
+                };
+              }
+
+              return {
+                focusRestorationByWorkspace: remainingRestorations,
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: {
+                    ...layout,
+                    focusedPaneId: restorePaneId,
                   },
                 },
               };
+            });
+          },
+          resizeSplit: (workspaceKey, groupId, sizes) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedGroupId = trimNonEmpty(groupId);
+            if (!normalizedWorkspaceKey || !normalizedGroupId) {
+              return;
             }
 
-            const restorePane = findPaneById(layout.root, restoration.restorePaneId);
-            const restorePaneId = restorePane?.hidden === true ? null : (restorePane?.id ?? null);
-            if (!restorePaneId) {
-              return {
-                focusRestorationByWorkspace: remainingRestorations,
-              };
-            }
-
-            return {
-              focusRestorationByWorkspace: remainingRestorations,
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
+            set((state) => ({
+              splitSizesByWorkspace: {
+                ...state.splitSizesByWorkspace,
                 [normalizedWorkspaceKey]: {
-                  ...layout,
-                  focusedPaneId: restorePaneId,
+                  ...state.splitSizesByWorkspace[normalizedWorkspaceKey],
+                  [normalizedGroupId]: clampNormalizedSizes(sizes),
                 },
               },
-            };
-          });
-        },
-        resizeSplit: (workspaceKey, groupId, sizes) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedGroupId = trimNonEmpty(groupId);
-          if (!normalizedWorkspaceKey || !normalizedGroupId) {
-            return;
-          }
-
-          set((state) => ({
-            splitSizesByWorkspace: {
-              ...state.splitSizesByWorkspace,
-              [normalizedWorkspaceKey]: {
-                ...state.splitSizesByWorkspace[normalizedWorkspaceKey],
-                [normalizedGroupId]: clampNormalizedSizes(sizes),
-              },
-            },
-          }));
-        },
-        resizeExplorerSidebar: (workspaceKey, width) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          if (!normalizedWorkspaceKey || !Number.isFinite(width) || width <= 0) {
-            return;
-          }
-
-          set((state) => ({
-            explorerSidebarWidthByWorkspace: {
-              ...state.explorerSidebarWidthByWorkspace,
-              [normalizedWorkspaceKey]: width,
-            },
-          }));
-        },
-        reorderTabsInPane: (workspaceKey, paneId, tabIds) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedPaneId = trimNonEmpty(paneId);
-          if (!normalizedWorkspaceKey || !normalizedPaneId) {
-            return;
-          }
-
-          set((state) => {
-            const nextLayout = reorderPaneTabsInLayout({
-              layout: getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey),
-              paneId: normalizedPaneId,
-              tabIds,
-            });
-            if (!nextLayout) {
-              return state;
+            }));
+          },
+          resizeExplorerSidebar: (workspaceKey, width) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            if (!normalizedWorkspaceKey || !Number.isFinite(width) || width <= 0) {
+              return;
             }
 
-            return {
-              ...withoutFocusRestoration(state, normalizedWorkspaceKey),
-              layoutByWorkspace: {
-                ...state.layoutByWorkspace,
-                [normalizedWorkspaceKey]: nextLayout,
+            set((state) => ({
+              explorerSidebarWidthByWorkspace: {
+                ...state.explorerSidebarWidthByWorkspace,
+                [normalizedWorkspaceKey]: width,
               },
-            };
-          });
-        },
-        unpinAgent: (workspaceKey, agentId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedAgentId = trimNonEmpty(agentId);
-          if (!normalizedWorkspaceKey || !normalizedAgentId) {
-            return;
-          }
-
-          set((state) => {
-            const currentPinnedAgentIds =
-              state.pinnedAgentIdsByWorkspace[normalizedWorkspaceKey] ?? null;
-            if (!currentPinnedAgentIds?.has(normalizedAgentId)) {
-              return state;
+            }));
+          },
+          reorderTabsInPane: (workspaceKey, paneId, tabIds) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedPaneId = trimNonEmpty(paneId);
+            if (!normalizedWorkspaceKey || !normalizedPaneId) {
+              return;
             }
 
-            if (currentPinnedAgentIds.size === 1) {
-              const nextPinnedAgentIdsByWorkspace = {
-                ...state.pinnedAgentIdsByWorkspace,
-              };
-              delete nextPinnedAgentIdsByWorkspace[normalizedWorkspaceKey];
+            set((state) => {
+              const nextLayout = reorderPaneTabsInLayout({
+                layout: getWorkspaceLayout(state.layoutByWorkspace, normalizedWorkspaceKey),
+                paneId: normalizedPaneId,
+                tabIds,
+              });
+              if (!nextLayout) {
+                return state;
+              }
+
               return {
-                pinnedAgentIdsByWorkspace: nextPinnedAgentIdsByWorkspace,
+                ...withoutFocusRestoration(state, normalizedWorkspaceKey),
+                layoutByWorkspace: {
+                  ...state.layoutByWorkspace,
+                  [normalizedWorkspaceKey]: nextLayout,
+                },
               };
+            });
+          },
+          unpinAgent: (workspaceKey, agentId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedAgentId = trimNonEmpty(agentId);
+            if (!normalizedWorkspaceKey || !normalizedAgentId) {
+              return;
             }
 
-            const nextPinnedAgentIds = new Set(currentPinnedAgentIds);
-            nextPinnedAgentIds.delete(normalizedAgentId);
+            set((state) => {
+              const currentPinnedAgentIds =
+                state.pinnedAgentIdsByWorkspace[normalizedWorkspaceKey] ?? null;
+              if (!currentPinnedAgentIds?.has(normalizedAgentId)) {
+                return state;
+              }
 
-            return {
-              pinnedAgentIdsByWorkspace: {
-                ...state.pinnedAgentIdsByWorkspace,
-                [normalizedWorkspaceKey]: nextPinnedAgentIds,
-              },
-            };
-          });
-        },
-        hideAgent: (workspaceKey, agentId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedAgentId = trimNonEmpty(agentId);
-          if (!normalizedWorkspaceKey || !normalizedAgentId) {
-            return;
-          }
+              if (currentPinnedAgentIds.size === 1) {
+                const nextPinnedAgentIdsByWorkspace = {
+                  ...state.pinnedAgentIdsByWorkspace,
+                };
+                delete nextPinnedAgentIdsByWorkspace[normalizedWorkspaceKey];
+                return {
+                  pinnedAgentIdsByWorkspace: nextPinnedAgentIdsByWorkspace,
+                };
+              }
 
-          set((state) => {
-            const nextHiddenAgentIdsByWorkspace = addAgentIdToWorkspaceSet(
-              state.hiddenAgentIdsByWorkspace,
-              normalizedWorkspaceKey,
-              normalizedAgentId,
-            );
-            if (nextHiddenAgentIdsByWorkspace === state.hiddenAgentIdsByWorkspace) {
-              return state;
+              const nextPinnedAgentIds = new Set(currentPinnedAgentIds);
+              nextPinnedAgentIds.delete(normalizedAgentId);
+
+              return {
+                pinnedAgentIdsByWorkspace: {
+                  ...state.pinnedAgentIdsByWorkspace,
+                  [normalizedWorkspaceKey]: nextPinnedAgentIds,
+                },
+              };
+            });
+          },
+          hideAgent: (workspaceKey, agentId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedAgentId = trimNonEmpty(agentId);
+            if (!normalizedWorkspaceKey || !normalizedAgentId) {
+              return;
             }
 
-            return {
-              hiddenAgentIdsByWorkspace: nextHiddenAgentIdsByWorkspace,
-            };
-          });
-        },
-        unhideAgent: (workspaceKey, agentId) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          const normalizedAgentId = trimNonEmpty(agentId);
-          if (!normalizedWorkspaceKey || !normalizedAgentId) {
-            return;
-          }
+            set((state) => {
+              const nextHiddenAgentIdsByWorkspace = addAgentIdToWorkspaceSet(
+                state.hiddenAgentIdsByWorkspace,
+                normalizedWorkspaceKey,
+                normalizedAgentId,
+              );
+              if (nextHiddenAgentIdsByWorkspace === state.hiddenAgentIdsByWorkspace) {
+                return state;
+              }
 
-          set((state) => {
-            const nextHiddenAgentIdsByWorkspace = removeAgentIdFromWorkspaceSet(
-              state.hiddenAgentIdsByWorkspace,
-              normalizedWorkspaceKey,
-              normalizedAgentId,
-            );
-            if (nextHiddenAgentIdsByWorkspace === state.hiddenAgentIdsByWorkspace) {
-              return state;
+              return {
+                hiddenAgentIdsByWorkspace: nextHiddenAgentIdsByWorkspace,
+              };
+            });
+          },
+          unhideAgent: (workspaceKey, agentId) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            const normalizedAgentId = trimNonEmpty(agentId);
+            if (!normalizedWorkspaceKey || !normalizedAgentId) {
+              return;
             }
 
-            return {
-              hiddenAgentIdsByWorkspace: nextHiddenAgentIdsByWorkspace,
-            };
-          });
-        },
-        purgeWorkspace: (workspaceKey) => {
-          const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
-          if (!normalizedWorkspaceKey) {
-            return;
-          }
+            set((state) => {
+              const nextHiddenAgentIdsByWorkspace = removeAgentIdFromWorkspaceSet(
+                state.hiddenAgentIdsByWorkspace,
+                normalizedWorkspaceKey,
+                normalizedAgentId,
+              );
+              if (nextHiddenAgentIdsByWorkspace === state.hiddenAgentIdsByWorkspace) {
+                return state;
+              }
 
-          set((state) => {
-            const hasAny =
-              normalizedWorkspaceKey in state.layoutByWorkspace ||
-              normalizedWorkspaceKey in state.splitSizesByWorkspace ||
-              normalizedWorkspaceKey in state.explorerSidebarWidthByWorkspace ||
-              normalizedWorkspaceKey in state.pinnedAgentIdsByWorkspace ||
-              normalizedWorkspaceKey in state.hiddenAgentIdsByWorkspace ||
-              normalizedWorkspaceKey in state.focusRestorationByWorkspace ||
-              normalizedWorkspaceKey in state.explorerSidebarPaneIdByWorkspace ||
-              normalizedWorkspaceKey in state.sidePaneIdByWorkspace;
-            if (!hasAny) {
-              return state;
+              return {
+                hiddenAgentIdsByWorkspace: nextHiddenAgentIdsByWorkspace,
+              };
+            });
+          },
+          purgeWorkspace: (workspaceKey) => {
+            const normalizedWorkspaceKey = trimNonEmpty(workspaceKey);
+            if (!normalizedWorkspaceKey) {
+              return;
             }
-            const { [normalizedWorkspaceKey]: _layout, ...layoutByWorkspace } =
-              state.layoutByWorkspace;
-            const { [normalizedWorkspaceKey]: _splits, ...splitSizesByWorkspace } =
-              state.splitSizesByWorkspace;
-            const {
-              [normalizedWorkspaceKey]: _explorerSidebarWidth,
-              ...explorerSidebarWidthByWorkspace
-            } = state.explorerSidebarWidthByWorkspace;
-            const { [normalizedWorkspaceKey]: _pinned, ...pinnedAgentIdsByWorkspace } =
-              state.pinnedAgentIdsByWorkspace;
-            const { [normalizedWorkspaceKey]: _hidden, ...hiddenAgentIdsByWorkspace } =
-              state.hiddenAgentIdsByWorkspace;
-            const { [normalizedWorkspaceKey]: _restoration, ...focusRestorationByWorkspace } =
-              state.focusRestorationByWorkspace;
-            const {
-              [normalizedWorkspaceKey]: _explorerSidebarPane,
-              ...explorerSidebarPaneIdByWorkspace
-            } = state.explorerSidebarPaneIdByWorkspace;
-            const { [normalizedWorkspaceKey]: _sidePane, ...sidePaneIdByWorkspace } =
-              state.sidePaneIdByWorkspace;
-            return {
-              layoutByWorkspace,
-              splitSizesByWorkspace,
-              explorerSidebarWidthByWorkspace,
-              pinnedAgentIdsByWorkspace,
-              hiddenAgentIdsByWorkspace,
-              focusRestorationByWorkspace,
-              explorerSidebarPaneIdByWorkspace,
-              sidePaneIdByWorkspace,
-            };
-          });
-        },
-      }),
+
+            set((state) => {
+              const hasAny =
+                normalizedWorkspaceKey in state.layoutByWorkspace ||
+                normalizedWorkspaceKey in state.splitSizesByWorkspace ||
+                normalizedWorkspaceKey in state.explorerSidebarWidthByWorkspace ||
+                normalizedWorkspaceKey in state.pinnedAgentIdsByWorkspace ||
+                normalizedWorkspaceKey in state.hiddenAgentIdsByWorkspace ||
+                normalizedWorkspaceKey in state.focusRestorationByWorkspace ||
+                normalizedWorkspaceKey in state.explorerSidebarPaneIdByWorkspace ||
+                normalizedWorkspaceKey in state.sidePaneIdByWorkspace ||
+                normalizedWorkspaceKey in state.companionSidePaneIds;
+              if (!hasAny) {
+                return state;
+              }
+              const { [normalizedWorkspaceKey]: _layout, ...layoutByWorkspace } =
+                state.layoutByWorkspace;
+              const { [normalizedWorkspaceKey]: _splits, ...splitSizesByWorkspace } =
+                state.splitSizesByWorkspace;
+              const {
+                [normalizedWorkspaceKey]: _explorerSidebarWidth,
+                ...explorerSidebarWidthByWorkspace
+              } = state.explorerSidebarWidthByWorkspace;
+              const { [normalizedWorkspaceKey]: _pinned, ...pinnedAgentIdsByWorkspace } =
+                state.pinnedAgentIdsByWorkspace;
+              const { [normalizedWorkspaceKey]: _hidden, ...hiddenAgentIdsByWorkspace } =
+                state.hiddenAgentIdsByWorkspace;
+              const { [normalizedWorkspaceKey]: _restoration, ...focusRestorationByWorkspace } =
+                state.focusRestorationByWorkspace;
+              const {
+                [normalizedWorkspaceKey]: _explorerSidebarPane,
+                ...explorerSidebarPaneIdByWorkspace
+              } = state.explorerSidebarPaneIdByWorkspace;
+              const { [normalizedWorkspaceKey]: _sidePane, ...sidePaneIdByWorkspace } =
+                state.sidePaneIdByWorkspace;
+              const { [normalizedWorkspaceKey]: _companionPanes, ...companionSidePaneIds } =
+                state.companionSidePaneIds;
+              return {
+                layoutByWorkspace,
+                splitSizesByWorkspace,
+                explorerSidebarWidthByWorkspace,
+                pinnedAgentIdsByWorkspace,
+                hiddenAgentIdsByWorkspace,
+                focusRestorationByWorkspace,
+                explorerSidebarPaneIdByWorkspace,
+                sidePaneIdByWorkspace,
+                companionSidePaneIds,
+              };
+            });
+          },
+        }),
+        sharedLayoutState,
+      ),
       {
         name: "workspace-layout-state",
         version: WORKSPACE_LAYOUT_PERSIST_VERSION,
@@ -1788,6 +1935,7 @@ export function createWorkspaceLayoutStore(
           }
           return {
             layoutByWorkspace,
+            companionSidePaneIds: state.companionSidePaneIds,
             pinnedAgentIdsByWorkspace: Object.fromEntries(
               Object.entries(state.pinnedAgentIdsByWorkspace).map(([key, agentIds]) => [
                 key,
@@ -1831,6 +1979,7 @@ export function createWorkspaceLayoutStore(
           }
           return {
             ...currentState,
+            companionSidePaneIds: result.data.companionSidePaneIds ?? {},
             layoutByWorkspace,
             pinnedAgentIdsByWorkspace: Object.fromEntries(
               Object.entries(result.data.pinnedAgentIdsByWorkspace ?? {}).map(([key, agentIds]) => [
@@ -1856,6 +2005,7 @@ export function createWorkspaceLayoutStore(
 }
 
 export const useWorkspaceLayoutStore = createWorkspaceLayoutStore();
+connectSharedDesktopStore(useWorkspaceLayoutStore);
 
 export function useWorkspaceLayoutStoreHydrated(): boolean {
   const [hasHydrated, setHasHydrated] = useState(() =>

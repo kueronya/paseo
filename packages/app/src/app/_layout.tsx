@@ -78,7 +78,8 @@ import { LegacyAgentSkillsMigration } from "@/agent-skills/legacy-migration";
 import { legacyFavoriteProfileMigration } from "@/agent-profiles/migration";
 import { listenToDesktopEvent } from "@/desktop/electron/events";
 import { updateDesktopWindowChrome } from "@/desktop/electron/window";
-import { getDesktopHost } from "@/desktop/host";
+import { isWorkspaceCompanionWindow, getDesktopHost } from "@/desktop/host";
+import { WorkspaceWindowNavigation } from "@/desktop/workspace-windows/navigation";
 import { loadDesktopSettings } from "@/desktop/settings/desktop-settings";
 import { RosettaCalloutSource } from "@/desktop/updates/rosetta-callout-source";
 import { UpdateCalloutSource } from "@/desktop/updates/update-callout-source";
@@ -482,7 +483,8 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   const pathname = usePathname();
   const isWorkspaceRoute = parseHostWorkspaceRouteFromPathname(pathname) !== null;
   const isWorkspaceFocusModeEnabled = isWorkspaceRoute && isFocusModeEnabled;
-  const chromeEnabled = chromeEnabledOverride ?? daemons.length > 0;
+  const isCompanionWindow = isWorkspaceCompanionWindow();
+  const chromeEnabled = !isCompanionWindow && (chromeEnabledOverride ?? daemons.length > 0);
   const hasMountedDesktopSidebar = useLatchedBoolean(chromeEnabled);
   const toggleAgentList = isCompactLayout ? toggleMobileAgentList : toggleDesktopAgentList;
   const toggleDesktopSidebars = useCallback(() => {
@@ -500,7 +502,8 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   // conflate workspace/project-specific chrome (sidebar, mobile gesture) with
   // global concerns like keyboard shortcuts. Split those out so settings (and
   // other non-workspace routes) don't need a special-case to keep shortcuts alive.
-  const keyboardShortcutsEnabled = chromeEnabled || pathname.startsWith("/settings");
+  const keyboardShortcutsEnabled =
+    (chromeEnabledOverride ?? daemons.length > 0) || pathname.startsWith("/settings");
 
   useKeyboardShortcuts({
     enabled: keyboardShortcutsEnabled,
@@ -934,6 +937,7 @@ function AppShell() {
         <AgentNavigationListener />
         <AppWithSidebar>
           <WorkspaceRouteNavigationBridge />
+          <WorkspaceWindowNavigation />
           <RootStack />
         </AppWithSidebar>
       </HorizontalScrollProvider>

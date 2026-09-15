@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { BrowserKeyboardPolicy } from "./features/browser-keyboard/index.js";
 import type { DesktopWindowChromeMode } from "./window/chrome.js";
+import type {
+  SharedWindowState,
+  WorkspaceWindowSelection,
+  WorkspaceWindowLocation,
+  WorkspaceWindowsBridge,
+} from "./window/workspace-windows/contract.js";
 
 // This preload runs in Electron's sandbox and is tsc-compiled (not bundled), so it MUST
 // NOT emit any runtime module load other than "electron" — a require() of a local or
@@ -29,9 +35,62 @@ interface AttachedBrowserRegistration {
   webContentsId: number;
 }
 
+function readWorkspaceState(channel: string, ...args: unknown[]): SharedWindowState {
+  const reply: { state: SharedWindowState } | { error: string } = ipcRenderer.sendSync(
+    channel,
+    ...args,
+  );
+  if ("error" in reply) throw new Error(reply.error);
+  return reply.state;
+}
+
+let workspaceSelection: WorkspaceWindowSelection | null = null;
+ipcRenderer.on(
+  "paseo:workspace-windows:workspace",
+  (_event, selection: WorkspaceWindowSelection) => {
+    workspaceSelection = selection;
+  },
+);
+
+const workspaceWindows: WorkspaceWindowsBridge = {
+  windowId:
+    process.argv
+      .find((argument) => argument.startsWith("--paseo-workspace-window="))
+      ?.split("=")[1] ?? "main",
+  readState: (name, seed) => readWorkspaceState("paseo:workspace-windows:read", name, seed),
+  commitState: (name, revision, value) =>
+    readWorkspaceState("paseo:workspace-windows:commit", name, revision, value),
+  onState: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, name: string, state: SharedWindowState) =>
+      handler(name, state);
+    ipcRenderer.on("paseo:workspace-windows:state", listener);
+    return () => ipcRenderer.removeListener("paseo:workspace-windows:state", listener);
+  },
+  selectWorkspace: (selection, windowIds) =>
+    ipcRenderer.invoke("paseo:workspace-windows:select", selection, windowIds),
+  open: (
+    windowId: string,
+    selection: WorkspaceWindowSelection,
+    location?: WorkspaceWindowLocation,
+    show?: boolean,
+  ) => ipcRenderer.invoke("paseo:workspace-windows:open", windowId, selection, location, show),
+  focus: (windowId) => ipcRenderer.invoke("paseo:workspace-windows:focus", windowId),
+  reveal: (windowId, selection) =>
+    ipcRenderer.invoke("paseo:workspace-windows:reveal", windowId, selection),
+  onWorkspace: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, selection: WorkspaceWindowSelection) =>
+      handler(selection);
+    ipcRenderer.on("paseo:workspace-windows:workspace", listener);
+    if (workspaceSelection) handler(workspaceSelection);
+    return () => ipcRenderer.removeListener("paseo:workspace-windows:workspace", listener);
+  },
+  drop: () => ipcRenderer.invoke("paseo:workspace-windows:drop"),
+};
+
 contextBridge.exposeInMainWorld("paseoDesktop", {
   platform: process.platform,
   windowChromeMode: readWindowChromeMode(),
+  workspaceWindows,
   invoke: (command: string, args?: Record<string, unknown>) =>
     ipcRenderer.invoke("paseo:invoke", command, args),
   getPendingOpenProject: () =>

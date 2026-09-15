@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:http";
 import net from "node:net";
@@ -14,6 +14,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { chromium } from "playwright";
 import { runAppearanceFontSizeRegression } from "./appearance-font-size.electron.mjs";
 import { runSettingsMemoryRegression } from "./settings-memory.electron.mjs";
+import { runWorkspaceWindowsRegression } from "./workspace-windows.electron.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopDir = path.resolve(scriptDir, "..");
@@ -133,6 +134,7 @@ function spawnLogged(name, command, args, options, logDir) {
   const logPath = path.join(logDir, `${name}.log`);
   const log = fs.createWriteStream(logPath, { flags: "a" });
   const child = spawn(command, args, {
+    windowsHide: true,
     ...options,
     detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
@@ -152,7 +154,11 @@ function spawnLogged(name, command, args, options, logDir) {
 function stopProcess(child) {
   if (!child?.pid || child.exitCode !== null) return;
   try {
-    if (process.platform === "win32") child.kill("SIGTERM");
+    if (process.platform === "win32")
+      execFileSync("taskkill.exe", ["/pid", String(child.pid), "/t", "/f"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
     else process.kill(-child.pid, "SIGTERM");
   } catch {
     // The process may exit between the liveness check and signal delivery.
@@ -1055,6 +1061,7 @@ async function main() {
       FORCE_COLOR: "0",
       NO_COLOR: "1",
     };
+    delete commonEnv.ELECTRON_RUN_AS_NODE;
     const daemon = spawnLogged(
       "daemon",
       process.execPath,
@@ -1098,7 +1105,29 @@ async function main() {
 
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
     const page = await waitForAppPage(browser, expoPort);
+    page.on("pageerror", (error) =>
+      fs.appendFileSync(path.join(artifactDir, "renderer.log"), `${error.stack}\n`),
+    );
+    page.on("console", (message) => {
+      if (message.type() === "error")
+        fs.appendFileSync(path.join(artifactDir, "renderer.log"), `${message.text()}\n`);
+    });
     const status = await waitForDesktopStatus(page);
+
+    if (process.env.PASEO_DESKTOP_WORKSPACE_WINDOWS_ONLY === "1") {
+      const windows = await runWorkspaceWindowsRegression({
+        page,
+        browser,
+        serverId: status.serverId,
+        workspaceIds,
+        workspaceRoot,
+        artifactDir,
+        inspectorPort,
+      });
+      writeJson(path.join(artifactDir, "result.json"), { windows });
+      console.log("Workspace windows Electron regression passed.");
+      return;
+    }
 
     const settingsMemory = await runSettingsMemoryRegression(page);
     if (process.env.PASEO_DESKTOP_SETTINGS_MEMORY_ONLY === "1") {
@@ -1132,6 +1161,21 @@ async function main() {
       `Browser desktop browser E2E passed: WebContents ${report.originalWebContentsId} remained ${report.finalWebContentsId}; viewport, inactive capture, focus continuity, list, snapshot, click, local-page selectors passed.`,
     );
   } catch (error) {
+    for (const [index, currentPage] of (
+      browser?.contexts().flatMap((context) => context.pages()) ?? []
+    ).entries()) {
+      await currentPage
+        .screenshot({ path: path.join(artifactDir, `failure-${index}.png`) })
+        .catch(() => undefined);
+      const body = await currentPage
+        .locator("body")
+        .innerText()
+        .catch(() => "unavailable");
+      fs.writeFileSync(
+        path.join(artifactDir, `failure-${index}.txt`),
+        `${currentPage.url()}\n${body}`,
+      );
+    }
     console.error(`Browser desktop browser E2E failed. Artifacts: ${artifactDir}`);
     console.error(error);
     throw error;
@@ -1142,7 +1186,13 @@ async function main() {
     await closeServer(target.server);
     await delay(1_000);
     try {
-      fs.rmSync(runtimeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      const cleanupPath = path.resolve(runtimeDir);
+      if (
+        path.dirname(cleanupPath) === path.resolve(os.tmpdir()) &&
+        path.basename(cleanupPath).startsWith("paseo-desktop-browser-e2e-")
+      ) {
+        fs.rmSync(cleanupPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      } else console.warn(`Skipping unexpected E2E cleanup path: ${cleanupPath}`);
     } catch (error) {
       console.warn(`Failed to remove isolated E2E state ${runtimeDir}`, error);
     }

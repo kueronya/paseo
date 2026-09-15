@@ -18,13 +18,23 @@ import { useSessionStore } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { stripHostWorkspaceRouteEchoSearchFromBrowserUrlAfterCommit } from "@/utils/host-route-browser";
 import { navigateToHostWorkspaceRoute } from "@/navigation/workspace-route-navigation";
+import { getDesktopHost } from "@/desktop/host";
+import { collectAllTabs } from "@/stores/workspace-layout-actions";
+import { panelResourceKey } from "@/panels/panel-manifest";
+import { layoutForWindow, windowForTab } from "@/desktop/workspace-windows/layout";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 
 export type { ActiveWorkspaceSelection } from "@/stores/last-workspace-selection";
 export type { NavigateToWorkspaceInput } from "./navigation";
 
 const lastWorkspaceSelectionStorage: LastWorkspaceSelectionStorage = {
   read: () => AsyncStorage.getItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY),
-  write: (value) => AsyncStorage.setItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY, value),
+  write: (value) => {
+    const windowId = getDesktopHost()?.workspaceWindows?.windowId ?? "main";
+    return windowId === "main"
+      ? AsyncStorage.setItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY, value)
+      : Promise.resolve();
+  },
   clear: () => AsyncStorage.removeItem(LAST_WORKSPACE_SELECTION_STORAGE_KEY),
 };
 
@@ -60,7 +70,30 @@ export function getIsLastWorkspaceSelectionHydrated(): boolean {
 }
 
 export function navigateToWorkspace(input: NavigateToWorkspaceInput): string {
-  return navigateToWorkspacePure(input, navigateDeps());
+  const route = navigateToWorkspacePure(input, navigateDeps());
+  const bridge = getDesktopHost()?.workspaceWindows;
+  const workspaceKey = buildWorkspaceTabPersistenceKey(input);
+  const layout = workspaceKey
+    ? useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey]
+    : null;
+  if (bridge && layout) {
+    const target = input.target;
+    const tab = target
+      ? collectAllTabs(layout.root).find(
+          (candidate) => panelResourceKey(candidate.target) === panelResourceKey(target),
+        )
+      : null;
+    const currentWindow = layoutForWindow(layout, bridge.windowId) ? bridge.windowId : "main";
+    const destination = tab ? windowForTab(layout, tab.tabId) : currentWindow;
+    if (destination !== bridge.windowId || bridge.windowId !== "main") {
+      void bridge
+        .reveal(destination, { serverId: input.serverId, workspaceId: input.workspaceId, route })
+        .catch((error: unknown) =>
+          console.warn("[workspace-windows] Cannot reveal workspace", error),
+        );
+    }
+  }
+  return route;
 }
 
 export function navigateToLastWorkspace(): boolean {

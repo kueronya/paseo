@@ -1,4 +1,21 @@
 export const en = {
+  workspaceWindows: {
+    unsupportedPanel: "This panel cannot be moved to a workspace window.",
+    moveTab: "Move tab to window",
+    movePane: "Move pane to window",
+    newWindow: "New window",
+    mainWindow: "Main window",
+    windowNumber: "Window {{number}}",
+    showWindow: "Show workspace window",
+    moving: "Moving to window…",
+    failed: "Could not update workspace windows",
+    workspaceUnavailable: "This workspace is no longer available.",
+    unsavedFile: "Save or discard this panel’s changes before moving it to another window.",
+    moveBrowserTitle: "Move browser tab?",
+    moveBrowserMessage:
+      "Moving a browser tab to another window reloads its page. Unsaved page input and navigation history will be lost. Your browser sign-in is preserved.",
+    moveAndReload: "Move and reload",
+  },
   common: {
     back: "Back",
     loading: "Loading...",

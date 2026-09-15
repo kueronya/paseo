@@ -129,6 +129,74 @@ function observeVersion(model: FileEditorModel, version: FileEditorObservation):
 }
 
 describe("FileEditorModel", () => {
+  test("transfers the latest unsaved edits and resumes autosave in the destination window", async () => {
+    const source = makeModel({ content: "one\r\ntwo", hasBom: true });
+    source.model.edit("edited\r\ntwo");
+    const transfer = await source.model.prepareWindowMove();
+    source.model.edit("edited while opening\r\ntwo");
+    source.clock.fire();
+    expect(source.session.writes).toHaveLength(0);
+    const clock = new TestClock();
+    const destination = new FileEditorModel({
+      file: source.session.file,
+      session: source.session,
+      clock,
+      transfer: transfer.snapshot(),
+    });
+    source.model.dispose();
+    expect(destination.getSnapshot()).toMatchObject({
+      content: "edited while opening\r\ntwo",
+      lineSeparator: "\r\n",
+      modified: true,
+    });
+    clock.fire();
+    await Promise.resolve();
+    expect(source.session.writes[0].content).toBe("\uFEFFedited while opening\r\ntwo");
+    destination.dispose();
+  });
+
+  test("waits for an in-flight save even after the user types more, and can cancel a move", async () => {
+    const { model, session, clock } = makeModel();
+    model.edit("first edit");
+    session.holdNextWrite();
+    const save = model.save();
+    model.edit("second edit");
+    let prepared = false;
+    const preparation = model.prepareWindowMove().then((transfer) => {
+      prepared = true;
+      return transfer;
+    });
+    await Promise.resolve();
+    expect(prepared).toBe(false);
+    session.finishHeldWrite({
+      status: "written",
+      modifiedAt: "2026-07-18T00:00:01.000Z",
+      size: 10,
+    });
+    await save;
+    const transfer = await preparation;
+    expect(transfer.snapshot()).toMatchObject({
+      persistedContent: "first edit",
+      snapshot: { content: "second edit", status: "dirty" },
+    });
+    transfer.resume();
+    clock.fire();
+    expect(session.writes).toHaveLength(2);
+    model.dispose();
+  });
+
+  test("cancels a pending handover when its source editor is disposed", async () => {
+    const { model, session } = makeModel();
+    model.edit("local");
+    session.holdNextWrite();
+    const save = model.save();
+    const pending = model.prepareWindowMove();
+    model.dispose();
+    await expect(pending).rejects.toThrow("closed during the move");
+    session.finishHeldWrite({ status: "written", modifiedAt: "2026-07-18T00:00:01.000Z", size: 5 });
+    await save;
+  });
+
   test("tracks whether the current buffer differs from persisted content", async () => {
     const { model } = makeModel();
 

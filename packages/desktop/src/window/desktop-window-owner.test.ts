@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDesktopWindowOwner, type OwnedDesktopWindow } from "./desktop-window-owner.js";
+import { SharedWindowStates } from "./workspace-windows/shared-state.js";
 
 interface Target {
   id: string;
@@ -52,6 +53,25 @@ function harness() {
 }
 
 describe("desktop window owner", () => {
+  it("rejects stale layout edits and lets the losing window replay without dropping tabs", () => {
+    const published: string[] = [];
+    const states = new SharedWindowStates((_name, state) => published.push(state.value));
+    const first = states.read("layout", "[]");
+    expect(states.read("layout", '["stale disk tab"]')).toEqual(first);
+    expect(states.commit("layout", first.revision, '["chat"]')).toEqual({
+      revision: 1,
+      value: '["chat"]',
+    });
+    expect(states.commit("layout", first.revision, '["terminal"]')).toEqual({
+      revision: 1,
+      value: '["chat"]',
+    });
+    expect(states.commit("layout", 1, '["chat","terminal"]')).toEqual({
+      revision: 2,
+      value: '["chat","terminal"]',
+    });
+    expect(published).toEqual(['["chat"]', '["chat","terminal"]']);
+  });
   it("restores only primary launches and routes pending projects per window", async () => {
     const h = harness();
     await h.owner.openPrimary({ pendingProjectPath: " /project/a " });

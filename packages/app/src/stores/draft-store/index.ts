@@ -1,5 +1,11 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { z } from "zod";
+import {
+  sharedDesktopStore,
+  connectSharedDesktopStore,
+} from "@/desktop/workspace-windows/shared-store";
+import { UserComposerAttachmentSchema } from "./state";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { AttachmentMetadata, WorkspaceFileComposerAttachment } from "@/attachments/types";
 import { appendWorkspaceFileAttachment } from "@/attachments/workspace-file";
@@ -61,6 +67,18 @@ interface DraftStoreRuntimeState {
 }
 
 type DraftStore = DraftStoreState & DraftStoreRuntimeState & DraftStoreActions;
+
+const SharedDraftRecordSchema = z.object({
+  input: z.object({ text: z.string(), attachments: z.array(UserComposerAttachmentSchema) }),
+  lifecycle: z.enum(["active", "abandoned", "sent"]),
+  updatedAt: z.number(),
+  version: z.number(),
+});
+const SharedDraftStateSchema = z.object({
+  drafts: z.record(z.string(), SharedDraftRecordSchema),
+  createModalDraft: SharedDraftRecordSchema.nullable(),
+  attachmentFocusRequestByDraftKey: z.record(z.string(), z.number()),
+});
 
 let gcScheduled = false;
 const draftPersistStorage = createDraftPersistStorage(
@@ -250,7 +268,7 @@ async function migrateAllLegacyDrafts(): Promise<void> {
 
 export const useDraftStore = create<DraftStore>()(
   persist(
-    (set, get) => ({
+    sharedDesktopStore<DraftStore>("workspace-drafts-v1", SharedDraftStateSchema, (set, get) => ({
       drafts: {},
       createModalDraft: null,
       attachmentFocusRequestByDraftKey: {},
@@ -414,7 +432,7 @@ export const useDraftStore = create<DraftStore>()(
       collectActiveAttachmentIds: () => {
         return Array.from(collectReferencedAttachmentIdsFromState(get()).values());
       },
-    }),
+    })),
     {
       name: "paseo-drafts",
       version: DRAFT_STORE_VERSION,
@@ -434,3 +452,4 @@ export const useDraftStore = create<DraftStore>()(
     },
   ),
 );
+connectSharedDesktopStore(useDraftStore);

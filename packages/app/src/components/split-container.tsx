@@ -89,7 +89,8 @@ import {
 } from "@/stores/workspace-layout-store";
 import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { RenderProfile } from "@/utils/render-profiler";
-import { isNative } from "@/constants/platform";
+import { isNative, isWeb } from "@/constants/platform";
+import { useWorkspaceWindows } from "@/desktop/workspace-windows/provider";
 import { panelTargetSupportsHost } from "@/plugins/workspace-panels/locations";
 
 interface SplitContainerProps {
@@ -340,6 +341,7 @@ export function SplitContainer({
   focusModeEnabled,
   onExitFocusMode,
 }: SplitContainerProps) {
+  const workspaceWindows = useWorkspaceWindows();
   const inheritedWindowChromeCorners = useWindowChromeCorners();
   const windowChromeCorners = focusModeEnabled ? inheritedWindowChromeCorners : "none";
   const [activeDragTabId, setActiveDragTabId] = useState<string | null>(null);
@@ -628,6 +630,18 @@ export function SplitContainer({
 
       setActiveDragTabId(null);
 
+      if (isWeb && workspaceWindows && activeData && event.activatorEvent instanceof MouseEvent) {
+        const pointer = event.activatorEvent;
+        const x = pointer.clientX + event.delta.x;
+        const y = pointer.clientY + event.delta.y;
+        const outside = x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight;
+        if (outside) {
+          workspaceWindows.detach(activeData.tabId);
+          setDropPreview(null);
+          setTabDropPreview(null);
+          return;
+        }
+      }
       if (activeData?.kind === "workspace-tab" && event.over) {
         if (overData?.kind === "workspace-tab") {
           applyTabDropEnd({ activeData, overData });
@@ -639,7 +653,7 @@ export function SplitContainer({
       setDropPreview(null);
       setTabDropPreview(null);
     },
-    [applyTabDropEnd, applyPaneDropEnd],
+    [applyTabDropEnd, applyPaneDropEnd, workspaceWindows],
   );
 
   return (

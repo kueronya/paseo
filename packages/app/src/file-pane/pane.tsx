@@ -30,7 +30,15 @@ import { resolveFilePreviewLifecycle } from "./preview-lifecycle/model";
 import { FilePanelBar } from "./bar";
 import { FileHtmlPreview } from "./html-preview";
 import { FileMarkdownPreview } from "./markdown-preview";
-import { FileEditorModel, getFileConflictCallout, type FileConflictCallout } from "./editor/model";
+import {
+  FileEditorModel,
+  FileEditorTransferSchema,
+  getFileConflictCallout,
+  type FileConflictCallout,
+} from "./editor/model";
+import { usePaneContext } from "@/panels/pane-context";
+import { useWorkspaceLayoutStore, collectAllTabs } from "@/stores/workspace-layout-store";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { createFileObservationSource } from "./editor/observation-source";
 import { FileEditorView } from "./editor/view";
 import { FileSourceView } from "./source/view";
@@ -485,6 +493,8 @@ function EditableFilePane({
   location: WorkspaceFileLocation;
   navigationRevision: number;
 }) {
+  const panel = usePaneContext();
+  const workspaceKey = buildWorkspaceTabPersistenceKey(panel);
   const { settings } = useAppSettings();
   const { t } = useTranslation();
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
@@ -498,7 +508,16 @@ function EditableFilePane({
     [client, cwd, path],
   );
   const [model] = useState(() => {
+    const layout = workspaceKey
+      ? useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey]
+      : null;
+    const transferred = layout
+      ? collectAllTabs(layout.root).find((tab) => tab.tabId === panel.tabId)?.windowTransfer
+      : undefined;
+    const transfer =
+      transferred === undefined ? undefined : FileEditorTransferSchema.parse(transferred);
     return new FileEditorModel({
+      transfer,
       file: {
         content: preview.content ?? "",
         hasBom: preview.hasBom,
@@ -515,13 +534,22 @@ function EditableFilePane({
     });
   });
   useEffect(() => {
+    if (workspaceKey)
+      useWorkspaceLayoutStore.getState().clearWindowTransfer(workspaceKey, panel.tabId);
+  }, [workspaceKey, panel.tabId]);
+  useEffect(() => {
     const source = createFileObservationSource(liveFile);
     model.connectFileObservations(source);
     return () => model.disconnectFileObservations();
   }, [liveFile, model]);
   const snapshot = useSyncExternalStore(model.subscribe, model.getSnapshot, model.getSnapshot);
   const suspendPendingSave = useCallback(() => model.suspendAutosave(), [model]);
-  usePublishPanelInstanceAttributes({ modified: snapshot.modified, suspendPendingSave });
+  const prepareWindowMove = useCallback(() => model.prepareWindowMove(), [model]);
+  usePublishPanelInstanceAttributes({
+    modified: snapshot.modified,
+    suspendPendingSave,
+    prepareWindowMove,
+  });
   const theme = UnistylesRuntime.getTheme();
   const visualTheme = useMemo(
     () => ({

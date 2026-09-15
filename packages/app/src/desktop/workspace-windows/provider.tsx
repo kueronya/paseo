@@ -1,0 +1,317 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  type ReactNode,
+} from "react";
+import { View } from "react-native";
+import { StyleSheet } from "react-native-unistyles";
+import { useTranslation } from "react-i18next";
+import { getDesktopHost } from "@/desktop/host";
+import { useWorkspaceLayoutStore, collectAllTabs } from "@/stores/workspace-layout-store";
+import { findPaneById } from "@/stores/workspace-layout-actions";
+import { getPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
+import { removeResidentBrowserWebview } from "@/desktop/browser/resident-webviews";
+import { useBrowserStore } from "@/desktop/browser/store";
+import { confirmDialog } from "@/utils/confirm-dialog";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { windowIdsInLayout, windowForTab } from "./layout";
+import { panelTargetSupportsHostForWorkspaceKey } from "@/plugins/workspace-panels/locations";
+import { flushPendingComposerPublications } from "@/composer/after-paint-publication";
+import { buildHostWorkspaceRoute } from "@/utils/host-routes";
+import type { WorkspaceWindowLocation } from "../../../../desktop/src/window/workspace-windows/contract";
+import type { JsonValue } from "@getpaseo/protocol/agent-types";
+
+export interface WindowMoveRequest {
+  tabIds: string[];
+  destination: string;
+  asPane: boolean;
+  location?: WorkspaceWindowLocation;
+}
+
+interface WorkspaceWindowsContextValue {
+  windowId: string;
+  windowIds: string[];
+  pending: boolean;
+  move: (request: WindowMoveRequest) => void;
+  open: (windowId: string) => void;
+  paneTabIds: (paneId: string) => string[];
+  detach: (tabId: string) => void;
+}
+
+type Operation =
+  | { kind: "idle" }
+  | { kind: "moving"; request: WindowMoveRequest }
+  | { kind: "error"; message: string; retry: () => void };
+const WorkspaceWindowsContext = createContext<WorkspaceWindowsContextValue | null>(null);
+
+export function useWorkspaceWindows(): WorkspaceWindowsContextValue | null {
+  return useContext(WorkspaceWindowsContext);
+}
+
+export function WorkspaceWindowsProvider({
+  serverId,
+  workspaceId,
+  workspaceKey,
+  active,
+  children,
+}: {
+  serverId: string;
+  workspaceId: string;
+  workspaceKey: string;
+  active: boolean;
+  children: ReactNode;
+}) {
+  const bridge = getDesktopHost()?.workspaceWindows;
+  const { t } = useTranslation();
+  const [operation, dispatch] = useReducer((_previous: Operation, next: Operation) => next, {
+    kind: "idle",
+  });
+  const moving = useRef(false);
+  const activeWorkspace = useRef(workspaceKey);
+  activeWorkspace.current = active ? workspaceKey : "";
+  useEffect(
+    () => () => {
+      activeWorkspace.current = "";
+    },
+    [],
+  );
+  const dismiss = useCallback(() => dispatch({ kind: "idle" }), []);
+  const layout = useWorkspaceLayoutStore((state) => state.layoutByWorkspace[workspaceKey]);
+  const idsKey = layout ? windowIdsInLayout(layout).join(",") : "";
+  const windowIds = useMemo(() => (idsKey ? idsKey.split(",") : []), [idsKey]);
+  const selection = useMemo(
+    () => ({ serverId, workspaceId, route: buildHostWorkspaceRoute(serverId, workspaceId) }),
+    [serverId, workspaceId],
+  );
+
+  const open = useCallback(
+    (windowId: string) => {
+      if (!bridge) return;
+      void bridge.open(windowId, selection).catch((error: unknown) =>
+        dispatch({
+          kind: "error",
+          message: error instanceof Error ? error.message : String(error),
+          retry: () => open(windowId),
+        }),
+      );
+    },
+    [bridge, selection],
+  );
+
+  useEffect(() => {
+    if (!active || !bridge || bridge.windowId !== "main") return;
+    function select() {
+      if (!bridge) return;
+      void bridge.selectWorkspace(selection, windowIds).catch((error: unknown) =>
+        dispatch({
+          kind: "error",
+          message: error instanceof Error ? error.message : String(error),
+          retry: select,
+        }),
+      );
+    }
+    select();
+  }, [active, bridge, selection, windowIds]);
+
+  const move = useCallback(
+    (request: WindowMoveRequest) => {
+      if (!bridge || moving.current) return;
+      moving.current = true;
+      dispatch({ kind: "moving", request });
+      const resumes: Array<() => void> = [];
+      void (async () => {
+        const store = useWorkspaceLayoutStore.getState();
+        const current = store.layoutByWorkspace[workspaceKey];
+        if (!current) throw new Error(t("workspaceWindows.workspaceUnavailable"));
+        const tabs = collectAllTabs(current.root).filter((tab) =>
+          request.tabIds.includes(tab.tabId),
+        );
+        if (tabs.every((tab) => windowForTab(current, tab.tabId) === request.destination)) {
+          dispatch({ kind: "idle" });
+          return;
+        }
+        if (
+          !tabs.every((tab) =>
+            panelTargetSupportsHostForWorkspaceKey(workspaceKey, tab.target, "main"),
+          )
+        )
+          throw new Error(t("workspaceWindows.unsupportedPanel"));
+        const browsers = tabs.filter((tab) => tab.target.kind === "browser");
+        if (browsers.length > 0) {
+          const confirmed = await confirmDialog({
+            title: t("workspaceWindows.moveBrowserTitle"),
+            message: t("workspaceWindows.moveBrowserMessage"),
+            confirmLabel: t("workspaceWindows.moveAndReload"),
+            cancelLabel: t("common.actions.cancel"),
+          });
+          if (!confirmed) {
+            dispatch({ kind: "idle" });
+            return;
+          }
+        }
+        const transfers: Record<string, () => JsonValue> = {};
+        for (const tab of tabs) {
+          const attributes = getPanelInstanceAttributes({
+            serverId,
+            workspaceId,
+            tabId: tab.tabId,
+          });
+          if (attributes.prepareWindowMove) {
+            const transfer = await attributes.prepareWindowMove();
+            transfers[tab.tabId] = transfer.snapshot;
+            resumes.push(transfer.resume);
+          } else if (attributes.modified) throw new Error(t("workspaceWindows.unsavedFile"));
+        }
+        let destination = request.destination;
+        if (destination === "new") {
+          const occupied = new Set(windowIdsInLayout(current));
+          let number = 1;
+          while (occupied.has(String(number))) number += 1;
+          destination = String(number);
+        }
+        await bridge.open(destination, selection, request.location, false);
+        if (activeWorkspace.current !== workspaceKey)
+          throw new Error(t("workspaceWindows.workspaceUnavailable"));
+        const latest = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+        const ownedTabIds = latest
+          ? new Set(
+              collectAllTabs(latest.root)
+                .filter((tab) => windowForTab(latest, tab.tabId) === bridge.windowId)
+                .map((tab) => tab.tabId),
+            )
+          : new Set<string>();
+        if (!request.tabIds.every((tabId) => ownedTabIds.has(tabId)))
+          throw new Error(t("workspaceWindows.workspaceUnavailable"));
+        flushPendingComposerPublications();
+        const transferStates = Object.fromEntries(
+          Object.entries(transfers).map(([tabId, snapshot]) => [tabId, snapshot()]),
+        );
+        // A failed window creation leaves every tab in its original pane.
+        for (const tab of browsers) {
+          if (tab.target.kind !== "browser") continue;
+          const record = useBrowserStore.getState().browsersById[tab.target.browserId];
+          if (record)
+            useBrowserStore.getState().updateBrowser(record.browserId, { isLoading: false });
+          removeResidentBrowserWebview(tab.target.browserId);
+        }
+        useWorkspaceLayoutStore
+          .getState()
+          .moveTabsToWindow(
+            workspaceKey,
+            request.tabIds,
+            destination,
+            request.asPane,
+            transferStates,
+          );
+        resumes.length = 0;
+        dispatch({ kind: "idle" });
+        await bridge.focus(destination);
+      })()
+        .catch((error: unknown) => {
+          for (const resume of resumes) resume();
+          dispatch({
+            kind: "error",
+            message: error instanceof Error ? error.message : String(error),
+            retry: () => move(request),
+          });
+        })
+        .finally(() => {
+          moving.current = false;
+        });
+    },
+    [bridge, selection, serverId, workspaceId, workspaceKey, t],
+  );
+
+  const paneTabIds = useCallback(
+    (paneId: string) => {
+      const current = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+      return current ? (findPaneById(current.root, paneId)?.tabIds ?? []) : [];
+    },
+    [workspaceKey],
+  );
+  const detach = useCallback(
+    (tabId: string) => {
+      if (!bridge) return;
+      void bridge
+        .drop()
+        .then(({ windowId: destination, location }) => {
+          move({
+            tabIds: [tabId],
+            destination: destination ?? "new",
+            asPane: false,
+            location: destination ? undefined : location,
+          });
+          return undefined;
+        })
+        .catch((error: unknown) =>
+          dispatch({
+            kind: "error",
+            message: error instanceof Error ? error.message : String(error),
+            retry: () => detach(tabId),
+          }),
+        );
+    },
+    [bridge, move],
+  );
+  const context = useMemo<WorkspaceWindowsContextValue | null>(
+    () =>
+      bridge
+        ? {
+            windowId: bridge.windowId,
+            windowIds,
+            pending: operation.kind === "moving",
+            move,
+            open,
+            paneTabIds,
+            detach,
+          }
+        : null,
+    [bridge, windowIds, operation.kind, move, open, paneTabIds, detach],
+  );
+
+  if (!bridge) return children;
+  return (
+    <WorkspaceWindowsContext.Provider value={context}>
+      <View style={styles.container}>
+        {operation.kind === "moving" ? (
+          <Alert title={t("workspaceWindows.moving")} testID="workspace-window-moving" />
+        ) : null}
+        {operation.kind === "error" ? (
+          <Alert
+            variant="error"
+            title={t("workspaceWindows.failed")}
+            description={operation.message}
+            testID="workspace-window-error"
+          >
+            <Button size="sm" onPress={operation.retry}>
+              {t("common.actions.retry")}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={dismiss}>
+              {t("common.actions.dismiss")}
+            </Button>
+          </Alert>
+        ) : null}
+        {children}
+      </View>
+    </WorkspaceWindowsContext.Provider>
+  );
+}
+
+export function focusWindowForTab(workspaceKey: string, tabId: string): void {
+  const bridge = getDesktopHost()?.workspaceWindows;
+  const layout = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+  if (!bridge || !layout) return;
+  const windowId = windowForTab(layout, tabId);
+  if (windowId !== bridge.windowId)
+    void bridge
+      .focus(windowId)
+      .catch((error: unknown) => console.warn("[workspace-windows] Cannot focus tab", error));
+}
+
+const styles = StyleSheet.create({ container: { flex: 1, minHeight: 0 } });

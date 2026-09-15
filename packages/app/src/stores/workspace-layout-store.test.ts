@@ -16,6 +16,15 @@ vi.mock("@react-native-async-storage/async-storage", () => {
 });
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as desktopHost from "@/desktop/host";
+import { connectSharedDesktopStore } from "@/desktop/workspace-windows/shared-store";
+import { SharedWindowStates } from "../../../desktop/src/window/workspace-windows/shared-state";
+import type { WorkspaceWindowsBridge } from "../../../desktop/src/window/workspace-windows/contract";
+import {
+  layoutForWindow,
+  windowIdsInLayout,
+  windowForTab,
+} from "@/desktop/workspace-windows/layout";
 import { buildWorkspaceTabPersistenceKey, type WorkspaceTab } from "@/workspace-tabs/model";
 import { defaultChangesState, type ChangesState } from "@/panels/changes/state";
 import { defaultFileState, type FileState } from "@/panels/file/state";
@@ -145,6 +154,152 @@ function expectGroup(node: SplitNode): Extract<SplitNode, { kind: "group" }> {
 }
 
 describe("workspace-layout-store helpers", () => {
+  it("replays a renderer edit against a competing window without losing either tab", async () => {
+    const listeners = new Set<Parameters<WorkspaceWindowsBridge["onState"]>[0]>();
+    const shared = new SharedWindowStates((name, snapshot) => {
+      queueMicrotask(() => {
+        for (const listener of listeners) listener(name, snapshot);
+      });
+    });
+    let interleave: (() => void) | null = null;
+    const bridge: WorkspaceWindowsBridge = {
+      windowId: "main",
+      readState: (name, seed) => shared.read(name, seed),
+      commitState: (name, revision, value) => {
+        const competing = interleave;
+        interleave = null;
+        competing?.();
+        return shared.commit(name, revision, value);
+      },
+      onState: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      selectWorkspace: async () => {},
+      open: async () => {},
+      focus: async () => {},
+      reveal: async () => {},
+      onWorkspace: () => () => {},
+      drop: async () => ({ windowId: null, location: { x: 0, y: 0 } }),
+    };
+    const host = vi
+      .spyOn(desktopHost, "getDesktopHost")
+      .mockReturnValue({ workspaceWindows: bridge });
+    try {
+      const first = createWorkspaceLayoutStore();
+      const second = createWorkspaceLayoutStore();
+      await first.persist.rehydrate();
+      await second.persist.rehydrate();
+      connectSharedDesktopStore(first);
+      connectSharedDesktopStore(second);
+      const workspaceKey = "host:competing-windows";
+      interleave = () => {
+        first
+          .getState()
+          .openTab({ workspaceKey, target: { kind: "agent", agentId: "first" }, intent: "new" });
+      };
+      const tabId = second
+        .getState()
+        .openTab({ workspaceKey, target: { kind: "agent", agentId: "second" }, intent: "new" });
+      await Promise.resolve();
+      const layout = first.getState().layoutByWorkspace[workspaceKey];
+      expect(
+        collectAllTabs(layout.root)
+          .filter((tab) => tab.target.kind === "agent")
+          .map((tab) => tab.target),
+      ).toEqual([
+        { kind: "agent", agentId: "first" },
+        { kind: "agent", agentId: "second" },
+      ]);
+      expect(collectAllTabs(layout.root).some((tab) => tab.tabId === tabId)).toBe(true);
+      expect(second.getState().layoutByWorkspace).toEqual(first.getState().layoutByWorkspace);
+      if (!tabId) throw new Error("The companion tab is missing");
+      first.getState().moveTabsToWindow(workspaceKey, [tabId], "1", false);
+      expect(
+        canDismissPaneInLayout(
+          first.getState().layoutByWorkspace[workspaceKey],
+          "main",
+          "explorer",
+        ),
+      ).toBe(false);
+      bridge.windowId = "1";
+      const companionSide = first.getState().ensureSidePane(workspaceKey);
+      expect(
+        findPaneById(first.getState().layoutByWorkspace[workspaceKey].root, companionSide)
+          ?.windowId,
+      ).toBe("1");
+      bridge.windowId = "main";
+      const mainSide = first.getState().ensureSidePane(workspaceKey);
+      expect(mainSide).not.toBe(companionSide);
+      expect(
+        findPaneById(first.getState().layoutByWorkspace[workspaceKey].root, mainSide)?.windowId,
+      ).toBeUndefined();
+      first.getState().openTab({
+        workspaceKey,
+        target: { kind: "agent", agentId: "second" },
+        intent: "reveal",
+        placement: { mode: "pane", paneId: "main" },
+      });
+      expect(windowForTab(first.getState().layoutByWorkspace[workspaceKey], tabId)).toBe("1");
+      first.getState().unfocusPane(workspaceKey);
+      await Promise.resolve();
+      expect(second.getState().focusRestorationByWorkspace[workspaceKey]).toBeUndefined();
+      const changed = vi.fn();
+      const unsubscribe = first.subscribe(changed);
+      first.setState(first.getState());
+      expect(changed).not.toHaveBeenCalled();
+      unsubscribe();
+    } finally {
+      host.mockRestore();
+    }
+  });
+  it("moves tabs into several workspace windows, retains their identity and splits, and brings them back", () => {
+    const store = createWorkspaceLayoutStore();
+    const key = "host:multi-window";
+    const chat = store
+      .getState()
+      .openTab({ workspaceKey: key, target: { kind: "agent", agentId: "chat" }, intent: "new" });
+    const terminal = store.getState().openTab({
+      workspaceKey: key,
+      target: { kind: "terminal", terminalId: "terminal" },
+      intent: "new",
+    });
+    if (!chat || !terminal) throw new Error("Fixture tabs were not created");
+    store.getState().setTabState(key, chat, { scrollTop: 42 });
+    store.getState().moveTabsToWindow(key, [chat], "1", false);
+    store
+      .getState()
+      .moveTabsToWindow(key, [terminal], "2", false, { [terminal]: { pendingBuffer: "unsaved" } });
+    let layout = store.getState().layoutByWorkspace[key];
+    expect(windowIdsInLayout(layout)).toEqual(["1", "2"]);
+    expect(collectAllTabs(layout.root).filter((tab) => tab.tabId === chat)).toEqual([
+      expect.objectContaining({ tabId: chat, state: { scrollTop: 42 } }),
+    ]);
+    const first = layoutForWindow(layout, "1");
+    if (!first?.focusedPaneId) throw new Error("Companion pane is missing");
+    const newPane = store
+      .getState()
+      .splitPaneEmpty(key, { targetPaneId: first.focusedPaneId, position: "bottom" });
+    layout = store.getState().layoutByWorkspace[key];
+    expect(findPaneById(layout.root, newPane)?.windowId).toBe("1");
+    expect(layoutForWindow(layout, "1")?.root.kind).toBe("group");
+    expect(layoutForWindow(layout, "2")?.root.kind).toBe("pane");
+    store.getState().focusPane(key, newPane!);
+    store.getState().focusTab(key, terminal);
+    layout = store.getState().layoutByWorkspace[key];
+    expect(layoutForWindow(layout, "1")?.focusedPaneId).toBe(newPane);
+    expect(
+      layoutForWindow(normalizeLayout(JSON.parse(JSON.stringify(layout))), "1")?.focusedPaneId,
+    ).toBe(newPane);
+    store.getState().moveTabsToWindow(key, [terminal], "main", false);
+    layout = store.getState().layoutByWorkspace[key];
+    expect(windowForTab(layout, terminal)).toBe("main");
+    expect(
+      collectAllTabs(layout.root).find((tab) => tab.tabId === terminal)?.windowTransfer,
+    ).toEqual({ pendingBuffer: "unsaved" });
+    expect(windowIdsInLayout(layout)).toEqual(["1"]);
+    expect(store.getState().layoutByWorkspace["host:another-workspace"]).toBeUndefined();
+  });
   it("seeds Files and Changes in the default Explorer sidebar", () => {
     const layout = createWorkspaceLayoutWithExplorerSidebar();
     const tabs = collectAllTabs(layout.root);
@@ -460,6 +615,7 @@ describe("workspace-layout-store version 2 migration", () => {
       const persisted = JSON.parse((await AsyncStorage.getItem("workspace-layout-state")) ?? "{}");
       expect(persisted.version).toBe(2);
       expect(Object.keys(persisted.state).sort()).toEqual([
+        "companionSidePaneIds",
         "explorerPaneIdByWorkspace",
         "explorerSidebarWidthByWorkspace",
         "layoutByWorkspace",
@@ -2940,6 +3096,7 @@ describe("workspace-layout-store actions", () => {
     const persisted = partialize(currentState);
 
     expect(persisted).toEqual({
+      companionSidePaneIds: {},
       layoutByWorkspace: { [workspaceKey]: layout },
       pinnedAgentIdsByWorkspace: {},
       splitSizesByWorkspace: currentState.splitSizesByWorkspace,
@@ -3166,6 +3323,7 @@ describe("workspace-layout-store actions", () => {
     const partialize = workspaceLayoutStore.persist.getOptions().partialize;
     expect(partialize).toBeTypeOf("function");
     expect(partialize?.(state)).toEqual({
+      companionSidePaneIds: {},
       layoutByWorkspace: {},
       pinnedAgentIdsByWorkspace: {},
       splitSizesByWorkspace: {},

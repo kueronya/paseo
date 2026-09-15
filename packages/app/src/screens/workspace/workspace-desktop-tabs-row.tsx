@@ -83,6 +83,7 @@ import {
   useHorizontalScrollBoundary,
 } from "@/components/ui/horizontal-scroll-boundary";
 import { useSessionStore } from "@/stores/session-store";
+import { useWindowMoveMenu } from "@/desktop/workspace-windows/menu";
 
 const DROPDOWN_WIDTH = 220;
 const DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH = 36;
@@ -275,6 +276,7 @@ function WorkspacePaneToolbarActions({
   onSplitDown?: () => void;
   onTogglePaneMaximized?: () => void;
 }) {
+  const windowMenu = useWindowMoveMenu({ paneId: paneId ?? "" });
   const { t } = useTranslation();
   const splitRightKeys = useShortcutKeys("workspace-pane-split-right");
   const splitDownKeys = useShortcutKeys("workspace-pane-split-down");
@@ -341,7 +343,10 @@ function WorkspacePaneToolbarActions({
             offset={4}
             width={220}
             testID="workspace-split-pane-menu-content"
+            pages={windowMenu.pages}
           >
+            {windowMenu.trigger}
+            {windowMenu.showTrigger}
             <DropdownMenuItem
               leading={splitRightLeading}
               trailing={splitRightTrailing}
@@ -739,6 +744,7 @@ function TabChip({
   onCloseTab: (tabId: string) => Promise<void> | void;
   dragHandleProps: DraggableListDragHandleProps | undefined;
 }) {
+  const windowMenu = useWindowMoveMenu({ tabId: tab.tabId });
   const { closeButtonTestId, contextMenuTestId, menuEntries } = resolvedTab;
   const middleClickRef = useMiddleClickClose(
     useCallback(() => void onCloseTab(tab.tabId), [onCloseTab, tab.tabId]),
@@ -917,7 +923,13 @@ function TabChip({
           </View>
         ) : null}
 
-        <ContextMenuContent align="start" width={DROPDOWN_WIDTH} testID={contextMenuTestId}>
+        <ContextMenuContent
+          align="start"
+          width={DROPDOWN_WIDTH}
+          testID={contextMenuTestId}
+          pages={windowMenu.pages}
+        >
+          {windowMenu.trigger}
           {menuEntries.map((entry) =>
             entry.kind === "separator" ? (
               <ContextMenuSeparator key={entry.key} />

@@ -18,6 +18,7 @@ export interface SplitPane {
   tabIds: string[];
   focusedTabId: string | null;
   hidden?: boolean;
+  windowId?: string;
 }
 
 export interface SplitGroup {
@@ -32,6 +33,7 @@ export type SplitNode = { kind: "pane"; pane: SplitPane } | { kind: "group"; gro
 export interface WorkspaceLayout {
   root: SplitNode;
   focusedPaneId: string | null;
+  focusedPaneIdByWindow?: Record<string, string>;
   parentTabIdByTabId?: Record<string, string>;
 }
 
@@ -302,6 +304,7 @@ function createPaneNode(input: {
   tabs?: WorkspaceTab[];
   focusedTabId?: string | null;
   hidden?: boolean;
+  windowId?: string;
 }): SplitNodeInternal {
   const normalizedTabs = normalizeWorkspaceTabs(input.tabs ?? []);
   const tabIds = normalizedTabs.map((tab) => tab.tabId);
@@ -317,6 +320,7 @@ function createPaneNode(input: {
       tabIds,
       focusedTabId,
       ...(input.hidden === true ? { hidden: true } : {}),
+      ...(input.windowId ? { windowId: input.windowId } : {}),
     },
   };
 }
@@ -378,6 +382,7 @@ function normalizeWorkspaceTab(value: unknown): WorkspaceTab | null {
   return {
     tabId,
     target,
+    ...(tab.windowTransfer === undefined ? {} : { windowTransfer: tab.windowTransfer }),
     createdAt: typeof tab.createdAt === "number" ? tab.createdAt : Date.now(),
     ...(tab.state !== undefined ? { state: tab.state } : {}),
   };
@@ -658,6 +663,7 @@ function normalizePaneAfterTabChange(pane: SplitPaneInternal): SplitPaneInternal
     tabIds,
     focusedTabId,
     ...(pane.hidden === true ? { hidden: true } : {}),
+    ...(pane.windowId ? { windowId: pane.windowId } : {}),
   };
 }
 
@@ -681,6 +687,7 @@ function normalizePaneNode(rawPane: SplitPaneInternal | undefined): SplitNodeInt
     tabs: mergedTabs,
     focusedTabId: trimNonEmpty(rawPane?.focusedTabId) ?? null,
     hidden: rawPane?.hidden === true,
+    windowId: rawPane?.windowId,
   });
 }
 
@@ -762,7 +769,11 @@ function reorderTabsForPane(input: ReorderTabsForPaneInput): SplitPaneInternal {
 function removePaneByPath(root: SplitNodeInternal, path: number[]): SplitNodeInternal {
   if (path.length === 0) {
     invariant(root.kind === "pane", "Expected pane at root while removing pane");
-    return createPaneNode({ id: root.pane.id, tabs: [createNewWorkspaceTab()] });
+    return createPaneNode({
+      id: root.pane.id,
+      tabs: [createNewWorkspaceTab()],
+      windowId: root.pane.windowId,
+    });
   }
 
   const parentPath = path.slice(0, -1);
@@ -967,6 +978,7 @@ function insertSplitInternal(input: InsertSplitInternalInput): InsertSplitIntern
   const newPaneId = input.createNodeId("pane");
   const newPaneNode = createPaneNode({
     id: newPaneId,
+    windowId: targetNode.pane.windowId,
     tabs: [detached.tab],
     focusedTabId: detached.tab.tabId,
   });
@@ -975,7 +987,11 @@ function insertSplitInternal(input: InsertSplitInternalInput): InsertSplitIntern
   const targetIndex = targetPath[targetPath.length - 1] ?? 0;
   const parentNode = findParentGroup(detached.root, targetPath);
 
-  if (parentNode?.kind === "group" && parentNode.group.direction === direction) {
+  if (
+    parentNode?.kind === "group" &&
+    parentNode.group.id !== "workspace-windows" &&
+    parentNode.group.direction === direction
+  ) {
     const targetSize = parentNode.group.sizes[targetIndex] ?? 0;
     const nextSizes = parentNode.group.sizes.slice();
     const insertIndex = insertAfter ? targetIndex + 1 : targetIndex;
@@ -1023,16 +1039,19 @@ export function normalizeLayout(layout: unknown): WorkspaceLayout {
         collectAllPanes(root)[0]?.id ??
         DEFAULT_PANE_ID);
 
-  const normalizedLayout = {
+  const normalizedLayout: WorkspaceLayout = {
     root,
     focusedPaneId: resolvedFocusedPaneId,
+    focusedPaneIdByWindow: rawLayout.focusedPaneIdByWindow,
   };
   const parentTabIdByTabId = normalizeParentTabMap({
     raw: rawLayout.parentTabIdByTabId,
     openTabIds: new Set(collectAllTabs(root).map((tab) => tab.tabId)),
   });
 
-  return parentTabIdByTabId ? { ...normalizedLayout, parentTabIdByTabId } : normalizedLayout;
+  return rememberWindowPaneFocus(
+    parentTabIdByTabId ? { ...normalizedLayout, parentTabIdByTabId } : normalizedLayout,
+  );
 }
 
 export function findPaneById(root: SplitNode, paneId: string | null | undefined): SplitPane | null {
@@ -1071,7 +1090,8 @@ export function getTreeDepth(node: SplitNode): number {
   if (internalNode.kind === "pane") {
     return 1;
   }
-  return 1 + Math.max(...internalNode.group.children.map((child) => getTreeDepth(child)));
+  const ownDepth = internalNode.group.id === "workspace-windows" ? 0 : 1;
+  return ownDepth + Math.max(...internalNode.group.children.map((child) => getTreeDepth(child)));
 }
 
 export function collectAllTabs(root: SplitNode): WorkspaceTab[] {
@@ -1107,6 +1127,7 @@ function stripEphemeralTabsFromNode(node: SplitNodeInternal): SplitNodeInternal 
       tabs: nextTabs,
       focusedTabId: node.pane.focusedTabId,
       hidden: node.pane.hidden,
+      windowId: node.pane.windowId,
     });
   }
   return createGroupNode({
@@ -1127,6 +1148,7 @@ export function stripEphemeralTabsFromLayout(layout: WorkspaceLayout): Workspace
   return withNormalizedParentTabMap({
     root: nextRoot,
     focusedPaneId: internalLayout.focusedPaneId,
+    focusedPaneIdByWindow: layout.focusedPaneIdByWindow,
     parentTabIdByTabId: layout.parentTabIdByTabId,
   });
 }
@@ -1145,6 +1167,7 @@ function restoreEmptyPanesInNode(
               ? createDefaultExplorerSidebarTabs()
               : [createNewWorkspaceTab()],
           hidden: node.pane.hidden,
+          windowId: node.pane.windowId,
         });
   }
   return createGroupNode({
@@ -1323,6 +1346,7 @@ function insertNewTabIntoPane(
           state: input.state,
         }),
         focusedPaneId: input.focus ? targetPane.id : layout.focusedPaneId,
+        focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
         parentTabIdByTabId: input.layout.parentTabIdByTabId,
       }),
     };
@@ -1339,6 +1363,7 @@ function insertNewTabIntoPane(
         focusTabId: input.focus ? tabId : preservedFocusTabId,
       }),
       focusedPaneId: input.focus ? targetPane.id : layout.focusedPaneId,
+      focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
       parentTabIdByTabId: input.layout.parentTabIdByTabId,
     }),
   };
@@ -1497,6 +1522,7 @@ export function closeTabInLayout(input: CloseTabInLayoutInput): WorkspaceLayout 
   const nextLayout = {
     root: nextRoot,
     focusedPaneId: nextFocusedPaneId,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
   };
   const nextLayoutWithParentMap = parentTabIdByTabId
     ? { ...nextLayout, parentTabIdByTabId }
@@ -1534,7 +1560,9 @@ export function canDismissPaneInLayout(
     return false;
   }
   const ordinaryPanes = collectAllPanes(layout.root).filter(
-    (candidate) => candidate.id !== explorerSidebarPaneId,
+    (candidate) =>
+      candidate.id !== explorerSidebarPaneId &&
+      (candidate.windowId ?? "main") === (pane.windowId ?? "main"),
   );
   return paneId === explorerSidebarPaneId ? ordinaryPanes.length > 0 : ordinaryPanes.length > 1;
 }
@@ -1554,7 +1582,10 @@ export function closePaneInLayout(input: ClosePaneInLayoutInput): WorkspaceLayou
     return null;
   }
   const visibleOrdinaryPaneIds = listPaneIds(layout.root).filter(
-    (paneId) => paneId !== input.explorerSidebarPaneId,
+    (paneId) =>
+      paneId !== input.explorerSidebarPaneId &&
+      (findPaneById(layout.root, paneId)?.windowId ?? "main") ===
+        (findPaneById(layout.root, input.paneId)?.windowId ?? "main"),
   );
   if (
     input.paneId !== input.explorerSidebarPaneId &&
@@ -1575,6 +1606,7 @@ export function closePaneInLayout(input: ClosePaneInLayoutInput): WorkspaceLayou
       fallbackPaneId,
       excludedPaneId: input.explorerSidebarPaneId,
     }),
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -1597,6 +1629,7 @@ export function focusTabInLayout(input: FocusTabInLayoutInput): WorkspaceLayout 
   return withNormalizedParentTabMap({
     root: focusTabInPane(layout.root, pane.id, input.tabId),
     focusedPaneId: pane.id,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -1613,6 +1646,7 @@ export function selectTabInPaneInLayout(
   return withNormalizedParentTabMap({
     root: focusTabInPane(layout.root, input.paneId, input.tabId),
     focusedPaneId: layout.focusedPaneId,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -1672,6 +1706,7 @@ export function retargetTabInLayout(
         target: input.target,
       }),
       focusedPaneId: layout.focusedPaneId,
+      focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
       parentTabIdByTabId: input.layout.parentTabIdByTabId,
     }),
   };
@@ -1698,6 +1733,7 @@ export function replaceTabTargetInLayout(
           state: input.state,
         }),
         focusedPaneId: layout.focusedPaneId,
+        focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
         parentTabIdByTabId: input.layout.parentTabIdByTabId,
       }),
     };
@@ -1780,6 +1816,7 @@ export function setTabStateInLayout(input: {
       state: input.state,
     }),
     focusedPaneId: layout.focusedPaneId,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -1826,6 +1863,7 @@ export function convertDraftToAgentInLayout(
         target,
       }),
       focusedPaneId: layout.focusedPaneId,
+      focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
       parentTabIdByTabId: input.layout.parentTabIdByTabId,
     }),
   };
@@ -1845,6 +1883,7 @@ export function reorderFocusedPaneTabsInLayout(
       updater: (pane) => reorderTabsForPane({ pane, tabIds: input.tabIds }),
     }),
     focusedPaneId: layout.focusedPaneId,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -1874,6 +1913,7 @@ export function splitPaneInLayout(input: SplitPaneInLayoutInput): SplitPaneInLay
     layout: withNormalizedParentTabMap({
       root: result.root,
       focusedPaneId: result.newPaneId,
+      focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
       parentTabIdByTabId: input.layout.parentTabIdByTabId,
     }),
   };
@@ -1897,14 +1937,22 @@ export function splitPaneEmptyInLayout(
   invariant(targetNode.kind === "pane", "Expected target pane");
 
   const newPaneId = input.createNodeId("pane");
-  const newPaneNode = createPaneNode({ id: newPaneId, tabs: [createNewWorkspaceTab()] });
+  const newPaneNode = createPaneNode({
+    id: newPaneId,
+    tabs: [createNewWorkspaceTab()],
+    windowId: targetNode.pane.windowId,
+  });
 
   const parentPath = targetPath.slice(0, -1);
   const targetIndex = targetPath[targetPath.length - 1] ?? 0;
   const parentNode = findParentGroup(layout.root, targetPath);
 
   let nextRoot: SplitNodeInternal;
-  if (parentNode?.kind === "group" && parentNode.group.direction === direction) {
+  if (
+    parentNode?.kind === "group" &&
+    parentNode.group.id !== "workspace-windows" &&
+    parentNode.group.direction === direction
+  ) {
     const targetSize = parentNode.group.sizes[targetIndex] ?? 0;
     const nextSizes = parentNode.group.sizes.slice();
     const insertIndex = insertAfter ? targetIndex + 1 : targetIndex;
@@ -1932,6 +1980,7 @@ export function splitPaneEmptyInLayout(
     layout: withNormalizedParentTabMap({
       root: nextRoot,
       focusedPaneId: newPaneId,
+      focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
       parentTabIdByTabId: input.layout.parentTabIdByTabId,
     }),
   };
@@ -1943,10 +1992,14 @@ export function splitWorkspaceRootRightInLayout(
 ): SplitPaneInLayoutResult | null {
   const layout = asInternalLayout(input.layout);
   const paneId = input.createNodeId("pane");
+  const windowId = collectAllPanes(layout.root)[0]?.windowId;
   const root = createGroupNode({
     id: input.createNodeId("group"),
     direction: "horizontal",
-    children: [layout.root, createPaneNode({ id: paneId, tabs: [createNewWorkspaceTab()] })],
+    children: [
+      layout.root,
+      createPaneNode({ id: paneId, tabs: [createNewWorkspaceTab()], windowId }),
+    ],
     sizes: [0.7, 0.3],
   });
   if (getTreeDepth(root) > input.maxTreeDepth) return null;
@@ -1955,6 +2008,7 @@ export function splitWorkspaceRootRightInLayout(
     layout: withNormalizedParentTabMap({
       root,
       focusedPaneId: paneId,
+      focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
       parentTabIdByTabId: input.layout.parentTabIdByTabId,
     }),
   };
@@ -2004,6 +2058,7 @@ export function moveTabToPaneInLayout(input: MoveTabToPaneInLayoutInput): Worksp
       focusTabId: input.tabId,
     }),
     focusedPaneId: input.toPaneId,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -2025,6 +2080,7 @@ export function focusPaneInLayout(input: FocusPaneInLayoutInput): WorkspaceLayou
           })
         : input.layout.root,
     focusedPaneId: input.paneId,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -2062,6 +2118,7 @@ export function setPaneHiddenInLayout(input: {
   return withNormalizedParentTabMap({
     root,
     focusedPaneId,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -2074,6 +2131,7 @@ export function resizeSplitInLayout(input: ResizeSplitInLayoutInput): WorkspaceL
       sizes: input.sizes,
     }),
     focusedPaneId: layout.focusedPaneId,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -2092,6 +2150,7 @@ export function reorderPaneTabsInLayout(
       updater: (pane) => reorderTabsForPane({ pane, tabIds: input.tabIds }),
     }),
     focusedPaneId: layout.focusedPaneId,
+    focusedPaneIdByWindow: input.layout.focusedPaneIdByWindow,
     parentTabIdByTabId: input.layout.parentTabIdByTabId,
   });
 }
@@ -2143,9 +2202,29 @@ function normalizeLayoutParentTabMap(layout: WorkspaceLayout): Record<string, st
 
 function withNormalizedParentTabMap(layout: WorkspaceLayout): WorkspaceLayout {
   const parentTabIdByTabId = normalizeLayoutParentTabMap(layout);
-  return parentTabIdByTabId
-    ? { ...layout, parentTabIdByTabId }
-    : { root: layout.root, focusedPaneId: layout.focusedPaneId };
+  return rememberWindowPaneFocus(
+    parentTabIdByTabId
+      ? { ...layout, parentTabIdByTabId }
+      : {
+          root: layout.root,
+          focusedPaneId: layout.focusedPaneId,
+          focusedPaneIdByWindow: layout.focusedPaneIdByWindow,
+        },
+  );
+}
+
+function rememberWindowPaneFocus(layout: WorkspaceLayout): WorkspaceLayout {
+  const panes = collectAllPanes(layout.root);
+  const { focusedPaneIdByWindow: previous, ...rest } = layout;
+  if (!panes.some((pane) => pane.windowId && pane.windowId !== "main")) return rest;
+  const focusedPaneIdByWindow: Record<string, string> = {};
+  for (const pane of panes) {
+    const windowId = pane.windowId ?? "main";
+    if (previous?.[windowId] === pane.id) focusedPaneIdByWindow[windowId] = pane.id;
+  }
+  const focused = findPaneById(layout.root, layout.focusedPaneId);
+  if (focused) focusedPaneIdByWindow[focused.windowId ?? "main"] = focused.id;
+  return { ...rest, focusedPaneIdByWindow };
 }
 
 function getCloseSuccessorTabId(input: {
@@ -2454,6 +2533,7 @@ export function reconcileWorkspaceTabs(
           target: group.target,
         }),
         focusedPaneId: nextLayout.focusedPaneId,
+        focusedPaneIdByWindow: nextLayout.focusedPaneIdByWindow,
         parentTabIdByTabId: nextLayout.parentTabIdByTabId,
       });
     }
