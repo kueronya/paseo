@@ -144,6 +144,34 @@ export async function runWorkspaceWindowsRegression({
   );
   await first.screenshot({ path: path.join(artifactDir, "workspace-window-one.png") });
   await second.screenshot({ path: path.join(artifactDir, "workspace-window-two.png") });
+  const explorerRail = (target) => target.getByTestId("explorer-sidebar-tab-rail");
+  const explorerToggle = (target) => target.getByTestId("workspace-explorer-toggle").last();
+  await explorerToggle(first).click();
+  await expect(explorerRail(first)).toBeVisible();
+  await expect(explorerRail(page)).toHaveCount(0);
+  await expect(explorerRail(second)).toHaveCount(0);
+  const firstFiles = first.getByTestId("explorer-sidebar-tab-window-1:files");
+  const firstFilesHeader = first
+    .getByTestId("workspace-explorer-sidebar")
+    .getByTestId("files-pane-header");
+  await firstFiles.click();
+  await expect(firstFilesHeader).toBeVisible();
+  await explorerToggle(second).click();
+  await expect(explorerRail(second)).toBeVisible();
+  await second.getByTestId("explorer-sidebar-tab-window-2:changes_tree").click();
+  await first.keyboard.press(process.platform === "darwin" ? "Meta+e" : "Control+e");
+  await expect(explorerRail(first)).toHaveCount(0);
+  await expect(explorerRail(second)).toBeVisible();
+  await expect(explorerRail(page)).toHaveCount(0);
+  await explorerToggle(first).click();
+  await expect(firstFilesHeader).toBeVisible();
+  await first.reload();
+  await expect(firstFilesHeader).toBeVisible({ timeout: 90000 });
+  await expect(explorerRail(second)).toBeVisible();
+  await expect(explorerRail(page)).toHaveCount(0);
+  await first.screenshot({ path: path.join(artifactDir, "companion-explorer.png") });
+  await explorerToggle(first).click();
+  await explorerToggle(second).click();
   await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("main"));
   await page.getByTestId(`sidebar-workspace-row-${serverId}:${workspaceIds[1]}`).click();
   await expect.poll(() => visible("1")).toBe(false);
@@ -218,5 +246,6 @@ export async function runWorkspaceWindowsRegression({
     dragOut: true,
     displayCount: nativeFirst.workAreas.length,
     displayPlacement: true,
+    independentExplorers: true,
   };
 }

@@ -45,6 +45,8 @@ import {
   removePaneFromTree,
   removeTabFromTree,
   stripEphemeralTabsFromLayout,
+  selectExplorerSidebarPaneId,
+  selectIsExplorerSidebarVisible,
   type SplitNode,
   type SplitPane,
 } from "@/stores/workspace-layout-store";
@@ -300,6 +302,106 @@ describe("workspace-layout-store helpers", () => {
     expect(windowIdsInLayout(layout)).toEqual(["1"]);
     expect(store.getState().layoutByWorkspace["host:another-workspace"]).toBeUndefined();
   });
+  it("opens, toggles, and restores an independent Explorer in each workspace window", async () => {
+    const store = createWorkspaceLayoutStore();
+    const key = "host:window-explorers";
+    const tabId = store
+      .getState()
+      .openTab({ workspaceKey: key, target: { kind: "agent", agentId: "chat" }, intent: "new" });
+    if (!tabId) throw new Error("Fixture tab was not created");
+    store.getState().moveTabsToWindow(key, [tabId], "1", false);
+    const bridge = { windowId: "1" } as WorkspaceWindowsBridge;
+    const host = vi
+      .spyOn(desktopHost, "getDesktopHost")
+      .mockReturnValue({ workspaceWindows: bridge });
+    try {
+      const paneId = store.getState().showExplorerSidebar(key);
+      let layout = store.getState().layoutByWorkspace[key];
+      expect(findPaneById(layout.root, paneId)?.windowId).toBe("1");
+      expect(findPaneById(layout.root, "explorer")?.hidden).toBe(true);
+      expect(selectExplorerSidebarPaneId(store.getState(), key)).toBe(paneId);
+      expect(selectIsExplorerSidebarVisible(store.getState(), key)).toBe(true);
+      const files = store.getState().openTab({
+        workspaceKey: key,
+        target: { kind: "files" },
+        intent: "reveal",
+        placement: { mode: "pane", paneId: paneId! },
+      });
+      layout = store.getState().layoutByWorkspace[key];
+      expect(windowForTab(layout, files!)).toBe("1");
+      expect(collectAllTabs(layout.root).filter((tab) => tab.target.kind === "files")).toHaveLength(
+        2,
+      );
+      expect(layoutForWindow(layout, "1")?.focusedPaneId).not.toBe(paneId);
+      store.getState().hideExplorerSidebar(key);
+      expect(selectIsExplorerSidebarVisible(store.getState(), key)).toBe(false);
+      bridge.windowId = "main";
+      expect(selectIsExplorerSidebarVisible(store.getState(), key)).toBe(false);
+      expect(store.getState().showExplorerSidebar(key)).toBe("explorer");
+      bridge.windowId = "1";
+      expect(selectIsExplorerSidebarVisible(store.getState(), key)).toBe(false);
+      expect(store.getState().showExplorerSidebar(key)).toBe(paneId);
+      layout = store.getState().layoutByWorkspace[key];
+      expect(findPaneById(layout.root, "explorer")?.hidden).toBeUndefined();
+      expect(findPaneById(layout.root, paneId)?.focusedTabId).toBe(files);
+      const changes = store.getState().openTab({
+        workspaceKey: key,
+        target: { kind: "changes_tree" },
+        intent: "reveal",
+        placement: { mode: "pane", paneId: paneId! },
+      });
+      expect(changes).not.toBe("changes_tree");
+      expect(
+        findPaneById(store.getState().layoutByWorkspace[key].root, "explorer")?.focusedTabId,
+      ).toBe("changes_tree");
+      store.getState().hideExplorerSidebar(key);
+      await Promise.resolve();
+      const restored = createWorkspaceLayoutStore();
+      await restored.persist.rehydrate();
+      expect(selectIsExplorerSidebarVisible(restored.getState(), key)).toBe(false);
+      expect(selectExplorerSidebarPaneId(restored.getState(), key)).toBe(paneId);
+      const restoredLayout = restored.getState().layoutByWorkspace[key];
+      expect(findPaneById(restoredLayout.root, paneId)?.focusedTabId).toBe(changes);
+      expect(findPaneById(restoredLayout.root, "explorer")?.hidden).toBeUndefined();
+      expect(restored.getState().explorerSidebarPaneIdByWorkspace[key]).toBe("explorer");
+      const navigationTabs = collectAllTabs(restoredLayout.root).filter(
+        (tab) => tab.target.kind === "files" || tab.target.kind === "changes_tree",
+      );
+      expect(new Set(navigationTabs.map((tab) => tab.tabId)).size).toBe(4);
+      // Hydrating a legacy layout from a companion must recreate the missing main dock in main.
+      restored.setState({
+        layoutByWorkspace: {
+          [key]: { ...restoredLayout, root: removePaneFromTree(restoredLayout.root, "explorer") },
+        },
+      });
+      await Promise.resolve();
+      const legacyRestored = createWorkspaceLayoutStore();
+      await legacyRestored.persist.rehydrate();
+      const legacyState = legacyRestored.getState();
+      const mainExplorerId = legacyState.explorerSidebarPaneIdByWorkspace[key];
+      const mainExplorer = findPaneById(legacyState.layoutByWorkspace[key].root, mainExplorerId);
+      expect(mainExplorer).not.toBeNull();
+      expect(mainExplorer?.windowId).toBeUndefined();
+      expect(selectExplorerSidebarPaneId(legacyState, key)).toBe(paneId);
+      const legacyLayout = legacyState.layoutByWorkspace[key];
+      legacyRestored.setState({
+        layoutByWorkspace: {
+          [key]: { ...legacyLayout, root: removePaneFromTree(legacyLayout.root, mainExplorerId!) },
+        },
+      });
+      bridge.windowId = "main";
+      const shownMainId = legacyRestored.getState().showExplorerSidebar(key);
+      const shownMain = findPaneById(
+        legacyRestored.getState().layoutByWorkspace[key].root,
+        shownMainId,
+      );
+      expect(shownMain).not.toBeNull();
+      expect(shownMain?.windowId).toBeUndefined();
+    } finally {
+      host.mockRestore();
+    }
+  });
+
   it("seeds Files and Changes in the default Explorer sidebar", () => {
     const layout = createWorkspaceLayoutWithExplorerSidebar();
     const tabs = collectAllTabs(layout.root);

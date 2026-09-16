@@ -5,12 +5,14 @@ import {
   createDefaultLayout,
   findPaneById,
   findPaneContainingTab,
+  isWindowExplorerSidebarPane,
   normalizeLayout,
   type SplitNode,
   type WorkspaceLayout,
   type WorkspaceTabPlacement,
 } from "@/stores/workspace-layout-actions";
 import { panelResourceKey } from "@/panels/panel-manifest";
+import { isExplorerNavigationTarget } from "@/workspace-tabs/identity";
 import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
 import type { WorkspaceLayoutIdSource } from "@/stores/workspace-layout-ids";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
@@ -30,7 +32,7 @@ export function placementForWindow(
     const local = layoutForWindow(layout, windowId);
     return local?.focusedPaneId ? { mode: "prefer", paneId: local.focusedPaneId } : placement;
   }
-  if (placement.mode !== "pane") return placement;
+  if (placement.mode !== "pane" || isExplorerNavigationTarget(target)) return placement;
   const existing = collectAllTabs(layout.root).find(
     (tab) => panelResourceKey(tab.target) === panelResourceKey(target),
   );
@@ -76,7 +78,7 @@ export function layoutForWindow(layout: WorkspaceLayout, windowId: string): Work
   const root = projectNode(layout.root, windowId);
   if (!root) return null;
   const focusedPane = findPaneById(root, layout.focusedPaneId);
-  const fallback = collectAllPanes(root).find((pane) => pane.id !== "explorer");
+  const fallback = collectAllPanes(root).find((pane) => !isWindowExplorerSidebarPane(pane));
   const remembered = findPaneById(root, layout.focusedPaneIdByWindow?.[windowId]);
   const focusedPaneId = focusedPane?.id ?? remembered?.id ?? fallback?.id ?? null;
   return { ...layout, root, focusedPaneId };

@@ -19,6 +19,8 @@ import {
   convertDraftToAgentInLayout,
   createTabInLayout,
   createDefaultLayout,
+  createExplorerSidebarNode,
+  explorerSidebarPaneIdForWindow,
   DEFAULT_PANE_ID,
   AMBIENT_PLACEMENT,
   createWorkspaceLayoutWithExplorerSidebar,
@@ -364,15 +366,6 @@ function visiblePane<TPane extends SplitPane>(pane: TPane): Omit<TPane, "hidden"
   return visible;
 }
 
-function createExplorerSidebarNode(): SplitNode {
-  const layout = createWorkspaceLayoutWithExplorerSidebar();
-  const pane = findPaneById(layout.root, EXPLORER_SIDEBAR_PANE_ID);
-  if (!pane) {
-    throw new Error("Default Explorer pane is missing");
-  }
-  return { kind: "pane", pane };
-}
-
 function preserveVersionOneSideTabs(input: {
   layout: WorkspaceLayout;
   legacyExplorerPane: SplitPane;
@@ -433,6 +426,7 @@ function migrateVersionOneWorkspaceLayout(input: {
   const legacyExplorerPaneId = resolveExplorerSidebarPaneId(
     strippedLayout,
     input.legacyExplorerPaneId,
+    "main",
   );
   const legacyExplorerPane = findPaneById(strippedLayout.root, legacyExplorerPaneId);
   if (!legacyExplorerPane) {
@@ -591,7 +585,10 @@ function keepWorkspaceFocusOutOfExplorerSidebar(
   if (!explorerSidebarPaneId || layout.focusedPaneId !== explorerSidebarPaneId) {
     return layout;
   }
-  const panes = collectAllPanes(layout.root);
+  const windowId = findPaneById(layout.root, explorerSidebarPaneId)?.windowId ?? "main";
+  const panes = collectAllPanes(layout.root).filter(
+    (pane) => (pane.windowId ?? "main") === windowId,
+  );
   const preferredPane = panes.find(
     (pane) => pane.id === preferredMainPaneId && pane.id !== explorerSidebarPaneId,
   );
@@ -608,9 +605,8 @@ type ExplorerSidebarState = Pick<
 >;
 
 /**
- * The Explorer sidebar's pane, on screen or not. A workspace the user has not laid out
- * yet still has one — the default layout is born with it — so this answers before
- * the first tab exists.
+ * The current window's Explorer pane, whether visible or hidden. The main window
+ * starts with a dock; companions create theirs when first shown.
  */
 export function selectExplorerSidebarPaneId(
   state: ExplorerSidebarState,
@@ -634,12 +630,14 @@ export function selectIsExplorerSidebarVisible(
 export function resolveExplorerSidebarPaneId(
   layout: WorkspaceLayout,
   registeredPaneId: string | null | undefined,
+  windowId = getDesktopHost()?.workspaceWindows?.windowId ?? "main",
 ): string | null {
-  const registeredPane = findPaneById(layout.root, registeredPaneId ?? null);
-  if (registeredPane) {
+  const registeredPane =
+    windowId === "main" ? findPaneById(layout.root, registeredPaneId ?? null) : null;
+  if (registeredPane && (registeredPane.windowId ?? "main") === windowId) {
     return registeredPane.id;
   }
-  const defaultPane = findPaneById(layout.root, EXPLORER_SIDEBAR_PANE_ID);
+  const defaultPane = findPaneById(layout.root, explorerSidebarPaneIdForWindow(windowId));
   return defaultPane?.id ?? null;
 }
 
@@ -648,7 +646,7 @@ function ensurePersistedExplorerSidebarPane(input: {
   registeredPaneId: string | null | undefined;
   ids: WorkspaceLayoutIdSource;
 }): { layout: WorkspaceLayout; paneId: string } | null {
-  const existingPaneId = resolveExplorerSidebarPaneId(input.layout, input.registeredPaneId);
+  const existingPaneId = resolveExplorerSidebarPaneId(input.layout, input.registeredPaneId, "main");
   if (existingPaneId) {
     return {
       layout: keepWorkspaceFocusOutOfExplorerSidebar(
@@ -659,9 +657,11 @@ function ensurePersistedExplorerSidebarPane(input: {
       paneId: existingPaneId,
     };
   }
-  const targetPaneId =
-    findPaneById(input.layout.root, input.layout.focusedPaneId)?.id ??
-    collectAllPanes(input.layout.root)[0]?.id;
+  const mainLayout = layoutForWindow(input.layout, "main");
+  const targetPaneId = mainLayout
+    ? (findPaneById(mainLayout.root, mainLayout.focusedPaneId)?.id ??
+      collectAllPanes(mainLayout.root)[0]?.id)
+    : null;
   if (!targetPaneId) {
     return null;
   }
@@ -799,8 +799,14 @@ function createExplorerSidebarPane(
   layout: WorkspaceLayout,
   splitPaneEmpty: WorkspaceLayoutStore["splitPaneEmpty"],
 ): string | null {
+  const localLayout = layoutForWindow(
+    layout,
+    getDesktopHost()?.workspaceWindows?.windowId ?? "main",
+  );
+  if (!localLayout) return null;
   const targetPaneId =
-    findPaneById(layout.root, layout.focusedPaneId)?.id ?? collectAllPanes(layout.root)[0]?.id;
+    findPaneById(localLayout.root, localLayout.focusedPaneId)?.id ??
+    collectAllPanes(localLayout.root)[0]?.id;
   return targetPaneId ? splitPaneEmpty(workspaceKey, { targetPaneId, position: "right" }) : null;
 }
 
@@ -961,7 +967,27 @@ export function createWorkspaceLayoutStore(
               return null;
             }
 
-            const layout = getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey);
+            const windowId = getDesktopHost()?.workspaceWindows?.windowId ?? "main";
+            let layout = getWorkspaceLayout(get().layoutByWorkspace, normalizedWorkspaceKey);
+            if (windowId !== "main" && !resolveExplorerSidebarPaneId(layout, null, windowId)) {
+              const localLayout = layoutForWindow(layout, windowId);
+              if (!localLayout) return null;
+              layout = replaceWindowLayout(layout, windowId, {
+                ...localLayout,
+                root: {
+                  kind: "group",
+                  group: {
+                    id: ids.createNodeId("group"),
+                    direction: "horizontal",
+                    children: [localLayout.root, createExplorerSidebarNode(windowId)],
+                    sizes: [0.78, 0.22],
+                  },
+                },
+              });
+              set((state) => ({
+                layoutByWorkspace: { ...state.layoutByWorkspace, [normalizedWorkspaceKey]: layout },
+              }));
+            }
             const paneId =
               resolveExplorerSidebarPaneId(
                 layout,
@@ -988,10 +1014,13 @@ export function createWorkspaceLayoutStore(
                     currentLayout.focusedPaneId,
                   ),
                 },
-                explorerSidebarPaneIdByWorkspace: {
-                  ...state.explorerSidebarPaneIdByWorkspace,
-                  [normalizedWorkspaceKey]: paneId,
-                },
+                explorerSidebarPaneIdByWorkspace:
+                  windowId !== "main"
+                    ? state.explorerSidebarPaneIdByWorkspace
+                    : {
+                        ...state.explorerSidebarPaneIdByWorkspace,
+                        [normalizedWorkspaceKey]: paneId,
+                      },
               };
             });
             return paneId;

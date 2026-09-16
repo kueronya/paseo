@@ -15,7 +15,8 @@ fixed-target labels and icons from that registration, filter by host, and never 
 panel type for another. Tab moves reject unsupported destinations, and placement resolves only to
 a compatible pane.
 
-Files and Changes are the Explorer defaults and its singleton navigation views. Other compatible
+Files and Changes are the Explorer defaults and its singleton navigation views in each workspace
+window. Other compatible
 tabs, including agents, terminals, files, and diffs, can move between Explorer and main panes.
 Keep panel implementations independent of either shell. `WorkspacePanelHost` owns mounting and
 retention, while each shell owns its tabs, focus, dragging, resizing, and shortcuts.
@@ -36,7 +37,10 @@ routes later presses to the working diff through the shared diff preference.
 
 The persisted layout still contains the Explorer pane so tabs survive reloads. The renderer removes
 that pane from the workspace split tree and docks it separately. Persisted identifiers retain the
-literal `"explorer"` pane id and `explorerPaneIdByWorkspace` key for compatibility.
+literal `"explorer"` pane id and `explorerPaneIdByWorkspace` key for the main window's compatibility.
+Companions use their own pane and navigation-tab identities in the same layout. Resolve the dock
+against the current window, including when it is hidden. The main-window registry must not change
+when a companion shows its dock or hydrates the shared layout.
 
 The tab rail has no inline add or close controls. Its context menu opens a New Tab launcher and
 toggles Files, Changes, and Explorer-compatible workspace-scoped plugin panels from the shared
@@ -44,7 +48,8 @@ launch catalog. Individual tab menus close instances or move compatible tabs to 
 can be reordered, but the dock cannot be split. Selecting an Explorer tab does not change workspace
 focus.
 
-Cmd+E shows or hides Explorer without changing its selected view. Compact layouts use the combined
+Cmd+E shows or hides Explorer in the active window without changing its selected view or another
+window's dock. Compact layouts use the combined
 full-screen Explorer overlay for Changes, Files, and pull requests, and close it after a file opens.
 Wide native layouts without pane splits use the same combined content in a resizable inline dock;
 opening a file leaves that dock visible. Both presentations keep their selection in the panel store

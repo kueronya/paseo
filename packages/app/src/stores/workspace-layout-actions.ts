@@ -7,6 +7,7 @@ import { defaultWorkspaceLayoutIds } from "@/stores/workspace-layout-ids";
 import type { WorkspaceLayoutNodeIdPrefix } from "@/stores/workspace-layout-ids";
 import {
   buildDeterministicWorkspaceTabId,
+  isExplorerNavigationTarget,
   normalizeWorkspaceTabTarget,
   workspaceTabTargetsEqual,
 } from "@/workspace-tabs/identity";
@@ -272,6 +273,14 @@ export interface WorkspaceTabSnapshot {
 export const DEFAULT_PANE_ID = "main";
 /** The pane id is persisted, so it keeps its pre-rename spelling. */
 export const EXPLORER_SIDEBAR_PANE_ID = "explorer";
+
+export function explorerSidebarPaneIdForWindow(windowId: string): string {
+  return windowId === "main" ? EXPLORER_SIDEBAR_PANE_ID : `explorer-window-${windowId}`;
+}
+
+export function isWindowExplorerSidebarPane(pane: SplitPane): boolean {
+  return pane.id === explorerSidebarPaneIdForWindow(pane.windowId ?? "main");
+}
 const DEFAULT_LAYOUT_GROUP_ID = "workspace-root";
 
 function trimNonEmpty(value: string | null | undefined): string | null {
@@ -1163,8 +1172,8 @@ function restoreEmptyPanesInNode(
       : createPaneNode({
           id: node.pane.id,
           tabs:
-            node.pane.id === explorerSidebarPaneId
-              ? createDefaultExplorerSidebarTabs()
+            node.pane.id === explorerSidebarPaneId || isWindowExplorerSidebarPane(node.pane)
+              ? createDefaultExplorerSidebarTabs(node.pane.windowId ?? "main")
               : [createNewWorkspaceTab()],
           hidden: node.pane.hidden,
           windowId: node.pane.windowId,
@@ -1212,11 +1221,27 @@ export function createDefaultLayout(): WorkspaceLayout {
   };
 }
 
-function createDefaultExplorerSidebarTabs(): WorkspaceTab[] {
+function workspaceTabIdForWindow(target: WorkspaceTabTarget, windowId: string): string {
+  const id = buildDeterministicWorkspaceTabId(target);
+  return isExplorerNavigationTarget(target) && windowId !== "main"
+    ? `window-${windowId}:${id}`
+    : id;
+}
+
+export function createExplorerSidebarNode(windowId = "main") {
+  return createPaneNode({
+    id: explorerSidebarPaneIdForWindow(windowId),
+    tabs: createDefaultExplorerSidebarTabs(windowId),
+    hidden: true,
+    ...(windowId === "main" ? {} : { windowId }),
+  });
+}
+
+function createDefaultExplorerSidebarTabs(windowId = "main"): WorkspaceTab[] {
   const createdAt = Date.now();
   const targets = [{ kind: "files" }, { kind: "changes_tree" }] as const;
   return targets.map((target) => ({
-    tabId: buildDeterministicWorkspaceTabId(target),
+    tabId: workspaceTabIdForWindow(target, windowId),
     target,
     createdAt,
   }));
@@ -1230,11 +1255,7 @@ export function createWorkspaceLayoutWithExplorerSidebar(): WorkspaceLayout {
       direction: "horizontal",
       children: [
         createPaneNode({ id: DEFAULT_PANE_ID, tabs: [createNewWorkspaceTab()] }),
-        createPaneNode({
-          id: EXPLORER_SIDEBAR_PANE_ID,
-          tabs: createDefaultExplorerSidebarTabs(),
-          hidden: true,
-        }),
+        createExplorerSidebarNode(),
       ],
       sizes: [0.78, 0.22],
     }),
@@ -1369,13 +1390,29 @@ function insertNewTabIntoPane(
   };
 }
 
-function findExistingTabForTarget(root: SplitNodeInternal, target: WorkspaceTabTarget) {
+function placementWindowId(input: OpenTabInLayoutInput): string {
+  const paneId =
+    input.placement.mode === "pane" || input.placement.mode === "prefer"
+      ? input.placement.paneId
+      : input.layout.focusedPaneId;
+  return findPaneById(input.layout.root, paneId)?.windowId ?? "main";
+}
+
+function findExistingTabForTarget(input: OpenTabInLayoutInput) {
+  const { root } = input.layout;
+  const { target } = input;
   if (target.kind === "new_tab") {
     return null;
   }
   const targetIdentity = panelResourceKey(target);
   return (
-    collectAllTabs(root).find((tab) => panelResourceKey(tab.target) === targetIdentity) ?? null
+    collectAllTabs(root).find(
+      (tab) =>
+        panelResourceKey(tab.target) === targetIdentity &&
+        (!isExplorerNavigationTarget(target) ||
+          (findPaneContainingTab(root, tab.tabId)?.windowId ?? "main") ===
+            placementWindowId(input)),
+    ) ?? null
   );
 }
 
@@ -1399,8 +1436,7 @@ function updateExistingTabTarget(
 }
 
 export function openTabInLayoutFocused(input: OpenTabInLayoutInput): OpenTabInLayoutResult | null {
-  const layout = asInternalLayout(input.layout);
-  const existingTab = findExistingTabForTarget(layout.root, input.target);
+  const existingTab = findExistingTabForTarget(input);
   if (existingTab) {
     const nextLayout = updateExistingTabTarget(input.layout, existingTab, input.target);
     return {
@@ -1415,7 +1451,7 @@ export function openTabInLayoutFocused(input: OpenTabInLayoutInput): OpenTabInLa
 
   return insertNewTabIntoPane({
     ...input,
-    createTabId: () => buildDeterministicWorkspaceTabId(input.target),
+    createTabId: () => workspaceTabIdForWindow(input.target, placementWindowId(input)),
     focus: true,
   });
 }
@@ -1427,7 +1463,7 @@ export function createTabInLayout(input: CreateTabInLayoutInput): OpenTabInLayou
 
 /** Reveals an equivalent target, or creates it when absent. */
 export function revealTargetInLayout(input: CreateTabInLayoutInput): OpenTabInLayoutResult | null {
-  const existingTab = findExistingTabForTarget(asInternalLayout(input.layout).root, input.target);
+  const existingTab = findExistingTabForTarget(input);
   if (existingTab) {
     return {
       tabId: existingTab.tabId,
@@ -1440,7 +1476,7 @@ export function revealTargetInLayout(input: CreateTabInLayoutInput): OpenTabInLa
   }
   return createTabInLayout({
     ...input,
-    createTabId: () => buildDeterministicWorkspaceTabId(input.target),
+    createTabId: () => workspaceTabIdForWindow(input.target, placementWindowId(input)),
   });
 }
 
@@ -1472,8 +1508,7 @@ function revealExistingTab(input: {
 export function openTabInLayoutBackground(
   input: OpenTabInLayoutInput,
 ): OpenTabInLayoutResult | null {
-  const layout = asInternalLayout(input.layout);
-  const existingTab = findExistingTabForTarget(layout.root, input.target);
+  const existingTab = findExistingTabForTarget(input);
   if (existingTab) {
     return {
       tabId: existingTab.tabId,
@@ -1483,7 +1518,7 @@ export function openTabInLayoutBackground(
 
   return insertNewTabIntoPane({
     ...input,
-    createTabId: () => buildDeterministicWorkspaceTabId(input.target),
+    createTabId: () => workspaceTabIdForWindow(input.target, placementWindowId(input)),
     focus: false,
   });
 }
@@ -1496,7 +1531,7 @@ export function closeTabInLayout(input: CloseTabInLayoutInput): WorkspaceLayout 
   }
   const preserveEmptyPaneId =
     input.preserveEmptyPaneId ??
-    (pane.id === DEFAULT_PANE_ID || pane.id === EXPLORER_SIDEBAR_PANE_ID ? pane.id : null);
+    (pane.id === DEFAULT_PANE_ID || isWindowExplorerSidebarPane(pane) ? pane.id : null);
 
   const closeSuccessorTabId = getCloseSuccessorTabId({
     pane,
