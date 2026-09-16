@@ -73,6 +73,7 @@ import {
   placementForWindow,
 } from "@/desktop/workspace-windows/layout";
 import { getDesktopHost } from "@/desktop/host";
+import type { WorkspaceWindowDropTarget } from "../../../desktop/src/window/workspace-windows/contract";
 
 export {
   AMBIENT_PLACEMENT,
@@ -122,6 +123,7 @@ interface WorkspaceLayoutStore {
     windowId: string,
     asPane: boolean,
     transferStates?: Record<string, JsonValue>,
+    dropTarget?: WorkspaceWindowDropTarget,
   ) => void;
   clearWindowTransfer: (workspaceKey: string, tabId: string) => void;
   layoutByWorkspace: Record<string, WorkspaceLayout>;
@@ -864,7 +866,14 @@ export function createWorkspaceLayoutStore(
               };
             });
           },
-          moveTabsToWindow: (workspaceKey, tabIds, windowId, asPane, transferStates) => {
+          moveTabsToWindow: (
+            workspaceKey,
+            tabIds,
+            windowId,
+            asPane,
+            transferStates,
+            dropTarget,
+          ) => {
             if (!/^(main|[1-9]\d*)$/.test(windowId)) return;
             set((state) => {
               const layout = getWorkspaceLayout(state.layoutByWorkspace, workspaceKey);
@@ -882,6 +891,8 @@ export function createWorkspaceLayoutStore(
                 ids,
                 asPane,
                 transferStates,
+                dropTarget,
+                maxTreeDepth: MAX_TREE_DEPTH,
                 explorerPaneId: state.explorerSidebarPaneIdByWorkspace[workspaceKey] ?? null,
               });
               return { layoutByWorkspace: { ...state.layoutByWorkspace, [workspaceKey]: moved } };

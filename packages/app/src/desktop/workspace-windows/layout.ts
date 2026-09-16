@@ -7,15 +7,17 @@ import {
   findPaneContainingTab,
   isWindowExplorerSidebarPane,
   normalizeLayout,
+  splitPaneInLayout,
   type SplitNode,
   type WorkspaceLayout,
   type WorkspaceTabPlacement,
 } from "@/stores/workspace-layout-actions";
 import { panelResourceKey } from "@/panels/panel-manifest";
 import { isExplorerNavigationTarget } from "@/workspace-tabs/identity";
-import type { WorkspaceTabTarget } from "@/workspace-tabs/model";
+import type { WorkspaceTab, WorkspaceTabTarget } from "@/workspace-tabs/model";
 import type { WorkspaceLayoutIdSource } from "@/stores/workspace-layout-ids";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
+import type { WorkspaceWindowDropTarget } from "../../../../desktop/src/window/workspace-windows/contract";
 
 export function windowForPane(pane: { windowId?: string }): string {
   return pane.windowId ?? "main";
@@ -91,7 +93,7 @@ export function layoutForCurrentWindow(
   return layout && windowId ? layoutForWindow(layout, windowId) : layout;
 }
 
-export function moveTabsToWindow(input: {
+interface MoveWindowTabsInput {
   layout: WorkspaceLayout;
   tabIds: string[];
   windowId: string;
@@ -99,7 +101,98 @@ export function moveTabsToWindow(input: {
   explorerPaneId: string | null;
   asPane: boolean;
   transferStates?: Record<string, JsonValue>;
-}): WorkspaceLayout {
+  dropTarget?: WorkspaceWindowDropTarget;
+  maxTreeDepth?: number;
+}
+
+export function isWindowDropTargetAvailable(
+  layout: WorkspaceLayout,
+  windowId: string,
+  target?: WorkspaceWindowDropTarget,
+): boolean {
+  if (!target) return true;
+  const pane = findPaneById(layout.root, target.paneId);
+  return Boolean(pane && !pane.hidden && windowForPane(pane) === windowId);
+}
+
+export function hasWindowTabs(
+  layout: WorkspaceLayout,
+  tabIds: string[],
+  windowId: string,
+): boolean {
+  const owned = new Set(
+    collectAllTabs(layout.root)
+      .filter((tab) => windowForTab(layout, tab.tabId) === windowId)
+      .map((tab) => tab.tabId),
+  );
+  return tabIds.length > 0 && tabIds.every((id) => owned.has(id));
+}
+
+function insertWindowTabs(
+  existing: WorkspaceLayout | null,
+  tabs: WorkspaceTab[],
+  input: MoveWindowTabsInput,
+): WorkspaceLayout | null {
+  const target = existing
+    ? findPaneById(existing.root, input.dropTarget?.paneId ?? existing.focusedPaneId)
+    : null;
+  if (existing && target && !input.asPane) {
+    const combined = collectAllTabs(existing.root).filter(
+      (tab) => target.tabIds.includes(tab.tabId) && tab.target.kind !== "new_tab",
+    );
+    combined.splice(input.dropTarget?.tabIndex ?? combined.length, 0, ...tabs);
+    const pane = {
+      ...target,
+      tabs: combined,
+      tabIds: combined.map((tab) => tab.tabId),
+      focusedTabId: tabs[0].tabId,
+    };
+    const layout = {
+      ...existing,
+      root: replacePane(existing.root, target.id, { kind: "pane" as const, pane }),
+      focusedPaneId: target.id,
+    };
+    if (!input.dropTarget || input.dropTarget.position === "center") return layout;
+    return (
+      splitPaneInLayout({
+        layout,
+        tabId: tabs[0].tabId,
+        targetPaneId: target.id,
+        position: input.dropTarget.position,
+        createNodeId: input.ids.createNodeId,
+        maxTreeDepth: input.maxTreeDepth ?? Number.POSITIVE_INFINITY,
+      })?.layout ?? null
+    );
+  }
+  const paneId = input.ids.createNodeId("pane");
+  const pane = {
+    id: paneId,
+    tabs,
+    tabIds: tabs.map((tab) => tab.tabId),
+    focusedTabId: tabs[0].tabId,
+    windowId: input.windowId,
+  };
+  const node: SplitNode = { kind: "pane", pane };
+  return {
+    ...existing,
+    root: existing
+      ? {
+          kind: "group",
+          group: {
+            id: input.ids.createNodeId("group"),
+            direction: "horizontal",
+            children: [existing.root, node],
+            sizes: [0.5, 0.5],
+          },
+        }
+      : node,
+    focusedPaneId: paneId,
+  };
+}
+
+export function moveTabsToWindow(input: MoveWindowTabsInput): WorkspaceLayout {
+  if (!isWindowDropTargetAvailable(input.layout, input.windowId, input.dropTarget))
+    return input.layout;
   const movingIds = new Set(input.tabIds);
   const movingTabs = collectAllTabs(input.layout.root).filter((tab) => movingIds.has(tab.tabId));
   const tabs = movingTabs.map((tab) =>
@@ -119,43 +212,10 @@ export function moveTabsToWindow(input: {
     const existing = layoutForWindow(layout, windowId);
     let root = existing?.root ?? null;
     if (windowId === input.windowId) {
-      const target = existing ? findPaneById(existing.root, existing.focusedPaneId) : null;
-      if (existing && target && !input.asPane) {
-        const existingTabs = collectAllTabs(existing.root).filter(
-          (tab) => target.tabIds.includes(tab.tabId) && tab.target.kind !== "new_tab",
-        );
-        const combined = [...existingTabs, ...tabs];
-        const pane = {
-          ...target,
-          tabs: combined,
-          tabIds: combined.map((tab) => tab.tabId),
-          focusedTabId: tabs[0].tabId,
-        };
-        root = replacePane(existing.root, target.id, { kind: "pane", pane });
-        focusedPaneId = target.id;
-      } else {
-        const paneId = input.ids.createNodeId("pane");
-        const pane = {
-          id: paneId,
-          tabs,
-          tabIds: tabs.map((tab) => tab.tabId),
-          focusedTabId: tabs[0].tabId,
-          windowId,
-        };
-        const node: SplitNode = { kind: "pane", pane };
-        root = root
-          ? {
-              kind: "group",
-              group: {
-                id: input.ids.createNodeId("group"),
-                direction: "horizontal",
-                children: [root, node],
-                sizes: [0.5, 0.5],
-              },
-            }
-          : node;
-        focusedPaneId = paneId;
-      }
+      const destination = insertWindowTabs(existing, tabs, input);
+      if (!destination) return input.layout;
+      root = destination.root;
+      focusedPaneId = destination.focusedPaneId;
     }
     if (!root && windowId === "main") root = createDefaultLayout().root;
     if (root) roots.push(root);

@@ -821,6 +821,7 @@ function TabChip({
   );
 
   const tabAccessibilityState = useMemo(() => ({ selected: isActive }), [isActive]);
+  const dropTabData = useMemo(() => ({ workspaceDropTab: tab.tabId }), [tab.tabId]);
   const testIdentity =
     tab.target.kind === "new_tab" ? tab.tabId : buildDeterministicWorkspaceTabId(tab.target);
   const tabLabelSkeletonStyle = styles.tabLabelSkeleton;
@@ -843,6 +844,7 @@ function TabChip({
               {...(dragHandleProps?.attributes as object | undefined)}
               {...(dragHandleProps?.listeners as object | undefined)}
               testID={`workspace-tab-${testIdentity}`}
+              dataSet={dropTabData}
               triggerRef={dragHandleProps?.setActivatorNodeRef as unknown as undefined}
               enabledOnMobile={false}
               style={tabChipStyle}
@@ -1323,10 +1325,15 @@ function ResolvedWorkspaceDesktopTabsRow({
     [layout.requiresHorizontalScrollFallback],
   );
 
+  const dropPaneData = useMemo(
+    () => ({ workspaceDropPane: paneId, workspaceDropZone: "tabs" }),
+    [paneId],
+  );
   const row = (
     <View
       style={styles.tabsContainer}
       testID="workspace-tabs-row"
+      dataSet={dropPaneData}
       onLayout={handleTabsContainerLayout}
     >
       <View
@@ -1512,7 +1519,10 @@ function ResolvedDesktopTabChip({
   return (
     <View style={styles.tabSlot}>
       {showDropIndicatorBefore ? (
-        <View style={[styles.tabDropIndicator, styles.tabDropIndicatorBefore]} />
+        <View
+          testID="workspace-tab-insertion-placeholder"
+          style={[styles.tabDropIndicator, styles.tabDropIndicatorBefore]}
+        />
       ) : null}
       <TabChip
         serverId={serverId}
@@ -1535,7 +1545,10 @@ function ResolvedDesktopTabChip({
         dragHandleProps={dragHandleProps}
       />
       {showDropIndicatorAfter ? (
-        <View style={[styles.tabDropIndicator, styles.tabDropIndicatorAfter]} />
+        <View
+          testID="workspace-tab-insertion-placeholder"
+          style={[styles.tabDropIndicator, styles.tabDropIndicatorAfter]}
+        />
       ) : null}
     </View>
   );

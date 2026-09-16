@@ -92,6 +92,7 @@ import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { RenderProfile } from "@/utils/render-profiler";
 import { isNative, isWeb } from "@/constants/platform";
 import { useWorkspaceWindows } from "@/desktop/workspace-windows/provider";
+import { useWorkspaceWindowDropPreview } from "@/desktop/workspace-windows/drag-preview";
 import { panelTargetSupportsHost } from "@/plugins/workspace-panels/locations";
 
 interface SplitContainerProps {
@@ -343,6 +344,10 @@ export function SplitContainer({
   onExitFocusMode,
 }: SplitContainerProps) {
   const workspaceWindows = useWorkspaceWindows();
+  const dropWorkspaceData = useMemo(
+    () => ({ workspaceDropWorkspace: workspaceKey }),
+    [workspaceKey],
+  );
   const inheritedWindowChromeCorners = useWindowChromeCorners();
   const windowChromeCorners = focusModeEnabled ? inheritedWindowChromeCorners : "none";
   const [activeDragTabId, setActiveDragTabId] = useState<string | null>(null);
@@ -357,6 +362,16 @@ export function SplitContainer({
   const explorerSidebarPaneId = useWorkspaceLayoutStore((state) =>
     selectExplorerSidebarPaneId(state, workspaceKey),
   );
+  const windowDropPreview = useWorkspaceWindowDropPreview({
+    workspaceKey,
+    serverId: normalizedServerId,
+    active: isWorkspaceFocused,
+    layout,
+    explorerPaneId: explorerSidebarPaneId,
+  });
+  const previewTabId = activeDragTabId ?? windowDropPreview.tabId;
+  const previewPane = activeDragTabId ? dropPreview : windowDropPreview.pane;
+  const previewTab = activeDragTabId ? tabDropPreview : windowDropPreview.tab;
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -488,22 +503,28 @@ export function SplitContainer({
     [resizeExplorerSidebar, workspaceKey, workspaceShellWidth],
   );
   const renderRoot = useMemo(() => wrapRootPaneForStableMount(splitRoot.root), [splitRoot.root]);
-  const handleDragStart = useCallback((event: DragStartEvent) => {
-    const data = asWorkspaceTabDragData(event.active.data.current);
-    if (!data) {
-      setActiveDragTabId(null);
-      setDropPreview(null);
-      setTabDropPreview(null);
-      return;
-    }
-    setActiveDragTabId(data.tabId);
-  }, []);
+  const handleDragStart = useCallback(
+    (event: DragStartEvent) => {
+      const data = asWorkspaceTabDragData(event.active.data.current);
+      if (!data) {
+        setActiveDragTabId(null);
+        setDropPreview(null);
+        setTabDropPreview(null);
+        return;
+      }
+      setActiveDragTabId(data.tabId);
+      if (isWeb && event.activatorEvent instanceof MouseEvent)
+        workspaceWindows?.beginDrag(data.tabId);
+    },
+    [workspaceWindows],
+  );
 
   const handleDragCancel = useCallback(() => {
     setActiveDragTabId(null);
     setDropPreview(null);
     setTabDropPreview(null);
-  }, []);
+    workspaceWindows?.cancelDrag();
+  }, [workspaceWindows]);
 
   const updateDropPreview = useCallback(
     (event: Pick<DragMoveEvent, "active" | "over"> | Pick<DragOverEvent, "active" | "over">) => {
@@ -643,6 +664,7 @@ export function SplitContainer({
           return;
         }
       }
+      workspaceWindows?.cancelDrag();
       if (activeData?.kind === "workspace-tab" && event.over) {
         if (overData?.kind === "workspace-tab") {
           applyTabDropEnd({ activeData, overData });
@@ -668,7 +690,11 @@ export function SplitContainer({
         onDragCancel={handleDragCancel}
         onDragEnd={handleDragEnd}
       >
-        <View style={styles.workspaceShell} onLayout={handleWorkspaceShellLayout}>
+        <View
+          style={styles.workspaceShell}
+          onLayout={handleWorkspaceShellLayout}
+          dataSet={dropWorkspaceData}
+        >
           <WindowChromeRegion corners={mainColumnWindowChromeCorners}>
             <View style={mainColumnStyle}>
               {renderMainHeader?.()}
@@ -703,10 +729,10 @@ export function SplitContainer({
                   onSplitPaneEmpty={onSplitPaneEmpty}
                   onResizeSplit={onResizeSplit}
                   onReorderTabsInPane={onReorderTabsInPane}
-                  activeDragTabId={activeDragTabId}
-                  showDropZones={activeDragTabId !== null}
-                  dropPreview={dropPreview}
-                  tabDropPreview={tabDropPreview}
+                  activeDragTabId={previewTabId}
+                  showDropZones={previewTabId !== null}
+                  dropPreview={previewPane}
+                  tabDropPreview={previewTab}
                   windowChromeCorners={splitRoot.usesFallbackStrip ? "none" : windowChromeCorners}
                   maximizedPaneId={maximizedPaneId}
                   workspaceHasMultiplePanes={workspaceHasMultiplePanes}
@@ -744,8 +770,8 @@ export function SplitContainer({
                   onMoveTabToMain={handleMoveExplorerTabToMain}
                   buildPaneContentModel={buildPaneContentModel}
                   onReorderTabsInPane={onReorderTabsInPane}
-                  activeDragTabId={activeDragTabId}
-                  tabDropPreview={tabDropPreview}
+                  activeDragTabId={previewTabId}
+                  tabDropPreview={previewTab}
                   headerAction={renderExplorerSidebarHeaderAction?.()}
                 />
               </View>
@@ -1265,6 +1291,10 @@ function SplitPaneView({
     () => onTogglePaneMaximized(paneId),
     [onTogglePaneMaximized, paneId],
   );
+  const dropPaneData = useMemo(
+    () => ({ workspaceDropPane: pane.id, workspaceDropZone: "content" }),
+    [pane.id],
+  );
   return (
     <RenderProfile id={`SplitPaneView:${pane.id}`}>
       <View
@@ -1311,7 +1341,7 @@ function SplitPaneView({
           />
         </WindowChromeSafeArea>
 
-        <View style={styles.paneContent}>
+        <View style={styles.paneContent} dataSet={dropPaneData}>
           <WorkspacePanelHost
             paneId={pane.id}
             tabs={paneTabs}

@@ -1,6 +1,7 @@
-import { app, BrowserWindow, ipcMain, screen } from "electron";
+import { app, BrowserWindow, ipcMain } from "electron";
 import { z } from "zod";
 import { SharedWindowStates } from "./shared-state.js";
+import { registerWorkspaceWindowDrag } from "./drag.js";
 import type { WorkspaceWindowLocation, WorkspaceWindowSelection } from "./contract.js";
 
 const selectionSchema = z.strictObject({
@@ -57,6 +58,19 @@ export function registerWorkspaceWindows(input: {
   function ownerFor(win: BrowserWindow): BrowserWindow {
     return companions.get(win.webContents.id)?.owner ?? win;
   }
+
+  const drag = registerWorkspaceWindowDrag({
+    senderWindow,
+    windows: (source) =>
+      BrowserWindow.getAllWindows().filter(
+        (win) => input.isAppWindow(win) && ownerFor(win) === ownerFor(source),
+      ),
+    windowId: (win) => companions.get(win.webContents.id)?.windowId ?? "main",
+    workspaceKey: (source) => {
+      const selection = selections.get(ownerFor(source).webContents.id);
+      return selection ? `${selection.serverId}:${selection.workspaceId}` : null;
+    },
+  });
 
   function raise(win: BrowserWindow): void {
     if (win.isMinimized()) win.restore();
@@ -142,6 +156,12 @@ export function registerWorkspaceWindows(input: {
       if (companions.has(sender.webContents.id)) return;
       const selection = selectionSchema.parse(rawSelection);
       const windowIds = z.array(windowIdSchema).parse(rawWindowIds);
+      const previous = selections.get(sender.webContents.id);
+      if (
+        previous?.serverId !== selection.serverId ||
+        previous?.workspaceId !== selection.workspaceId
+      )
+        drag.cancel();
       selections.set(sender.webContents.id, selection);
       for (const entry of companions.values()) {
         if (entry.owner === sender && !windowIds.includes(entry.windowId)) entry.window.hide();
@@ -221,29 +241,6 @@ export function registerWorkspaceWindows(input: {
       win.focus();
     },
   );
-  ipcMain.handle("paseo:workspace-windows:drop", (event) => {
-    const sender = senderWindow(event);
-    const owner = ownerFor(sender);
-    // MouseEvent.screenX is already in CSS pixels. Use Electron's cursor position
-    // for native hit testing so mixed-DPI monitors do not apply a second scaling.
-    const point = screen.getCursorScreenPoint();
-    for (const win of BrowserWindow.getAllWindows()) {
-      if (win === sender || ownerFor(win) !== owner || !win.isVisible()) continue;
-      const bounds = win.getBounds();
-      if (
-        point.x >= bounds.x &&
-        point.x < bounds.x + bounds.width &&
-        point.y >= bounds.y &&
-        point.y < bounds.y + bounds.height
-      ) {
-        return {
-          windowId: companions.get(win.webContents.id)?.windowId ?? "main",
-          location: point,
-        };
-      }
-    }
-    return { windowId: null, location: point };
-  });
   app.on("before-quit", () => {
     quitting = true;
   });

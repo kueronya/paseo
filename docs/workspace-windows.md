@@ -42,15 +42,24 @@ Keep this limitation in the move flow until the browser surface can preserve a g
 windows. A modified plugin panel needs a transfer hook or must be saved before moving.
 
 Dragging outside the source viewport detaches a tab. The main process uses the native cursor's
-screen position for hit testing and placement so mixed-DPI monitors do not scale it twice. Moving a
-whole pane and showing closed companion windows are also available from the pane menu.
+screen position for hit testing and placement so mixed-DPI monitors do not scale it twice. Convert
+to the destination's content coordinates and zoom before asking that renderer for its tab or pane
+insertion preview. Recheck on release; an earlier hover reply must never choose the final drop.
+Keep hover state transient and outside the persisted layout broker.
+
+A click-through window beside the cursor indicates a new window, a valid move, or an invalid drop.
+Electron's native file-drag API cannot represent a workspace tab without publishing a file to the
+desktop. The feedback window must not take focus or accept input. Destroy it and clear destination
+previews on release, cancellation, source navigation, or workspace change. Moving a whole pane and
+showing closed companion windows are also available from the pane menu.
 
 ## Verification
 
 Use the existing desktop browser E2E runner with `PASEO_DESKTOP_WORKSPACE_WINDOWS_ONLY=1` for the
 companion journey. It starts an isolated daemon and Electron profile and exercises three windows,
-moving tabs and panes between them, dragging a tab outside, workspace switching without stealing
-focus, and reopening a hidden companion. Inspect native window visibility for this check; the
+moving tabs and panes between them, insertion previews, desktop drag feedback and cancellation,
+dragging a tab outside, workspace switching without stealing focus, and reopening a hidden
+companion. Inspect native window visibility for this check; the
 debugger can keep a hidden renderer's page visibility reported as visible. Layout and editor
 regressions live in their existing app suites; the shared-store test forces a competing renderer
 write to verify that neither action is lost.

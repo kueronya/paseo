@@ -20,11 +20,19 @@ import { useBrowserStore } from "@/desktop/browser/store";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { windowIdsInLayout, windowForTab } from "./layout";
+import {
+  windowIdsInLayout,
+  windowForTab,
+  isWindowDropTargetAvailable,
+  hasWindowTabs,
+} from "./layout";
 import { panelTargetSupportsHostForWorkspaceKey } from "@/plugins/workspace-panels/locations";
 import { flushPendingComposerPublications } from "@/composer/after-paint-publication";
 import { buildHostWorkspaceRoute } from "@/utils/host-routes";
-import type { WorkspaceWindowLocation } from "../../../../desktop/src/window/workspace-windows/contract";
+import type {
+  WorkspaceWindowLocation,
+  WorkspaceWindowDropTarget,
+} from "../../../../desktop/src/window/workspace-windows/contract";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 
 export interface WindowMoveRequest {
@@ -32,6 +40,7 @@ export interface WindowMoveRequest {
   destination: string;
   asPane: boolean;
   location?: WorkspaceWindowLocation;
+  dropTarget?: WorkspaceWindowDropTarget;
 }
 
 interface WorkspaceWindowsContextValue {
@@ -42,6 +51,8 @@ interface WorkspaceWindowsContextValue {
   open: (windowId: string) => void;
   paneTabIds: (paneId: string) => string[];
   detach: (tabId: string) => void;
+  beginDrag: (tabId: string) => void;
+  cancelDrag: () => void;
 }
 
 type Operation =
@@ -179,14 +190,9 @@ export function WorkspaceWindowsProvider({
         if (activeWorkspace.current !== workspaceKey)
           throw new Error(t("workspaceWindows.workspaceUnavailable"));
         const latest = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
-        const ownedTabIds = latest
-          ? new Set(
-              collectAllTabs(latest.root)
-                .filter((tab) => windowForTab(latest, tab.tabId) === bridge.windowId)
-                .map((tab) => tab.tabId),
-            )
-          : new Set<string>();
-        if (!request.tabIds.every((tabId) => ownedTabIds.has(tabId)))
+        if (!latest || !isWindowDropTargetAvailable(latest, destination, request.dropTarget))
+          throw new Error(t("workspaceWindows.workspaceUnavailable"));
+        if (!hasWindowTabs(latest, request.tabIds, bridge.windowId))
           throw new Error(t("workspaceWindows.workspaceUnavailable"));
         flushPendingComposerPublications();
         const transferStates = Object.fromEntries(
@@ -208,7 +214,16 @@ export function WorkspaceWindowsProvider({
             destination,
             request.asPane,
             transferStates,
+            request.dropTarget,
           );
+        if (
+          !hasWindowTabs(
+            useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey],
+            request.tabIds,
+            destination,
+          )
+        )
+          throw new Error(t("workspaceWindows.workspaceUnavailable"));
         resumes.length = 0;
         dispatch({ kind: "idle" });
         await bridge.focus(destination);
@@ -240,12 +255,14 @@ export function WorkspaceWindowsProvider({
       if (!bridge) return;
       void bridge
         .drop()
-        .then(({ windowId: destination, location }) => {
+        .then(({ windowId: destination, location, target, cancelled }) => {
+          if (cancelled) return;
           move({
             tabIds: [tabId],
             destination: destination ?? "new",
             asPane: false,
             location: destination ? undefined : location,
+            dropTarget: target,
           });
           return undefined;
         })
@@ -259,6 +276,17 @@ export function WorkspaceWindowsProvider({
     },
     [bridge, move],
   );
+  const beginDrag = useCallback(
+    (tabId: string) => {
+      const current = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+      const tab = current && collectAllTabs(current.root).find((entry) => entry.tabId === tabId);
+      if (tab && panelTargetSupportsHostForWorkspaceKey(workspaceKey, tab.target, "main"))
+        bridge?.beginDrag(workspaceKey, tabId);
+    },
+    [bridge, workspaceKey],
+  );
+  const cancelDrag = useCallback(() => bridge?.cancelDrag(), [bridge]);
+  useEffect(() => () => bridge?.cancelDrag(), [bridge, workspaceKey]);
   const context = useMemo<WorkspaceWindowsContextValue | null>(
     () =>
       bridge
@@ -270,9 +298,11 @@ export function WorkspaceWindowsProvider({
             open,
             paneTabIds,
             detach,
+            beginDrag,
+            cancelDrag,
           }
         : null,
-    [bridge, windowIds, operation.kind, move, open, paneTabIds, detach],
+    [bridge, windowIds, operation.kind, move, open, paneTabIds, detach, beginDrag, cancelDrag],
   );
 
   if (!bridge) return children;

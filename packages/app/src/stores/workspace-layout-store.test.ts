@@ -183,6 +183,10 @@ describe("workspace-layout-store helpers", () => {
       reveal: async () => {},
       onWorkspace: () => () => {},
       drop: async () => ({ windowId: null, location: { x: 0, y: 0 } }),
+      beginDrag: () => {},
+      cancelDrag: () => {},
+      onDragHover: () => () => {},
+      reportDropTarget: () => {},
     };
     const host = vi
       .spyOn(desktopHost, "getDesktopHost")
@@ -302,6 +306,51 @@ describe("workspace-layout-store helpers", () => {
     expect(windowIdsInLayout(layout)).toEqual(["1"]);
     expect(store.getState().layoutByWorkspace["host:another-workspace"]).toBeUndefined();
   });
+  it("drops a tab at the previewed position in the chosen companion pane", () => {
+    const store = createWorkspaceLayoutStore();
+    const key = "host:window-drop";
+    const tabs = ["one", "two", "three"].map((agentId) => {
+      const id = store.getState().openTab({
+        workspaceKey: key,
+        target: { kind: "agent", agentId },
+        intent: "new",
+      });
+      if (!id) throw new Error("Fixture tab missing");
+      return id;
+    });
+    store.getState().moveTabsToWindow(key, tabs.slice(0, 2), "1", false);
+    const targetPaneId = layoutForWindow(
+      store.getState().layoutByWorkspace[key],
+      "1",
+    )!.focusedPaneId!;
+    store.getState().splitPaneEmpty(key, { targetPaneId, position: "bottom" });
+    store.getState().moveTabsToWindow(key, [tabs[2]], "1", false, undefined, {
+      paneId: targetPaneId,
+      position: "center",
+      tabIndex: 1,
+    });
+    const layout = store.getState().layoutByWorkspace[key];
+    expect(findPaneById(layout.root, targetPaneId)?.tabIds).toEqual([tabs[0], tabs[2], tabs[1]]);
+    expect(windowForTab(layout, tabs[2])).toBe("1");
+    store.getState().moveTabsToWindow(key, [tabs[2]], "main", false);
+    store.getState().moveTabsToWindow(key, [tabs[2]], "1", false, undefined, {
+      paneId: targetPaneId,
+      position: "right",
+    });
+    const splitLayout = store.getState().layoutByWorkspace[key];
+    expect(findPaneContainingTab(splitLayout.root, tabs[2])?.id).not.toBe(targetPaneId);
+    expect(windowForTab(splitLayout, tabs[2])).toBe("1");
+    store.getState().moveTabsToWindow(key, [tabs[2]], "main", false);
+    const beforeStaleDrop = store.getState().layoutByWorkspace[key];
+    store.getState().moveTabsToWindow(key, [tabs[2]], "1", false, undefined, {
+      paneId: "closed-pane",
+      position: "center",
+      tabIndex: 0,
+    });
+    expect(store.getState().layoutByWorkspace[key]).toEqual(beforeStaleDrop);
+    expect(windowForTab(store.getState().layoutByWorkspace[key], tabs[2])).toBe("main");
+  });
+
   it("opens, toggles, and restores an independent Explorer in each workspace window", async () => {
     const store = createWorkspaceLayoutStore();
     const key = "host:window-explorers";

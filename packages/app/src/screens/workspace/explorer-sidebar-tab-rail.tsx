@@ -111,6 +111,7 @@ function ExplorerSidebarTab({
   );
   const closeLeading = useMemo(() => <ThemedX size={14} uniProps={mutedColorMapping} />, []);
   const accessibilityState = useMemo(() => ({ selected: item.isActive }), [item.isActive]);
+  const dropTabData = useMemo(() => ({ workspaceDropTab: item.tab.tabId }), [item.tab.tabId]);
   const renderPresentation = useCallback(
     (presentation: WorkspaceTabPresentation) => (
       <ContextMenu>
@@ -121,6 +122,7 @@ function ExplorerSidebarTab({
               {...(dragHandleProps?.listeners as object | undefined)}
               triggerRef={dragHandleProps?.setActivatorNodeRef as never}
               testID={`explorer-sidebar-tab-${item.tab.tabId}`}
+              dataSet={dropTabData}
               accessibilityRole="button"
               accessibilityLabel={presentation.tooltip}
               accessibilityState={accessibilityState}
@@ -170,6 +172,7 @@ function ExplorerSidebarTab({
     ),
     [
       accessibilityState,
+      dropTabData,
       dragHandleProps,
       handleHoverIn,
       handleHoverOut,
@@ -266,6 +269,10 @@ export function ExplorerSidebarTabRail({
   trailingAccessory,
 }: ExplorerSidebarTabRailProps) {
   const scrollBoundary = useHorizontalScrollBoundary();
+  const dropPaneData = useMemo(
+    () => ({ workspaceDropPane: paneId, workspaceDropZone: "tabs" }),
+    [paneId],
+  );
   const { t } = useTranslation();
   const groups = useWorkspaceTabLaunchCatalog({
     serverId: normalizedServerId,
@@ -336,6 +343,7 @@ export function ExplorerSidebarTabRail({
         contextOnly
         style={[styles.track, titlebarDragSurfaceStyle as never]}
         testID="explorer-sidebar-tab-rail"
+        dataSet={dropPaneData}
       >
         <View style={styles.scrollContainer}>
           <Animated.ScrollView

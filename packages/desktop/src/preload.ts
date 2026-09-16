@@ -5,6 +5,7 @@ import type {
   SharedWindowState,
   WorkspaceWindowSelection,
   WorkspaceWindowLocation,
+  WorkspaceWindowDragHover,
   WorkspaceWindowsBridge,
 } from "./window/workspace-windows/contract.js";
 
@@ -85,6 +86,17 @@ const workspaceWindows: WorkspaceWindowsBridge = {
     return () => ipcRenderer.removeListener("paseo:workspace-windows:workspace", listener);
   },
   drop: () => ipcRenderer.invoke("paseo:workspace-windows:drop"),
+  beginDrag: (workspaceKey, tabId) =>
+    ipcRenderer.send("paseo:workspace-windows:drag-begin", workspaceKey, tabId),
+  cancelDrag: () => ipcRenderer.send("paseo:workspace-windows:drag-cancel"),
+  reportDropTarget: (requestId, target) =>
+    ipcRenderer.send("paseo:workspace-windows:drag-target", requestId, target),
+  onDragHover: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, hover: WorkspaceWindowDragHover | null) =>
+      handler(hover);
+    ipcRenderer.on("paseo:workspace-windows:drag-hover", listener);
+    return () => ipcRenderer.removeListener("paseo:workspace-windows:drag-hover", listener);
+  },
 };
 
 contextBridge.exposeInMainWorld("paseoDesktop", {

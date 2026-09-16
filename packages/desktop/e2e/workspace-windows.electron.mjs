@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { expect } from "playwright/test";
+import { nativePointer } from "./native-pointer.mjs";
 
 async function sharedLayout(page) {
   return page.evaluate(() =>
@@ -37,7 +38,7 @@ async function companion(browser, windowId) {
   return result;
 }
 
-async function nativeWindows(inspectorPort) {
+async function evaluateMain(inspectorPort, expression) {
   const [target] = await (await fetch(`http://127.0.0.1:${inspectorPort}/json/list`)).json();
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   try {
@@ -57,7 +58,7 @@ async function nativeWindows(inspectorPort) {
               id: 1,
               method: "Runtime.evaluate",
               params: {
-                expression: `(() => { const { BrowserWindow, screen } = process.mainModule.require('electron'); return Promise.all(BrowserWindow.getAllWindows().map(async win => ({ id: await win.webContents.executeJavaScript('window.paseoDesktop?.workspaceWindows?.windowId'), visible: win.isVisible(), focused: win.isFocused(), bounds: win.getBounds(), workAreas: screen.getAllDisplays().map(display => display.workArea) }))); })()`,
+                expression,
                 awaitPromise: true,
                 returnByValue: true,
               },
@@ -71,7 +72,137 @@ async function nativeWindows(inspectorPort) {
   }
 }
 
-export async function runWorkspaceWindowsRegression({
+async function nativeWindows(inspectorPort) {
+  return evaluateMain(
+    inspectorPort,
+    `(() => { const { BrowserWindow, screen } = process.mainModule.require('electron'); return Promise.all(BrowserWindow.getAllWindows().map(async win => ({ id: await win.webContents.executeJavaScript('window.paseoDesktop?.workspaceWindows?.windowId'), title: win.getTitle(), visible: win.isVisible(), focused: win.isFocused(), bounds: win.getBounds(), contentBounds: win.getContentBounds(), workAreas: screen.getAllDisplays().map(display => display.workArea) }))); })()`,
+  );
+}
+
+async function moveNativePointer(inspectorPort, point, button) {
+  const native = await evaluateMain(
+    inspectorPort,
+    `(() => { const { screen } = process.mainModule.require('electron'); const point = ${JSON.stringify(point)} ?? screen.getCursorScreenPoint(); return { point: process.platform === 'win32' ? screen.dipToScreenPoint(point) : point, display: process.env.DISPLAY }; })()`,
+  );
+  nativePointer(native.point, button, native.display);
+}
+
+async function beginNativeTabDrag(source, tabName, inspectorPort) {
+  const id = await source.evaluate(async () => {
+    const bridge = window.paseoDesktop.workspaceWindows;
+    await bridge.focus(bridge.windowId);
+    return bridge.windowId;
+  });
+  const tab = await source.getByTestId(`workspace-tab-${tabName}`).last().boundingBox();
+  assert(tab);
+  const native = (await nativeWindows(inspectorPort)).find((win) => win.id === id);
+  const point = {
+    x: native.contentBounds.x + tab.x + tab.width / 2,
+    y: native.contentBounds.y + tab.y + tab.height / 2,
+  };
+  await moveNativePointer(inspectorPort, point, "down");
+  await moveNativePointer(inspectorPort, { x: point.x + 20, y: point.y });
+}
+
+async function runDragFeedback({ page, first, second, browser, inspectorPort, artifactDir }) {
+  const saved = await evaluateMain(
+    inspectorPort,
+    `(async () => {
+    const { BrowserWindow, screen } = process.mainModule.require('electron');
+    const area = screen.getPrimaryDisplay().workArea;
+    const result = [];
+    for (const win of BrowserWindow.getAllWindows()) {
+      const id = await win.webContents.executeJavaScript('window.paseoDesktop?.workspaceWindows?.windowId');
+      result.push({ id: win.id, bounds: win.getBounds() });
+      if (id === 'main') win.hide();
+      else win.setBounds({ x: area.x + (id === '1' ? 16 : 900), y: area.y + 20, width: 850, height: Math.max(400, area.height - 140) });
+    }
+    return { windows: result, desktop: { x: area.x + 32, y: area.y + area.height - 20 } };
+  })()`,
+  );
+  const cursorPage = () =>
+    browser
+      .contexts()
+      .flatMap((context) => context.pages())
+      .find((entry) => entry.url().startsWith("data:text/html"));
+  const cursorMode = async () =>
+    (await cursorPage()?.evaluate(() => document.documentElement.dataset.mode)) ?? null;
+  const begin = async (source, tabName) => {
+    await beginNativeTabDrag(source, tabName, inspectorPort);
+  };
+  const moveTo = async (_source, screenPoint) => moveNativePointer(inspectorPort, screenPoint);
+  const targetPoint = async (selector) => {
+    const bounds = await second.locator(selector).last().boundingBox();
+    assert(bounds);
+    const native = (await nativeWindows(inspectorPort)).find((win) => win.id === "2");
+    return {
+      x: native.contentBounds.x + bounds.x + 8,
+      y: native.contentBounds.y + bounds.y + bounds.height / 2,
+    };
+  };
+  await begin(first, "file_one.txt");
+  const insertionPoint = await targetPoint('[data-testid="workspace-tab-file_two.txt"]');
+  await moveTo(first, insertionPoint);
+  await expect(second.getByTestId("workspace-tab-insertion-placeholder")).toBeVisible();
+  await expect.poll(cursorMode).toBe("move");
+  await second.screenshot({ path: path.join(artifactDir, "window-tab-insertion.png") });
+  await moveTo(first, saved.desktop);
+  await expect(second.getByTestId("workspace-tab-insertion-placeholder")).toHaveCount(0);
+  await expect.poll(cursorMode).toBe("new");
+  await cursorPage().screenshot({
+    path: path.join(artifactDir, "desktop-tab-cursor.png"),
+    omitBackground: true,
+    clip: { x: 0, y: 0, width: 36, height: 32 },
+  });
+  const cursorWindow = (await nativeWindows(inspectorPort)).find(
+    (win) => win.title === "Paseo tab drag",
+  );
+  assert.equal(cursorWindow?.focused, false);
+  assert.equal(cursorWindow?.visible, true);
+  assert.equal(cursorWindow?.bounds.width, 48);
+  assert.equal(cursorWindow?.bounds.height, 48);
+  await moveTo(first, insertionPoint);
+  await expect(second.getByTestId("workspace-tab-insertion-placeholder")).toBeVisible();
+  await moveNativePointer(inspectorPort, null, "up");
+  await expect(second.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible();
+  const one = await second.getByTestId("workspace-tab-file_one.txt").last().boundingBox();
+  const two = await second.getByTestId("workspace-tab-file_two.txt").last().boundingBox();
+  assert(one.x < two.x, "Drop inserts before the hovered tab");
+  await expect.poll(cursorMode).toBe(null);
+  await begin(second, "file_one.txt");
+  await moveTo(second, saved.desktop);
+  await expect.poll(cursorMode).toBe("new");
+  await second.keyboard.press("Escape");
+  await moveNativePointer(inspectorPort, null, "up");
+  await expect.poll(cursorMode).toBe(null);
+  await expect(second.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible();
+  // The source container became empty; New window reuses its available slot.
+  await moveTab(second, "file_one.txt", "new");
+  await expect(first.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible();
+  await begin(first, "file_one.txt");
+  await moveTo(first, await targetPoint('[data-workspace-drop-zone="content"]'));
+  await expect(second.getByTestId("workspace-pane-drop-left")).toBeVisible();
+  await second.screenshot({ path: path.join(artifactDir, "window-pane-insertion.png") });
+  await moveNativePointer(inspectorPort, null, "up");
+  await expect(second.getByTestId("workspace-tabs-row")).toHaveCount(2);
+  await moveTab(second, "file_one.txt", "new");
+  await expect(first.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible();
+  await evaluateMain(
+    inspectorPort,
+    `(() => { const { BrowserWindow } = process.mainModule.require('electron'); for (const saved of ${JSON.stringify(saved.windows)}) BrowserWindow.fromId(saved.id)?.setBounds(saved.bounds); })()`,
+  );
+  await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("main"));
+}
+
+export async function runWorkspaceWindowsRegression(input) {
+  try {
+    return await runWorkspaceWindowsJourney(input);
+  } finally {
+    await moveNativePointer(input.inspectorPort, null, "up").catch(() => undefined);
+  }
+}
+
+async function runWorkspaceWindowsJourney({
   page,
   browser,
   serverId,
@@ -172,6 +303,7 @@ export async function runWorkspaceWindowsRegression({
   await first.screenshot({ path: path.join(artifactDir, "companion-explorer.png") });
   await explorerToggle(first).click();
   await explorerToggle(second).click();
+  await runDragFeedback({ page, first, second, browser, inspectorPort, artifactDir });
   await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("main"));
   await page.getByTestId(`sidebar-workspace-row-${serverId}:${workspaceIds[1]}`).click();
   await expect.poll(() => visible("1")).toBe(false);
@@ -198,15 +330,21 @@ export async function runWorkspaceWindowsRegression({
   await expect(page.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible();
   await expect(page.getByTestId("workspace-tab-file_two.txt").last()).toBeVisible();
   await expect.poll(() => visible("2")).toBe(false);
-  const bounds = await page.getByTestId("workspace-tab-file_one.txt").last().boundingBox();
-  assert(bounds, "The draggable file tab has bounds");
-  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(bounds.x + bounds.width / 2 + 20, bounds.y + bounds.height / 2, {
-    steps: 3,
-  });
-  await page.mouse.move(-40, bounds.y + bounds.height / 2, { steps: 12 });
-  await page.mouse.up();
+  const desktopPoint = await evaluateMain(
+    inspectorPort,
+    `(async () => {
+    const { BrowserWindow, screen } = process.mainModule.require('electron');
+    const area = screen.getPrimaryDisplay().workArea;
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (await win.webContents.executeJavaScript('window.paseoDesktop?.workspaceWindows?.windowId') === 'main')
+        win.setBounds({ x: area.x + 16, y: area.y + 20, width: 850, height: Math.max(400, area.height - 140) });
+    }
+    return { x: area.x + 32, y: area.y + area.height - 20 };
+  })()`,
+  );
+  await beginNativeTabDrag(page, "file_one.txt", inspectorPort);
+  await moveNativePointer(inspectorPort, desktopPoint);
+  await moveNativePointer(inspectorPort, null, "up");
   await expect(first.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible({
     timeout: 15000,
   });
@@ -247,5 +385,8 @@ export async function runWorkspaceWindowsRegression({
     displayCount: nativeFirst.workAreas.length,
     displayPlacement: true,
     independentExplorers: true,
+    insertionPreviews: true,
+    desktopDragCursor: true,
+    dragCancellation: true,
   };
 }
