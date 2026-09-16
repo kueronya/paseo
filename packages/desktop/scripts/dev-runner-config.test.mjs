@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   createElectronSpawnOptions,
+  createMetroSpawnOptions,
   registerDevRunnerShutdownSignals,
   resolveChildKillTarget,
 } from "./dev-runner-config.mjs";
@@ -18,7 +19,7 @@ describe("desktop dev process ownership", () => {
     expect(devScript).toContain('exec node "$SCRIPT_DIR/dev-runner.mjs"');
   });
 
-  test("keeps Electron in the runner process group", () => {
+  test("keeps Electron visible and in the runner process group", () => {
     const options = createElectronSpawnOptions({
       env: { PATH: "/usr/bin" },
       colorEnv: { FORCE_COLOR: "1" },
@@ -27,12 +28,22 @@ describe("desktop dev process ownership", () => {
 
     expect(options).toMatchObject({
       detached: false,
+      windowsHide: false,
       env: {
         PATH: "/usr/bin",
         FORCE_COLOR: "1",
         EXPO_DEV_URL: "http://localhost:8082",
       },
     });
+  });
+
+  test("keeps Windows Metro helpers hidden without a detached console", () => {
+    expect(createMetroSpawnOptions("win32")).toEqual({ windowsHide: true, detached: false });
+  });
+
+  test("retains a process group for stopping Metro helpers on POSIX", () => {
+    expect(createMetroSpawnOptions("linux")).toEqual({ windowsHide: true, detached: true });
+    expect(createMetroSpawnOptions("darwin")).toEqual({ windowsHide: true, detached: true });
   });
 
   test("targets the whole process group for detached child trees", () => {

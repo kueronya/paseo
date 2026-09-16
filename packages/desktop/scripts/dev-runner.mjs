@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import {
   createElectronSpawnOptions,
+  createMetroSpawnOptions,
   registerDevRunnerShutdownSignals,
   resolveChildKillTarget,
 } from "./dev-runner-config.mjs";
@@ -177,7 +178,7 @@ spawnChild(
   [require.resolve("expo/bin/cli", { paths: [appDir] }), "start", "--port", String(expoPort)],
   {
     cwd: appDir,
-    detached: true,
+    ...createMetroSpawnOptions(process.platform),
     env: {
       ...process.env,
       ...colorEnv,
