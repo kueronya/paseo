@@ -75,19 +75,25 @@ async function evaluateMain(inspectorPort, expression) {
 async function nativeWindows(inspectorPort) {
   return evaluateMain(
     inspectorPort,
-    `(() => { const { BrowserWindow, screen } = process.mainModule.require('electron'); return Promise.all(BrowserWindow.getAllWindows().map(async win => ({ id: await win.webContents.executeJavaScript('window.paseoDesktop?.workspaceWindows?.windowId'), title: win.getTitle(), visible: win.isVisible(), focused: win.isFocused(), bounds: win.getBounds(), contentBounds: win.getContentBounds(), workAreas: screen.getAllDisplays().map(display => display.workArea) }))); })()`,
+    `(() => { const { BrowserWindow, screen } = process.mainModule.require('electron'); return Promise.all(BrowserWindow.getAllWindows().map(async win => ({ id: await win.webContents.executeJavaScript('window.paseoDesktop?.workspaceWindows?.windowId'), nativeHandle: process.platform === 'win32' ? win.getNativeWindowHandle().readBigUInt64LE().toString() : null, title: win.getTitle(), visible: win.isVisible(), focused: win.isFocused(), bounds: win.getBounds(), contentBounds: win.getContentBounds(), workAreas: screen.getAllDisplays().map(display => display.workArea) }))); })()`,
   );
 }
 
-async function moveNativePointer(inspectorPort, point, button) {
+async function moveNativePointer(inspectorPort, point, button, expectedWindowHandle) {
   const native = await evaluateMain(
     inspectorPort,
     `(() => { const { screen } = process.mainModule.require('electron'); const point = ${JSON.stringify(point)} ?? screen.getCursorScreenPoint(); return { point: process.platform === 'win32' ? screen.dipToScreenPoint(point) : point, display: process.env.DISPLAY }; })()`,
   );
-  nativePointer(native.point, button, native.display);
+  nativePointer(native.point, button, native.display, expectedWindowHandle);
 }
 
 async function beginNativeTabDrag(source, tabName, inspectorPort) {
+  // CDP can focus a covered renderer without giving it the physical mouse.
+  // Keep both ends of the native drag above unrelated desktop applications.
+  await evaluateMain(
+    inspectorPort,
+    `process.mainModule.require('electron').BrowserWindow.getAllWindows().forEach(win => win.setAlwaysOnTop(true))`,
+  );
   const id = await source.evaluate(async () => {
     const bridge = window.paseoDesktop.workspaceWindows;
     await bridge.focus(bridge.windowId);
@@ -100,7 +106,7 @@ async function beginNativeTabDrag(source, tabName, inspectorPort) {
     x: native.contentBounds.x + tab.x + tab.width / 2,
     y: native.contentBounds.y + tab.y + tab.height / 2,
   };
-  await moveNativePointer(inspectorPort, point, "down");
+  await moveNativePointer(inspectorPort, point, "down", native.nativeHandle);
   await moveNativePointer(inspectorPort, { x: point.x + 20, y: point.y });
 }
 
@@ -195,10 +201,18 @@ async function runDragFeedback({ page, first, second, browser, inspectorPort, ar
 }
 
 export async function runWorkspaceWindowsRegression(input) {
+  const stacking = await evaluateMain(
+    input.inspectorPort,
+    `process.mainModule.require('electron').BrowserWindow.getAllWindows().map(win => ({ id: win.id, alwaysOnTop: win.isAlwaysOnTop() }))`,
+  );
   try {
     return await runWorkspaceWindowsJourney(input);
   } finally {
     await moveNativePointer(input.inspectorPort, null, "up").catch(() => undefined);
+    await evaluateMain(
+      input.inspectorPort,
+      `(() => { const saved = ${JSON.stringify(stacking)}; for (const win of process.mainModule.require('electron').BrowserWindow.getAllWindows()) win.setAlwaysOnTop(saved.find(entry => entry.id === win.id)?.alwaysOnTop ?? false); })()`,
+    ).catch(() => undefined);
   }
 }
 

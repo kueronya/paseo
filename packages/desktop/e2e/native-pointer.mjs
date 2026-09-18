@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 
 /** OS input is required when the application reads screen.getCursorScreenPoint(). */
-export function nativePointer(point, button, display) {
+export function nativePointer(point, button, display, expectedWindowHandle) {
   const x = Math.round(point.x);
   const y = Math.round(point.y);
   if (process.platform === "win32") {
@@ -12,13 +12,31 @@ export function nativePointer(point, button, display) {
         "-NonInteractive",
         "-Command",
         `
+      $ErrorActionPreference = 'Stop';
       Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class PaseoTestPointer {
-        [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x; public int y; }
+        [DllImport("user32.dll", SetLastError=true)] public static extern bool SetCursorPos(int x, int y);
+        [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+        [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr window, uint flags);
         [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
         [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
       }';
       [void][PaseoTestPointer]::SetThreadDpiAwarenessContext([IntPtr]::new(-4));
-      [void][PaseoTestPointer]::SetCursorPos(${x}, ${y});
+      if (-not [PaseoTestPointer]::SetCursorPos(${x}, ${y})) {
+        throw "Native pointer movement failed (Win32 error $([Runtime.InteropServices.Marshal]::GetLastWin32Error())). Check that the desktop is unlocked.";
+      }
+      ${
+        button === "down"
+          ? `
+      $point = [PaseoTestPointer+POINT]::new();
+      $point.x = ${x}; $point.y = ${y};
+      $hit = [PaseoTestPointer]::GetAncestor([PaseoTestPointer]::WindowFromPoint($point), 2);
+      if ($hit.ToInt64() -ne ${BigInt(expectedWindowHandle)}) {
+        throw "Native drag source is covered by another window. Expected HWND ${BigInt(expectedWindowHandle)}, found $($hit.ToInt64()).";
+      }
+      `
+          : ""
+      }
       ${button ? `[PaseoTestPointer]::mouse_event(${button === "down" ? 2 : 4}, 0, 0, 0, [UIntPtr]::Zero);` : ""}
     `,
       ],

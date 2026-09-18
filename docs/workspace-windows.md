@@ -59,7 +59,10 @@ Use the existing desktop browser E2E runner with `PASEO_DESKTOP_WORKSPACE_WINDOW
 companion journey. It starts an isolated daemon and Electron profile and exercises three windows,
 moving tabs and panes between them, insertion previews, desktop drag feedback and cancellation,
 dragging a tab outside, workspace switching without stealing focus, and reopening a hidden
-companion. Inspect native window visibility for this check; the
-debugger can keep a hidden renderer's page visibility reported as visible. Layout and editor
-regressions live in their existing app suites; the shared-store test forces a competing renderer
-write to verify that neither action is lost.
+companion. Native-input checks need unobstructed desktop windows: CDP focus and screenshots can
+succeed while another application covers the drag source. The runner temporarily raises its test
+windows and checks the Windows hit target before pressing the mouse button. Inspect native window
+visibility too; the debugger can report a hidden renderer's page as visible.
+
+Layout and editor regressions live in their existing app suites; the shared-store test forces a
+competing renderer write to verify that neither action is lost.
