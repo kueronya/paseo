@@ -203,7 +203,16 @@ export function moveTabsToWindow(input: MoveWindowTabsInput): WorkspaceLayout {
   if (tabs.length === 0) return input.layout;
   let layout = input.layout;
   for (const tab of tabs) {
-    layout = closeTabInLayout({ layout, tabId: tab.tabId }) ?? layout;
+    const sourcePane = findPaneContainingTab(layout.root, tab.tabId);
+    const preserveSource =
+      sourcePane && (sourcePane.id === "main" || isWindowExplorerSidebarPane(sourcePane));
+    layout =
+      closeTabInLayout({
+        layout,
+        tabId: tab.tabId,
+        explorerSidebarPaneId: input.explorerPaneId,
+        preserveEmptyPaneId: preserveSource ? sourcePane.id : null,
+      }) ?? layout;
   }
   const windows = new Set(["main", ...windowIdsInLayout(layout), input.windowId]);
   const roots: SplitNode[] = [];
