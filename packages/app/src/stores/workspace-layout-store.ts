@@ -9,6 +9,7 @@ import {
 } from "./workspace-layout-storage";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import type { WorkspaceTab, WorkspaceTabTarget } from "@/workspace-tabs/model";
+import { createNewWorkspaceTab } from "@/workspace-tabs/new-tab";
 import {
   defaultWorkspaceLayoutIds,
   type WorkspaceLayoutIdSource,
@@ -123,6 +124,7 @@ export interface OpenWorkspaceTabInput {
 }
 
 interface WorkspaceLayoutStore {
+  ensureWindow: (workspaceKey: string, windowId: string) => string | null;
   moveTabsToWindow: (
     workspaceKey: string,
     tabIds: string[],
@@ -731,6 +733,33 @@ export function createWorkspaceLayoutStore(
           sidePaneIdByWorkspace: {},
           companionSidePaneIds: {},
           pullRequestTabAutoOpenedByWorkspace: {},
+          ensureWindow: (workspaceKey, windowId) => {
+            if (!/^[1-9]\d*$/.test(windowId)) return null;
+            const layout = get().layoutByWorkspace[workspaceKey];
+            if (!layout) return null;
+            const existing = layoutForWindow(layout, windowId);
+            if (existing) return existing.focusedPaneId;
+            const paneId = ids.createNodeId("pane");
+            const tab = createNewWorkspaceTab();
+            const pane = {
+              id: paneId,
+              windowId,
+              tabs: [tab],
+              tabIds: [tab.tabId],
+              focusedTabId: tab.tabId,
+            };
+            const replacement: WorkspaceLayout = {
+              root: { kind: "pane", pane },
+              focusedPaneId: paneId,
+            };
+            set((state) => ({
+              layoutByWorkspace: {
+                ...state.layoutByWorkspace,
+                [workspaceKey]: replaceWindowLayout(layout, windowId, replacement),
+              },
+            }));
+            return paneId;
+          },
           autoOpenPullRequestTab: (workspaceKey, resolvePlacement) => {
             const key = trimNonEmpty(workspaceKey);
             if (!key || get().pullRequestTabAutoOpenedByWorkspace[key]) return null;

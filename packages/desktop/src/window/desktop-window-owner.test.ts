@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createDesktopWindowOwner, type OwnedDesktopWindow } from "./desktop-window-owner.js";
 import { SharedWindowStates } from "./workspace-windows/shared-state.js";
+import { raiseWorkspaceWindows } from "./workspace-windows/stacking.js";
 
 interface Target {
   id: string;
@@ -53,6 +54,25 @@ function harness() {
 }
 
 describe("desktop window owner", () => {
+  it("raises every workspace window with the first window on top without taking keyboard focus", () => {
+    const calls: string[] = [];
+    const windows = ["main", "1", "2"].map((id) => ({
+      isMinimized: () => id === "1",
+      restore: () => calls.push(`restore:${id}`),
+      showInactive: () => calls.push(`show:${id}`),
+      moveTop: () => calls.push(`top:${id}`),
+    }));
+    raiseWorkspaceWindows(windows);
+    expect(calls).toEqual([
+      "show:2",
+      "top:2",
+      "restore:1",
+      "show:1",
+      "top:1",
+      "show:main",
+      "top:main",
+    ]);
+  });
   it("rejects stale layout edits and lets the losing window replay without dropping tabs", () => {
     const published: string[] = [];
     const states = new SharedWindowStates((_name, state) => published.push(state.value));

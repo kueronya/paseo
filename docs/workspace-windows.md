@@ -5,10 +5,12 @@ by workspace, and their geometry keyed by container. Do not start another daemon
 restart an agent or terminal to move its tab. Each renderer connects to the same daemon sessions.
 
 The primary window controls workspace selection. Companions show ordinary panes without the global
-sidebar. Closing a companion hides it; the pane menu can show it again. Switching workspaces shows
-the containers used by the selected workspace. Raising the group uses inactive window APIs; an
-explicit tab move or reveal focuses its destination. Window placement and stacking remain subject
-to the desktop compositor, particularly on Wayland.
+sidebar. The workspace header's New window button opens an empty companion tied to that workspace.
+Closing a companion hides it; the pane menu can show it again. Activating a workspace raises its
+windows from newest to oldest, with the main window last, so the first window on each screen stays
+above the others. Layout membership changes do not reorder already-visible windows. Raising the
+group uses inactive window APIs; an explicit new window, tab move, or reveal focuses its destination.
+Window placement and stacking remain subject to the desktop compositor, particularly on Wayland.
 
 Build the initial companion route in the app with its canonical route helper. Workspace ids can
 still have legacy path shapes; URL-encoding an id directly does not implement the router's encoding.
@@ -23,6 +25,10 @@ Layout, composer drafts, and browser records synchronize through the Electron ma
 broker accepts revisions atomically. Replay the whole synchronous store action after a conflict,
 including reads before `set`; replaying only the final setter can overwrite another window's edit.
 Do not put irreversible side effects inside those synchronous store actions.
+
+Shared snapshots must compare independently of object property order. Schema parsing and layout
+normalization produce different key orders for identical layouts; treating those as edits makes
+renderers exchange revisions indefinitely and can hit React's maximum update depth.
 
 The existing Zustand persistence owns durable snapshots, migrations, and temporary-tab stripping.
 The broker starts from the first hydrated renderer and holds session state in memory. Additional

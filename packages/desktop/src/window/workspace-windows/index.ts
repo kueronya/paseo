@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain } from "electron";
 import { z } from "zod";
 import { SharedWindowStates } from "./shared-state.js";
 import { registerWorkspaceWindowDrag } from "./drag.js";
+import { raiseWorkspaceWindows } from "./stacking.js";
 import type { WorkspaceWindowLocation, WorkspaceWindowSelection } from "./contract.js";
 
 const selectionSchema = z.strictObject({
@@ -71,12 +72,6 @@ export function registerWorkspaceWindows(input: {
       return selection ? `${selection.serverId}:${selection.workspaceId}` : null;
     },
   });
-
-  function raise(win: BrowserWindow): void {
-    if (win.isMinimized()) win.restore();
-    win.showInactive();
-    win.moveTop();
-  }
 
   async function open(owner: BrowserWindow, options: CreateCompanionInput): Promise<BrowserWindow> {
     if (options.windowId === "main") return owner;
@@ -151,11 +146,15 @@ export function registerWorkspaceWindows(input: {
   );
   ipcMain.handle(
     "paseo:workspace-windows:select",
-    async (event, rawSelection: unknown, rawWindowIds: unknown) => {
+    async (event, rawSelection: unknown, rawWindowIds: unknown, rawOptions: unknown) => {
       const sender = senderWindow(event);
       if (companions.has(sender.webContents.id)) return;
       const selection = selectionSchema.parse(rawSelection);
       const windowIds = z.array(windowIdSchema).parse(rawWindowIds);
+      const { activate } = z
+        .object({ activate: z.boolean() })
+        .default({ activate: true })
+        .parse(rawOptions);
       const previous = selections.get(sender.webContents.id);
       if (
         previous?.serverId !== selection.serverId ||
@@ -166,12 +165,18 @@ export function registerWorkspaceWindows(input: {
       for (const entry of companions.values()) {
         if (entry.owner === sender && !windowIds.includes(entry.windowId)) entry.window.hide();
       }
-      for (const windowId of windowIds) {
+      const selectedWindows = [sender];
+      const companionsByAge = windowIds
+        .filter((id) => id !== "main")
+        .sort((a, b) => Number(a) - Number(b));
+      for (const windowId of companionsByAge) {
         const win = await open(sender, { windowId, selection });
         if (selections.get(sender.webContents.id) !== selection) return;
         win.webContents.send("paseo:workspace-windows:workspace", selection);
-        raise(win);
+        selectedWindows.push(win);
+        if (!activate && !win.isVisible()) win.showInactive();
       }
+      if (activate) raiseWorkspaceWindows(selectedWindows);
     },
   );
   ipcMain.handle(
@@ -202,7 +207,7 @@ export function registerWorkspaceWindows(input: {
       )
         throw new Error("The active workspace changed during the move");
       win.webContents.send("paseo:workspace-windows:workspace", selection);
-      if (show) raise(win);
+      if (show) raiseWorkspaceWindows([win]);
     },
   );
   ipcMain.handle("paseo:workspace-windows:focus", (event, rawId: unknown) => {
@@ -215,7 +220,7 @@ export function registerWorkspaceWindows(input: {
             (entry) => entry.owner === owner && entry.windowId === windowId,
           )?.window;
     if (target) {
-      raise(target);
+      raiseWorkspaceWindows([target]);
       target.focus();
     }
   });
@@ -237,7 +242,7 @@ export function registerWorkspaceWindows(input: {
       )
         return;
       win.webContents.send("paseo:workspace-windows:workspace", selection);
-      raise(win);
+      raiseWorkspaceWindows([win]);
       win.focus();
     },
   );

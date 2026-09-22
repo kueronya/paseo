@@ -1,5 +1,30 @@
 import { execFileSync } from "node:child_process";
 
+/** Native Z-order, front to back. Used by the Windows workspace activation regression. */
+export function nativeWindowOrder() {
+  const output = execFileSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `
+    Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class PaseoTestWindowStack {
+      [DllImport("user32.dll")] public static extern IntPtr GetTopWindow(IntPtr parent);
+      [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr window, uint command);
+    }';
+    $ordered = @();
+    for ($window = [PaseoTestWindowStack]::GetTopWindow([IntPtr]::Zero); $window -ne [IntPtr]::Zero; $window = [PaseoTestWindowStack]::GetWindow($window, 2)) {
+      $ordered += $window.ToInt64().ToString();
+    }
+    ConvertTo-Json -InputObject $ordered -Compress;
+  `,
+    ],
+    { windowsHide: true, encoding: "utf8" },
+  );
+  return JSON.parse(output);
+}
+
 /** OS input is required when the application reads screen.getCursorScreenPoint(). */
 export function nativePointer(point, button, display, expectedWindowHandle) {
   const x = Math.round(point.x);

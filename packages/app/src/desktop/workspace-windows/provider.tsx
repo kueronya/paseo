@@ -32,6 +32,7 @@ import { buildHostWorkspaceRoute } from "@/utils/host-routes";
 import type {
   WorkspaceWindowLocation,
   WorkspaceWindowDropTarget,
+  WorkspaceWindowSelection,
 } from "../../../../desktop/src/window/workspace-windows/contract";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 
@@ -47,6 +48,7 @@ interface WorkspaceWindowsContextValue {
   windowId: string;
   windowIds: string[];
   pending: boolean;
+  create: () => void;
   move: (request: WindowMoveRequest) => void;
   open: (windowId: string) => void;
   paneTabIds: (paneId: string) => string[];
@@ -57,6 +59,7 @@ interface WorkspaceWindowsContextValue {
 
 type Operation =
   | { kind: "idle" }
+  | { kind: "opening" }
   | { kind: "moving"; request: WindowMoveRequest }
   | { kind: "error"; message: string; retry: () => void };
 const WorkspaceWindowsContext = createContext<WorkspaceWindowsContextValue | null>(null);
@@ -83,7 +86,8 @@ export function WorkspaceWindowsProvider({
   const [operation, dispatch] = useReducer((_previous: Operation, next: Operation) => next, {
     kind: "idle",
   });
-  const moving = useRef(false);
+  const operationPending = useRef(false);
+  const lastActiveSelection = useRef<WorkspaceWindowSelection | null>(null);
   const activeWorkspace = useRef(workspaceKey);
   activeWorkspace.current = active ? workspaceKey : "";
   useEffect(
@@ -116,10 +120,13 @@ export function WorkspaceWindowsProvider({
   );
 
   useEffect(() => {
+    if (!active) lastActiveSelection.current = null;
     if (!active || !bridge || bridge.windowId !== "main") return;
+    const activate = lastActiveSelection.current !== selection;
+    lastActiveSelection.current = selection;
     function select() {
       if (!bridge) return;
-      void bridge.selectWorkspace(selection, windowIds).catch((error: unknown) =>
+      void bridge.selectWorkspace(selection, windowIds, { activate }).catch((error: unknown) =>
         dispatch({
           kind: "error",
           message: error instanceof Error ? error.message : String(error),
@@ -130,10 +137,44 @@ export function WorkspaceWindowsProvider({
     select();
   }, [active, bridge, selection, windowIds]);
 
+  const createWindow = useCallback(
+    function createWindow(requestedWindowId?: string) {
+      if (!bridge || operationPending.current) return;
+      operationPending.current = true;
+      dispatch({ kind: "opening" });
+      let destination = requestedWindowId;
+      void (async () => {
+        const current = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
+        if (!current) throw new Error(t("workspaceWindows.workspaceUnavailable"));
+        const occupied = windowIdsInLayout(current);
+        destination ??= String(Math.max(0, ...occupied.map(Number)) + 1);
+        await bridge.open(destination, selection, undefined, false);
+        if (activeWorkspace.current !== workspaceKey)
+          throw new Error(t("workspaceWindows.workspaceUnavailable"));
+        const paneId = useWorkspaceLayoutStore.getState().ensureWindow(workspaceKey, destination);
+        if (!paneId) throw new Error(t("workspaceWindows.workspaceUnavailable"));
+        await bridge.focus(destination);
+        dispatch({ kind: "idle" });
+      })()
+        .catch((error: unknown) =>
+          dispatch({
+            kind: "error",
+            message: error instanceof Error ? error.message : String(error),
+            retry: () => createWindow(destination),
+          }),
+        )
+        .finally(() => {
+          operationPending.current = false;
+        });
+    },
+    [bridge, selection, workspaceKey, t],
+  );
+  const create = useCallback(() => createWindow(), [createWindow]);
+
   const move = useCallback(
     (request: WindowMoveRequest) => {
-      if (!bridge || moving.current) return;
-      moving.current = true;
+      if (!bridge || operationPending.current) return;
+      operationPending.current = true;
       dispatch({ kind: "moving", request });
       const resumes: Array<() => void> = [];
       void (async () => {
@@ -237,7 +278,7 @@ export function WorkspaceWindowsProvider({
           });
         })
         .finally(() => {
-          moving.current = false;
+          operationPending.current = false;
         });
     },
     [bridge, selection, serverId, workspaceId, workspaceKey, t],
@@ -293,7 +334,8 @@ export function WorkspaceWindowsProvider({
         ? {
             windowId: bridge.windowId,
             windowIds,
-            pending: operation.kind === "moving",
+            pending: operation.kind === "moving" || operation.kind === "opening",
+            create,
             move,
             open,
             paneTabIds,
@@ -302,7 +344,18 @@ export function WorkspaceWindowsProvider({
             cancelDrag,
           }
         : null,
-    [bridge, windowIds, operation.kind, move, open, paneTabIds, detach, beginDrag, cancelDrag],
+    [
+      bridge,
+      windowIds,
+      operation.kind,
+      create,
+      move,
+      open,
+      paneTabIds,
+      detach,
+      beginDrag,
+      cancelDrag,
+    ],
   );
 
   if (!bridge) return children;
