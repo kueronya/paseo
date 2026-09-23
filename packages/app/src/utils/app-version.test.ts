@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import appPackage from "../../package.json";
 
 async function loadAppVersion(buildLabel?: string) {
   vi.resetModules();
@@ -24,13 +25,13 @@ describe("resolveAppDisplayVersion", () => {
   it("appends the custom build label without changing the compatibility version", async () => {
     const { resolveAppDisplayVersion, resolveAppVersion } = await loadAppVersion("custom");
 
-    expect(resolveAppVersion()).toBe("0.6.1");
-    expect(resolveAppDisplayVersion()).toBe("0.6.1+custom");
+    expect(resolveAppVersion()).toBe(appPackage.version);
+    expect(resolveAppDisplayVersion()).toBe(`${appPackage.version}+custom`);
   });
 
   it("accepts a label with a leading plus", async () => {
     const { resolveAppDisplayVersion } = await loadAppVersion("+custom");
 
-    expect(resolveAppDisplayVersion()).toBe("0.6.1+custom");
+    expect(resolveAppDisplayVersion()).toBe(`${appPackage.version}+custom`);
   });
 });
