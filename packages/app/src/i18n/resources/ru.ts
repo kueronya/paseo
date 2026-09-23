@@ -18,6 +18,7 @@ export const ru: TranslationResources = {
     moveBrowserMessage:
       "При перемещении вкладки браузера в другое окно страница перезагрузится. Несохранённый ввод и история переходов будут потеряны. Вход в браузер сохранится.",
     moveAndReload: "Переместить и перезагрузить",
+    dontAskAgain: "Больше не спрашивать",
   },
   paneFind: {
     connectionFailure:

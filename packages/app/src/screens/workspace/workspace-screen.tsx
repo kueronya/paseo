@@ -38,6 +38,7 @@ import {
 import { SplitContainer } from "@/components/split-container";
 import { layoutForCurrentWindow } from "@/desktop/workspace-windows/layout";
 import { WorkspaceWindowsProvider, focusWindowForTab } from "@/desktop/workspace-windows/provider";
+import { NewWorkspaceWindowButton } from "@/desktop/workspace-windows/button";
 import { RetainedPanel } from "@/components/retained-panel";
 import { WorkspaceActions } from "@/git/workspace-actions";
 import { WorkspaceOpenInEditorButton } from "@/workspace/open-in-editor/button";
@@ -3782,6 +3783,7 @@ function WorkspaceScreenContent({
     () => (
       <View style={styles.headerRight}>
         <PluginHeaderButtons serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
+        {!isMobile ? <NewWorkspaceWindowButton /> : null}
         {!isMobile && workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
           <WorkspaceScriptsButton
             serverId={normalizedServerId}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { expect } from "playwright/test";
-import { nativePointer } from "./native-pointer.mjs";
+import { nativePointer, nativeWindowOrder } from "./native-pointer.mjs";
 
 async function sharedLayout(page) {
   return page.evaluate(() =>
@@ -269,8 +269,45 @@ async function runWorkspaceWindowsJourney({
     { workspaceKey },
   );
   await expect(page.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible();
-  await moveTab(page, "file_one.txt", "new");
+  const workspaceSelection = { serverId, workspaceId: workspaceIds[0] };
+  // A workspace change while an open is in flight is rejected by the real IPC boundary.
+  await page.evaluate(
+    (selection) =>
+      window.paseoDesktop.workspaceWindows.selectWorkspace(
+        { ...selection, workspaceId: "unavailable-during-open", route: location.pathname },
+        [],
+      ),
+    workspaceSelection,
+  );
+  await page.getByTestId("workspace-new-window-button").click();
+  await expect(page.getByTestId("workspace-window-error")).toBeVisible();
+  await expect(page.getByTestId("workspace-new-window-button")).toBeEnabled();
+  await page.evaluate(
+    (selection) =>
+      window.paseoDesktop.workspaceWindows.selectWorkspace(
+        { ...selection, route: location.pathname },
+        [],
+      ),
+    workspaceSelection,
+  );
+  await page
+    .getByTestId("workspace-window-error")
+    .getByRole("button", { name: "Retry", exact: true })
+    .click();
   const first = await companion(browser, "1");
+  await expect(first.getByTestId("workspace-new-window-button")).toBeVisible({ timeout: 90000 });
+  await expect(page.getByTestId("workspace-window-error")).toHaveCount(0);
+  await expect(page.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible();
+  const emptyLayout = await sharedLayout(page);
+  const emptyWindow = emptyLayout.layoutByWorkspace[workspaceKey].root.group.children.find(
+    (node) => node.kind === "pane" && node.pane.windowId === "1",
+  );
+  assert.deepEqual(
+    emptyWindow.pane.tabs.map((tab) => tab.target),
+    [{ kind: "new_tab" }],
+  );
+  await first.screenshot({ path: path.join(artifactDir, "new-workspace-window.png") });
+  await moveTab(page, "file_one.txt", "1");
   await expect(first.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible({
     timeout: 90000,
   });
@@ -325,6 +362,19 @@ async function runWorkspaceWindowsJourney({
   await page.getByTestId(`sidebar-workspace-row-${serverId}:${workspaceIds[0]}`).click();
   await expect.poll(() => visible("1")).toBe(true);
   await expect.poll(() => visible("2")).toBe(true);
+  if (process.platform === "win32") {
+    const windows = await nativeWindows(inspectorPort);
+    const windowIds = new Map(windows.map((win) => [win.nativeHandle, win.id]));
+    await expect
+      .poll(
+        () =>
+          nativeWindowOrder()
+            .filter((handle) => windowIds.has(handle))
+            .map((handle) => windowIds.get(handle)),
+        { timeout: 15000 },
+      )
+      .toEqual(["main", "1", "2"]);
+  }
   await expect
     .poll(async () => (await nativeWindows(inspectorPort)).find((entry) => entry.focused)?.id)
     .toBe("main");
@@ -390,6 +440,8 @@ async function runWorkspaceWindowsJourney({
   );
   assert.deepEqual(errors, [], "No renderer exceptions while moving and switching workspaces");
   return {
+    newWindowButton: true,
+    newWindowFailureRetry: true,
     windows: 3,
     transferBetweenCompanions: true,
     restoredAfterClose: true,

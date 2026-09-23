@@ -20,6 +20,7 @@ export const fr: TranslationResources = {
     moveBrowserMessage:
       "Déplacer un onglet du navigateur vers une autre fenêtre recharge sa page. Les saisies non enregistrées et l’historique de navigation seront perdus. Votre connexion au navigateur sera conservée.",
     moveAndReload: "Déplacer et recharger",
+    dontAskAgain: "Ne plus demander",
   },
   paneFind: {
     connectionFailure:

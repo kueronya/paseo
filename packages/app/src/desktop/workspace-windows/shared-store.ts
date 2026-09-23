@@ -11,9 +11,15 @@ type UpdateArgs<T> =
   | [state: T | ((state: T) => T), replace: true];
 
 function serialize(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    item instanceof Set ? Array.from(item) : item,
-  );
+  // Schema parsing and layout normalization insert keys in different orders. Comparing
+  // those raw strings makes unchanged renderers publish revisions back and forth.
+  return JSON.stringify(value, (_key, item: unknown) => {
+    if (item instanceof Set) return Array.from(item);
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return item;
+    return Object.fromEntries(
+      Object.entries(item).sort(([left], [right]) => (left < right ? -1 : 1)),
+    );
+  });
 }
 
 /** Replay the whole synchronous action, including reads before set(), after a competing edit. */

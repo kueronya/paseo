@@ -39,7 +39,11 @@ export interface WorkspaceWindowsBridge {
   readState(name: string, seed: string): SharedWindowState;
   commitState(name: string, expectedRevision: number, value: string): SharedWindowState;
   onState(handler: (name: string, state: SharedWindowState) => void): () => void;
-  selectWorkspace(selection: WorkspaceWindowSelection, windowIds: string[]): Promise<void>;
+  selectWorkspace(
+    selection: WorkspaceWindowSelection,
+    windowIds: string[],
+    options?: { activate: boolean },
+  ): Promise<void>;
   open(
     windowId: string,
     selection: WorkspaceWindowSelection,

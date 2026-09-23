@@ -18,6 +18,7 @@ export const ja: TranslationResources = {
     moveBrowserMessage:
       "ブラウザータブを別のウィンドウに移動すると、ページが再読み込みされます。未保存の入力内容と閲覧履歴は失われます。ブラウザーのログイン状態は保持されます。",
     moveAndReload: "移動して再読み込み",
+    dontAskAgain: "次回から確認しない",
   },
   paneFind: {
     connectionFailure:

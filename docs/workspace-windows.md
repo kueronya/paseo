@@ -5,10 +5,12 @@ by workspace, and their geometry keyed by container. Do not start another daemon
 restart an agent or terminal to move its tab. Each renderer connects to the same daemon sessions.
 
 The primary window controls workspace selection. Companions show ordinary panes without the global
-sidebar. Closing a companion hides it; the pane menu can show it again. Switching workspaces shows
-the containers used by the selected workspace. Raising the group uses inactive window APIs; an
-explicit tab move or reveal focuses its destination. Window placement and stacking remain subject
-to the desktop compositor, particularly on Wayland.
+sidebar. The workspace header's New window button opens an empty companion tied to that workspace.
+Closing a companion hides it; the pane menu can show it again. Activating a workspace raises its
+windows from newest to oldest, with the main window last, so the first window on each screen stays
+above the others. Layout membership changes do not reorder already-visible windows. Raising the
+group uses inactive window APIs; an explicit new window, tab move, or reveal focuses its destination.
+Window placement and stacking remain subject to the desktop compositor, particularly on Wayland.
 
 Build the initial companion route in the app with its canonical route helper. Workspace ids can
 still have legacy path shapes; URL-encoding an id directly does not implement the router's encoding.
@@ -24,6 +26,10 @@ broker accepts revisions atomically. Replay the whole synchronous store action a
 including reads before `set`; replaying only the final setter can overwrite another window's edit.
 Do not put irreversible side effects inside those synchronous store actions.
 
+Shared snapshots must compare independently of object property order. Schema parsing and layout
+normalization produce different key orders for identical layouts; treating those as edits makes
+renderers exchange revisions indefinitely and can hit React's maximum update depth.
+
 The existing Zustand persistence owns durable snapshots, migrations, and temporary-tab stripping.
 The broker starts from the first hydrated renderer and holds session state in memory. Additional
 renderers receive that state after hydration. Do not add another durable copy in the main process.
@@ -37,9 +43,10 @@ move fails; the destination resumes autosave after adopting the buffer. A worksp
 source-editor disposal cancels the handover.
 
 Browser guests belong to their renderer's `<webview>`. Moving one reloads its URL in the shared
-browser profile; page input and navigation history cannot be transferred. Ask before that reload.
-Keep this limitation in the move flow until the browser surface can preserve a guest across host
-windows. A modified plugin panel needs a transfer hook or must be saved before moving.
+browser profile; page input and navigation history cannot be transferred. Ask before that reload
+unless the user has confirmed a move with Don't ask again checked. Cancelling never remembers that
+choice. Keep this opt-out until the browser surface can preserve a guest across host windows. A
+modified plugin panel needs a transfer hook or must be saved before moving.
 
 Dragging outside the source viewport detaches a tab. The main process uses the native cursor's
 screen position for hit testing and placement so mixed-DPI monitors do not scale it twice. Convert

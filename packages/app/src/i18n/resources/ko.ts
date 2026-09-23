@@ -18,6 +18,7 @@ export const ko: TranslationResources = {
     moveBrowserMessage:
       "브라우저 탭을 다른 창으로 이동하면 페이지가 새로고침됩니다. 저장되지 않은 입력과 탐색 기록이 사라집니다. 브라우저 로그인 상태는 유지됩니다.",
     moveAndReload: "이동 및 새로고침",
+    dontAskAgain: "다시 묻지 않기",
   },
   paneFind: {
     connectionFailure: "이 채팅을 검색할 수 없습니다. 호스트 연결을 확인하고 다시 시도하세요.",

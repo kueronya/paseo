@@ -67,8 +67,8 @@ const workspaceWindows: WorkspaceWindowsBridge = {
     ipcRenderer.on("paseo:workspace-windows:state", listener);
     return () => ipcRenderer.removeListener("paseo:workspace-windows:state", listener);
   },
-  selectWorkspace: (selection, windowIds) =>
-    ipcRenderer.invoke("paseo:workspace-windows:select", selection, windowIds),
+  selectWorkspace: (selection, windowIds, options) =>
+    ipcRenderer.invoke("paseo:workspace-windows:select", selection, windowIds, options),
   open: (
     windowId: string,
     selection: WorkspaceWindowSelection,

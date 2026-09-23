@@ -245,7 +245,32 @@ function expectGroup(node: SplitNode): Extract<SplitNode, { kind: "group" }> {
 }
 
 describe("workspace-layout-store helpers", () => {
-  it("replays a renderer edit against a competing window without losing either tab", async () => {
+  it("creates a persisted empty companion for only its workspace without moving existing tabs", async () => {
+    const store = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await store.persist.rehydrate();
+    const workspaceKey = "host:empty-companion";
+    const tabId = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "file", path: "existing.txt" },
+      intent: "new",
+    });
+    const paneId = store.getState().ensureWindow(workspaceKey, "1");
+    const layout = store.getState().layoutByWorkspace[workspaceKey];
+    expect(windowIdsInLayout(layout)).toEqual(["1"]);
+    expect(windowForTab(layout, tabId!)).toBe("main");
+    const companion = layoutForWindow(layout, "1");
+    expect(companion?.focusedPaneId).toBe(paneId);
+    expect(collectAllTabs(companion!.root).map((tab) => tab.target)).toEqual([{ kind: "new_tab" }]);
+    expect(store.getState().ensureWindow(workspaceKey, "1")).toBe(paneId);
+    expect(store.getState().layoutByWorkspace[workspaceKey]).toBe(layout);
+    expect(store.getState().layoutByWorkspace["host:other-workspace"]).toBeUndefined();
+
+    const restored = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await restored.persist.rehydrate();
+    expect(windowIdsInLayout(restored.getState().layoutByWorkspace[workspaceKey])).toEqual(["1"]);
+  });
+  it("preserves competing window edits and settles equivalent layouts without a revision loop", async () => {
+    await AsyncStorage.removeItem("workspace-layout-state");
     const listeners = new Set<Parameters<WorkspaceWindowsBridge["onState"]>[0]>();
     const shared = new SharedWindowStates((name, snapshot) => {
       queueMicrotask(() => {
@@ -352,6 +377,23 @@ describe("workspace-layout-store helpers", () => {
           (tab) => tab.target.kind,
         ),
       ).not.toContain("pull_request");
+      const snapshot = {
+        activeAgentIds: ["first", "second"],
+        autoOpenAgentIds: ["first", "second"],
+        agentsHydrated: true,
+        terminalsHydrated: true,
+        standaloneTerminalIds: [],
+      };
+      first.getState().reconcileTabs(workspaceKey, snapshot);
+      second.getState().reconcileTabs(workspaceKey, snapshot);
+      await Promise.resolve();
+      const settled = shared.read("workspace-layout-v1", "{}");
+      for (let index = 0; index < 5; index += 1) {
+        first.getState().reconcileTabs(workspaceKey, snapshot);
+        second.getState().reconcileTabs(workspaceKey, snapshot);
+        await Promise.resolve();
+      }
+      expect(shared.read("workspace-layout-v1", "{}")).toEqual(settled);
       const changed = vi.fn();
       const unsubscribe = first.subscribe(changed);
       first.setState(first.getState());
