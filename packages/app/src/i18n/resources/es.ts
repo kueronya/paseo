@@ -18,6 +18,7 @@ export const es: TranslationResources = {
     moveBrowserMessage:
       "Mover una pestaña del navegador a otra ventana recarga la página. Se perderán los datos sin guardar y el historial de navegación. Se conservará la sesión del navegador.",
     moveAndReload: "Mover y recargar",
+    dontAskAgain: "No volver a preguntar",
   },
   paneFind: {
     searchFailed:

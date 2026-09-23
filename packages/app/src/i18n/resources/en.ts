@@ -15,6 +15,7 @@ export const en = {
     moveBrowserMessage:
       "Moving a browser tab to another window reloads its page. Unsaved page input and navigation history will be lost. Your browser sign-in is preserved.",
     moveAndReload: "Move and reload",
+    dontAskAgain: "Don't ask again",
   },
   paneFind: {
     searchFailed: "Could not search this chat. Check the host connection and retry.",

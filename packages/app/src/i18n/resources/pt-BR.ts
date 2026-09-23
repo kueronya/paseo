@@ -18,6 +18,7 @@ export const ptBR: TranslationResources = {
     moveBrowserMessage:
       "Mover uma aba do navegador para outra janela recarrega a página. As entradas não salvas e o histórico de navegação serão perdidos. Seu login no navegador será preservado.",
     moveAndReload: "Mover e recarregar",
+    dontAskAgain: "Não perguntar novamente",
   },
   paneFind: {
     searchFailed:

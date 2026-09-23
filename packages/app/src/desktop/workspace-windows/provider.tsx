@@ -11,6 +11,7 @@ import {
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { getDesktopHost } from "@/desktop/host";
 import { useWorkspaceLayoutStore, collectAllTabs } from "@/stores/workspace-layout-store";
 import { findPaneById } from "@/stores/workspace-layout-actions";
@@ -18,6 +19,7 @@ import { getPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
 import { removeResidentBrowserWebview } from "@/desktop/browser/resident-webviews";
 import { useBrowserStore } from "@/desktop/browser/store";
 import { confirmDialog } from "@/utils/confirm-dialog";
+import { loadAppSettingsFromStorage, persistAppSettings } from "@/hooks/use-settings";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -63,6 +65,31 @@ type Operation =
   | { kind: "moving"; request: WindowMoveRequest }
   | { kind: "error"; message: string; retry: () => void };
 const WorkspaceWindowsContext = createContext<WorkspaceWindowsContextValue | null>(null);
+
+async function confirmBrowserWindowMove(t: TFunction): Promise<boolean> {
+  const settings = await loadAppSettingsFromStorage();
+  if (!settings.confirmBrowserWindowMove) return true;
+
+  const input = {
+    title: t("workspaceWindows.moveBrowserTitle"),
+    message: t("workspaceWindows.moveBrowserMessage"),
+    confirmLabel: t("workspaceWindows.moveAndReload"),
+    cancelLabel: t("common.actions.cancel"),
+  };
+  const askWithCheckbox = getDesktopHost()?.dialog?.askWithCheckbox;
+  if (!askWithCheckbox) return confirmDialog(input);
+
+  const result = await askWithCheckbox(input.message, {
+    title: input.title,
+    okLabel: input.confirmLabel,
+    cancelLabel: input.cancelLabel,
+    checkboxLabel: t("workspaceWindows.dontAskAgain"),
+  });
+  if (result.confirmed && result.dontAskAgain) {
+    await persistAppSettings({ confirmBrowserWindowMove: false });
+  }
+  return result.confirmed;
+}
 
 export function useWorkspaceWindows(): WorkspaceWindowsContextValue | null {
   return useContext(WorkspaceWindowsContext);
@@ -196,12 +223,7 @@ export function WorkspaceWindowsProvider({
           throw new Error(t("workspaceWindows.unsupportedPanel"));
         const browsers = tabs.filter((tab) => tab.target.kind === "browser");
         if (browsers.length > 0) {
-          const confirmed = await confirmDialog({
-            title: t("workspaceWindows.moveBrowserTitle"),
-            message: t("workspaceWindows.moveBrowserMessage"),
-            confirmLabel: t("workspaceWindows.moveAndReload"),
-            cancelLabel: t("common.actions.cancel"),
-          });
+          const confirmed = await confirmBrowserWindowMove(t);
           if (!confirmed) {
             dispatch({ kind: "idle" });
             return;

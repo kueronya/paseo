@@ -18,6 +18,7 @@ export const zhCN: TranslationResources = {
     moveBrowserMessage:
       "将浏览器标签页移至其他窗口会重新加载页面。未保存的输入和导航历史记录将丢失。浏览器登录状态会保留。",
     moveAndReload: "移动并重新加载",
+    dontAskAgain: "不再询问",
   },
   paneFind: {
     searchFailed: "无法搜索此聊天。请检查主机连接后重试。",

@@ -43,9 +43,10 @@ move fails; the destination resumes autosave after adopting the buffer. A worksp
 source-editor disposal cancels the handover.
 
 Browser guests belong to their renderer's `<webview>`. Moving one reloads its URL in the shared
-browser profile; page input and navigation history cannot be transferred. Ask before that reload.
-Keep this limitation in the move flow until the browser surface can preserve a guest across host
-windows. A modified plugin panel needs a transfer hook or must be saved before moving.
+browser profile; page input and navigation history cannot be transferred. Ask before that reload
+unless the user has confirmed a move with Don't ask again checked. Cancelling never remembers that
+choice. Keep this opt-out until the browser surface can preserve a guest across host windows. A
+modified plugin panel needs a transfer hook or must be saved before moving.
 
 Dragging outside the source viewport detaches a tab. The main process uses the native cursor's
 screen position for hit testing and placement so mixed-DPI monitors do not scale it twice. Convert
