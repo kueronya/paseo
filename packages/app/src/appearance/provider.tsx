@@ -16,6 +16,7 @@ import {
 } from "@/plugins/themes";
 import { PLUGIN_THEME_NAMES, PLUGIN_THEME_PREFERENCE, THEME_TO_UNISTYLES } from "@/styles/theme";
 import { applyAppearance } from "./apply";
+import { useHostTheme } from "./host-theme";
 
 interface ContributedThemes {
   options: PluginThemeOption[];
@@ -51,6 +52,7 @@ function applyTheme({ preference, contributedTheme }: ApplyThemeInput): void {
 }
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
+  const hostTheme = useHostTheme();
   const { settings, updateSettings, isLoading } = useAppSettings();
   const [hasAppliedAppearance, setHasAppliedAppearance] = useState(false);
   const options = usePluginThemeCatalog();
@@ -61,7 +63,10 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (isLoading) return;
-    applyTheme({ preference: settings.theme, contributedTheme: selected });
+    applyTheme({
+      preference: hostTheme ?? settings.theme,
+      contributedTheme: hostTheme ? null : selected,
+    });
     applyAppearance({
       uiFontFamily: settings.uiFontFamily,
       monoFontFamily: settings.monoFontFamily,
@@ -73,6 +78,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     setHasAppliedAppearance(true);
   }, [
     isLoading,
+    hostTheme,
     selected,
     settings.theme,
     settings.uiFontFamily,

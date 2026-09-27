@@ -23,12 +23,8 @@ import {
   type PropsWithChildren,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { router, usePathname, type Href } from "expo-router";
-import {
-  navigateToWorkspace,
-  useActiveWorkspaceSelection,
-  type ActiveWorkspaceSelection,
-} from "@/stores/navigation-active-workspace-store";
+import { usePathname } from "expo-router";
+import { type ActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { Theme } from "@/styles/theme";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
@@ -50,11 +46,7 @@ import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sec
 import { useHostFeatureMap } from "@/runtime/host-features";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useProjectIcons } from "@/projects/icons";
-import {
-  buildNewWorkspaceRoute,
-  buildProjectSettingsRoute,
-  parseHostWorkspaceRouteFromPathname,
-} from "@/utils/host-routes";
+import { parseHostWorkspaceRouteFromPathname } from "@/utils/host-routes";
 import {
   shouldShowSidebarHostLabels,
   useSidebarProjectStatusBucket,
@@ -151,6 +143,12 @@ import type { HostBadgeModel } from "@/hosts/appearance";
 import { useHostBadges } from "@/hosts/use-host-badges";
 import { useSidebarRowItems } from "@/components/sidebar/display-preferences/model";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
+
+import {
+  useSidebarNavigation,
+  useSidebarWorkspaceSelection,
+  useHasSidebarNavigationHost,
+} from "@/components/sidebar/sidebar-navigation";
 
 const workspaceKeyExtractor = (workspace: SidebarWorkspacePlacement) => workspace.workspaceKey;
 
@@ -542,10 +540,11 @@ function ProjectMenuItems({
 }) {
   const { t } = useTranslation();
   const toast = useToast();
+  const { openProjectSettings } = useSidebarNavigation();
   const handleOpenProjectSettings = useCallback(() => {
     if (!settingsTarget) return;
-    router.navigate(buildProjectSettingsRoute(settingsTarget.serverId, settingsTarget.projectId));
-  }, [settingsTarget]);
+    openProjectSettings?.(settingsTarget.serverId, settingsTarget.projectId);
+  }, [settingsTarget, openProjectSettings]);
   const canOpenInNewWindow = getIsElectron() && projectPath.trim().length > 0;
   const handleOpenInNewWindow = useCallback(() => {
     const trimmedPath = projectPath.trim();
@@ -560,7 +559,7 @@ function ProjectMenuItems({
 
   return (
     <>
-      {settingsTarget ? (
+      {settingsTarget && openProjectSettings ? (
         <ProjectMenuItem
           surface={surface}
           testID={`sidebar-project-menu-open-settings-${projectViewKey}`}
@@ -793,17 +792,16 @@ function NewWorkspaceGhostRow({
   onWorkspacePress?: () => void;
 }) {
   const { t } = useTranslation();
+  const { createWorkspace } = useSidebarNavigation();
   const handlePress = useCallback(() => {
     onWorkspacePress?.();
-    router.navigate(
-      buildNewWorkspaceRoute({
-        serverId: worktreeTarget.serverId,
-        sourceDirectory: worktreeTarget.iconWorkingDir,
-        displayName,
-        projectId: worktreeTarget.projectId,
-      }) as Href,
-    );
-  }, [displayName, onWorkspacePress, worktreeTarget]);
+    createWorkspace({
+      serverId: worktreeTarget.serverId,
+      sourceDirectory: worktreeTarget.iconWorkingDir,
+      displayName,
+      projectId: worktreeTarget.projectId,
+    });
+  }, [createWorkspace, displayName, onWorkspacePress, worktreeTarget]);
   const rowStyle = useCallback(
     ({ hovered = false, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.newWorkspaceGhostRow,
@@ -876,20 +874,19 @@ function ProjectHeaderRow({
   const localDaemonServerId = useLocalDaemonServerId();
   const projectPath = resolveSidebarProjectLocalPath(project, localDaemonServerId);
   const settingsTarget = project.hosts[0] ?? null;
+  const { createWorkspace } = useSidebarNavigation();
   const handleBeginWorkspaceSetup = useCallback(() => {
     if (!worktreeTarget) {
       return;
     }
     onWorkspacePress?.();
-    router.navigate(
-      buildNewWorkspaceRoute({
-        serverId: worktreeTarget.serverId,
-        sourceDirectory: worktreeTarget.iconWorkingDir,
-        displayName,
-        projectId: worktreeTarget.projectId,
-      }) as Href,
-    );
-  }, [displayName, onWorkspacePress, worktreeTarget]);
+    createWorkspace({
+      serverId: worktreeTarget.serverId,
+      sourceDirectory: worktreeTarget.iconWorkingDir,
+      displayName,
+      projectId: worktreeTarget.projectId,
+    });
+  }, [createWorkspace, displayName, onWorkspacePress, worktreeTarget]);
   const interaction = useLongPressDragInteraction({
     drag,
     menuController,
@@ -1405,13 +1402,14 @@ function WorkspaceRowItem({
   isDragging = false,
   dragHandleProps,
 }: WorkspaceRowItemProps) {
+  const { openWorkspace } = useSidebarNavigation();
   const handlePress = useCallback(() => {
     if (!workspace.serverId) {
       return;
     }
     onWorkspacePress?.();
-    navigateToWorkspace({ serverId: workspace.serverId, workspaceId: workspace.workspaceId });
-  }, [onWorkspacePress, workspace.serverId, workspace.workspaceId]);
+    openWorkspace({ serverId: workspace.serverId, workspaceId: workspace.workspaceId });
+  }, [openWorkspace, onWorkspacePress, workspace.serverId, workspace.workspaceId]);
 
   return (
     <WorkspaceRow
@@ -2139,8 +2137,9 @@ function ProjectModeList({
     () => Boolean(pathname && parseHostWorkspaceRouteFromPathname(pathname)),
     [pathname],
   );
-  const selectionEnabled = isWorkspaceRoute;
-  const activeWorkspaceSelection = useActiveWorkspaceSelection();
+  const hasNavigationHost = useHasSidebarNavigationHost();
+  const selectionEnabled = isWorkspaceRoute || hasNavigationHost;
+  const activeWorkspaceSelection = useSidebarWorkspaceSelection();
   const { pinnedChats, unpinnedProjects } = pinnedGroups;
   const {
     visibleItems: visiblePinnedChats,

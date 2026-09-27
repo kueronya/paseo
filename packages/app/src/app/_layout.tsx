@@ -980,14 +980,12 @@ function RootProviders({ children }: { children: ReactNode }) {
   );
 }
 
-function RootAppTree() {
+export function AppRoot({ children }: { children: ReactNode }) {
   return (
     <GestureHandlerRootView style={flexStyle}>
       <View style={layoutStyles.surfaceFill}>
         <RootProviders>
-          <RuntimeProviders>
-            <AppShell />
-          </RuntimeProviders>
+          <RuntimeProviders>{children}</RuntimeProviders>
         </RootProviders>
       </View>
     </GestureHandlerRootView>
@@ -1005,7 +1003,11 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, []);
 
-  return <RootAppTree />;
+  return (
+    <AppRoot>
+      <AppShell />
+    </AppRoot>
+  );
 }
 
 const layoutStyles = StyleSheet.create((theme) => ({

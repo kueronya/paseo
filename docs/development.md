@@ -29,6 +29,8 @@ the titlebar row. Production builds leave the variable unset and show no label.
 
 `npm run dev` is only a shorthand for `npm run dev:server`. Keep `127.0.0.1:6767` for the packaged app and production-style `~/.paseo` state.
 
+For the VS Code client, use `npm run dev:vscode`. See the [extension guide](../packages/vscode/README.md) for daemon settings, VSIX installation, and its supported scope.
+
 ## Nix desktop package
 
 The flake exposes `packages.<system>.desktop` on Linux and macOS:

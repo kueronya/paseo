@@ -353,6 +353,9 @@ jobs:
       - name: Run client tests
         run: npm run test --workspace=@getpaseo/client
 
+      - name: Build and test VS Code client
+        run: npm run build:vscode && npm run test --workspace=paseo-vscode
+
       - name: Run highlight tests
         run: npm run test --workspace=@getpaseo/highlight
 

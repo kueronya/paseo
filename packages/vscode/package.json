@@ -1,0 +1,199 @@
+{
+  "name": "paseo-vscode",
+  "displayName": "Paseo",
+  "version": "0.9.2",
+  "private": true,
+  "description": "Paseo workspaces and agent chats in VS Code, connected to your Paseo daemon.",
+  "categories": [
+    "Chat",
+    "Other"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/getpaseo/paseo.git"
+  },
+  "publisher": "getpaseo",
+  "type": "module",
+  "main": "./dist/extension.cjs",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsgo --noEmit",
+    "test": "vitest run src",
+    "launch": "node scripts/launch.mjs",
+    "package": "vsce package --no-dependencies --out dist/paseo-vscode.vsix"
+  },
+  "dependencies": {
+    "@getpaseo/client": "*",
+    "@getpaseo/protocol": "*",
+    "cross-spawn": "^7.0.6",
+    "ws": "^8.18.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.99.0",
+    "@types/ws": "^8.18.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.6"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "paseo",
+          "title": "Paseo",
+          "icon": "media/paseo.svg"
+        }
+      ]
+    },
+    "views": {
+      "paseo": [
+        {
+          "type": "webview",
+          "id": "paseo.chats",
+          "name": "Workspaces"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "paseo.show",
+        "title": "Show chats",
+        "category": "Paseo"
+      },
+      {
+        "command": "paseo.connect",
+        "title": "Connect to daemon",
+        "category": "Paseo",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "paseo.startService",
+        "title": "Start service",
+        "category": "Paseo"
+      },
+      {
+        "command": "paseo.showWorkspaces",
+        "title": "Show workspaces",
+        "category": "Paseo",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "paseo.switchWorkspace",
+        "title": "Open workspace window",
+        "category": "Paseo",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "paseo.openWorkspace",
+        "title": "Add current folder as workspace",
+        "category": "Paseo"
+      },
+      {
+        "command": "paseo.createWorkspace",
+        "title": "Create workspace",
+        "category": "Paseo"
+      },
+      {
+        "command": "paseo.newChat",
+        "title": "New chat",
+        "category": "Paseo",
+        "icon": "$(add)"
+      },
+      {
+        "command": "paseo.sendSelection",
+        "title": "Add selection to chat",
+        "category": "Paseo"
+      },
+      {
+        "command": "paseo.setPassword",
+        "title": "Set daemon password",
+        "category": "Paseo"
+      },
+      {
+        "command": "paseo.showLogs",
+        "title": "Show logs",
+        "category": "Paseo"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "paseo.showWorkspaces",
+          "when": "view == paseo.chats",
+          "group": "navigation"
+        },
+        {
+          "command": "paseo.newChat",
+          "when": "view == paseo.chats && paseo.hasWorkspace",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "paseo.sendSelection",
+          "when": "editorHasSelection",
+          "group": "paseo"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Paseo",
+      "properties": {
+        "paseo.daemonUrl": {
+          "type": "string",
+          "default": "ws://127.0.0.1:6767/ws",
+          "scope": "machine",
+          "description": "WebSocket address of the Paseo daemon. Use the daemon running beside the files in this VS Code window."
+        },
+        "paseo.home": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Paseo home used by Start service. Empty uses ~/.paseo, independently of checkout development settings."
+        },
+        "paseo.cliCommand": {
+          "type": "string",
+          "default": "paseo",
+          "scope": "machine",
+          "description": "Paseo CLI executable or absolute path to paseo.cmd. Needed only to start the service."
+        },
+        "paseo.cliArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine",
+          "description": "Arguments before daemon start. For a source checkout, use node as the command and the built CLI entry as an argument."
+        },
+        "paseo.autoConnect": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Connect to the existing daemon when VS Code starts. This never starts or stops the service."
+        }
+      }
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished",
+    "onWebviewPanel:paseo.chatEditor"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "engines": {
+    "vscode": "^1.99.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": false
+  }
+}

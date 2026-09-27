@@ -183,6 +183,8 @@ function buildFirstAgentContext(input: {
 }
 
 interface NewWorkspaceScreenProps {
+  hideHeader?: boolean;
+  allowTerminalLaunch?: boolean;
   serverId: string;
   sourceDirectory?: string;
   projectId?: string;
@@ -1624,6 +1626,8 @@ function useNewWorkspaceFormStack(input: NewWorkspaceFormStackInput): ReactEleme
 }
 
 export function NewWorkspaceScreen({
+  hideHeader,
+  allowTerminalLaunch,
   serverId,
   sourceDirectory: sourceDirectoryProp,
   projectId,
@@ -1701,8 +1705,14 @@ export function NewWorkspaceScreen({
   // daemon-side falls back to chat rather than leaving a dead selection.
   const [manualLaunchTarget, setManualLaunchTarget] = useState<LaunchTarget | null>(null);
   const launchTarget = useMemo(
-    () => resolveLaunchTarget(manualLaunchTarget ?? formPreferences.launchTarget, terminalProfiles),
-    [manualLaunchTarget, formPreferences.launchTarget, terminalProfiles],
+    () =>
+      resolveLaunchTarget(
+        allowTerminalLaunch === false
+          ? undefined
+          : (manualLaunchTarget ?? formPreferences.launchTarget),
+        terminalProfiles,
+      ),
+    [allowTerminalLaunch, manualLaunchTarget, formPreferences.launchTarget, terminalProfiles],
   );
   const [terminalPromptText, setTerminalPromptText] = useState("");
   const {
@@ -1814,6 +1824,10 @@ export function NewWorkspaceScreen({
     ? getWorktreeSupportForHostProject({ project: selectedProject, serverId: selectedServerId })
     : "unsupported";
   const isPending = isNewWorkspacePending({ pendingAction, isDraftHandoffActive });
+  const launchDisabled = useMemo(
+    () => isPending || allowTerminalLaunch === false,
+    [isPending, allowTerminalLaunch],
+  );
   const { effectiveIsolation, setIsolation, canCreateWorktree, showRefPicker } =
     useWorkspaceIsolation({
       supportsMultiplicity: supportsWorkspaceMultiplicity,
@@ -2362,11 +2376,15 @@ export function NewWorkspaceScreen({
       target: launchTarget,
       onChange: setManualLaunchTarget,
       profiles: terminalProfiles,
-      disabled: isPending,
+      disabled: launchDisabled,
     },
   });
 
   const screenHeaderLeft = useMemo(() => <SidebarMenuToggle />, []);
+  const screenHeader = useMemo(
+    () => (hideHeader ? null : <ScreenHeader left={screenHeaderLeft} borderless />),
+    [hideHeader, screenHeaderLeft],
+  );
 
   const composer = isTerminalLaunch ? (
     <Composer
@@ -2428,7 +2446,7 @@ export function NewWorkspaceScreen({
   );
   return (
     <FileDropZone style={styles.container}>
-      <ScreenHeader left={screenHeaderLeft} borderless />
+      {screenHeader}
       <View style={styles.content}>
         <TitlebarDragRegion />
         <NewWorkspaceLayout

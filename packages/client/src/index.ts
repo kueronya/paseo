@@ -365,6 +365,7 @@ export interface PaseoAgentHandle {
   current(): PaseoAgent | null;
   refresh(requestId?: string): Promise<PaseoAgentRefetchResult | null>;
   send(text: string, options?: PaseoAgentSendOptions): Promise<void>;
+  interrupt(): Promise<void>;
   respondToPermission(options: PaseoAgentRespondToPermissionOptions): Promise<void>;
   /** Sends a prompt and resolves when that turn finishes or needs attention. */
   run(text: string, options?: PaseoAgentRunOptions): Promise<PaseoAgentRunResult>;
@@ -501,6 +502,7 @@ export interface PaseoClient extends PaseoApi {
   close(): Promise<void>;
   ensureConnected(): void;
   getConnectionState(): ConnectionState;
+  getServerInfo(): ReturnType<DaemonClient["getLastServerInfoMessage"]>;
 }
 
 export function createPaseoClient(config: PaseoClientConfig): PaseoClient {
@@ -512,6 +514,7 @@ export function createPaseoClient(config: PaseoClientConfig): PaseoClient {
   const api = createPaseoApi(daemonClient);
   return {
     ...api,
+    getServerInfo: () => daemonClient.getLastServerInfoMessage(),
     connect: () => daemonClient.connect(),
     close: async () => {
       try {
@@ -944,6 +947,7 @@ function createAgentHandleFactory(
       send: async (text, options) => {
         await daemonClient.sendAgentMessage(id, text, options);
       },
+      interrupt: () => daemonClient.cancelAgent(id),
       respondToPermission: async ({ requestId, response }) => {
         await daemonClient.respondToPermission(id, requestId, response);
       },

@@ -181,6 +181,7 @@ export default {
       ...(isProfileBuild ? [withAndroidProfileable] : []),
     ],
     experiments: {
+      ...(process.env.PASEO_WEB_PLATFORM === "vscode" ? { baseUrl: "." } : {}),
       typedRoutes: true,
       reactCompiler: true,
       autolinkingModuleResolution: true,
