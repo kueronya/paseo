@@ -16,6 +16,7 @@ const stateNameSchema = z.enum([
   "workspace-layout-v1",
   "workspace-drafts-v1",
   "workspace-browsers-v1",
+  "workspace-attachments-v1",
 ]);
 
 interface Companion {
