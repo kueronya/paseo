@@ -192,4 +192,25 @@ describe("workspace attachments store", () => {
       }),
     ).toEqual([draftContext, workspaceContext]);
   });
+
+  it("removes an attachment without overwriting an attachment added since the composer read", () => {
+    resetWorkspaceAttachmentsStore();
+    const scopeKey = buildWorkspaceAttachmentScopeKey({
+      serverId: "local",
+      workspaceId: "workspace-1",
+      cwd: "/repo",
+    });
+    const original = contextAttachment("comment-1");
+    const added = contextAttachment("comment-2");
+    const { addWorkspaceAttachment, setWorkspaceAttachments } =
+      useWorkspaceAttachmentsStore.getState();
+    addWorkspaceAttachment({ scopeKey, attachment: original });
+    const removeOriginal = (current: readonly WorkspaceComposerAttachment[]) =>
+      current.filter((attachment) => attachment !== original);
+
+    addWorkspaceAttachment({ scopeKey, attachment: added });
+    setWorkspaceAttachments({ scopeKey, attachments: removeOriginal });
+
+    expect(useWorkspaceAttachmentsStore.getState().attachmentsByScope[scopeKey]).toEqual([added]);
+  });
 });

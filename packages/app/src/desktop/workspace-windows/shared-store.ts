@@ -96,13 +96,13 @@ export function sharedDesktopStore<T extends object>(
 
 export function connectSharedDesktopStore<T>(store: {
   getState: () => T;
-  persist: {
+  persist?: {
     hasHydrated: () => boolean;
     onFinishHydration: (callback: (state: T) => void) => () => void;
   };
 }): void {
   const initialize = initializers.get(store.getState);
   if (!initialize) return;
-  if (store.persist.hasHydrated()) initialize();
+  if (!store.persist || store.persist.hasHydrated()) initialize();
   else store.persist.onFinishHydration(initialize);
 }

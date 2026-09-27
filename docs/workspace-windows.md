@@ -21,7 +21,7 @@ The layout tree owns each pane's window id. Its `workspace-windows` group is boo
 not consume a user split level. Renderers project the tree for their window. Keep pane focus per
 window, and keep menu/dialog focus-restoration tokens local to their renderer.
 
-Layout, composer drafts, and browser records synchronize through the Electron main process. The
+Layout, composer drafts, workspace attachments, and browser records synchronize through the Electron main process. The
 broker accepts revisions atomically. Replay the whole synchronous store action after a conflict,
 including reads before `set`; replaying only the final setter can overwrite another window's edit.
 Do not put irreversible side effects inside those synchronous store actions.
@@ -33,6 +33,8 @@ renderers exchange revisions indefinitely and can hit React's maximum update dep
 The existing Zustand persistence owns durable snapshots, migrations, and temporary-tab stripping.
 The broker starts from the first hydrated renderer and holds session state in memory. Additional
 renderers receive that state after hydration. Do not add another durable copy in the main process.
+Workspace attachments remain transient; connect them immediately so browser annotations and their
+removal reach chats and browser markers in other windows.
 
 ## Moving content
 

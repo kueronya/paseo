@@ -1,6 +1,17 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/shallow";
+import { z } from "zod";
+import {
+  AgentTimelineCursorSchema,
+  ReviewAttachmentSchema,
+  TextAttachmentSchema,
+} from "@getpaseo/protocol/messages";
+import { AttachmentMetadataSchema } from "@/stores/draft-store/state";
+import {
+  sharedDesktopStore,
+  connectSharedDesktopStore,
+} from "@/desktop/workspace-windows/shared-store";
 import type { WorkspaceComposerAttachment } from "./types";
 
 const EMPTY_WORKSPACE_ATTACHMENTS: readonly WorkspaceComposerAttachment[] = [];
@@ -25,10 +36,87 @@ interface WorkspaceAttachmentsStoreState {
   attachmentsByScope: Record<string, readonly WorkspaceComposerAttachment[]>;
 }
 
+const WorkspaceAttachmentsStateSchema = z.object({
+  attachmentsByScope: z.record(
+    z.string(),
+    z.array(
+      z.discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("browser_element"),
+          attachment: z.object({
+            url: z.string(),
+            selector: z.string(),
+            tag: z.string(),
+            text: z.string(),
+            outerHTML: z.string(),
+            computedStyles: z.record(z.string(), z.string()),
+            boundingRect: z.object({
+              x: z.number(),
+              y: z.number(),
+              width: z.number(),
+              height: z.number(),
+            }),
+            reactSource: z
+              .object({
+                fileName: z.string().nullable(),
+                lineNumber: z.number().nullable(),
+                columnNumber: z.number().nullable(),
+                componentName: z.string().nullable(),
+              })
+              .nullable(),
+            parentChain: z.array(z.string()),
+            children: z.array(z.string()),
+            comment: z.string().optional(),
+            screenshot: AttachmentMetadataSchema.optional(),
+            formatted: z.string(),
+          }),
+        }),
+        z.object({
+          kind: z.enum([
+            "forge.change_request_comment",
+            "forge.change_request_review",
+            "forge.change_request_check",
+            "github.pull_request_comment",
+            "github.pull_request_review",
+            "github.pull_request_check",
+          ]),
+          id: z.string(),
+          title: z.string(),
+          subtitle: z.string().optional(),
+          text: z.string(),
+          url: z.string().nullable().optional(),
+        }),
+        z.object({
+          kind: z.literal("chat_history"),
+          id: z.string(),
+          attachment: TextAttachmentSchema,
+          source: z.object({
+            serverId: z.string(),
+            agentId: z.string(),
+            boundaryMessageId: z.string().nullable().optional(),
+            boundaryCursor: AgentTimelineCursorSchema.nullable().optional(),
+            itemCount: z.number().optional(),
+          }),
+        }),
+        z.object({
+          kind: z.literal("review"),
+          attachment: ReviewAttachmentSchema,
+          reviewDraftKey: z.string(),
+          commentCount: z.number(),
+        }),
+      ]),
+    ),
+  ),
+}) satisfies z.ZodType<WorkspaceAttachmentsStoreState>;
+
 interface WorkspaceAttachmentsStoreActions {
   setWorkspaceAttachments: (input: {
     scopeKey: string;
-    attachments: readonly WorkspaceComposerAttachment[];
+    attachments:
+      | readonly WorkspaceComposerAttachment[]
+      | ((
+          current: readonly WorkspaceComposerAttachment[],
+        ) => readonly WorkspaceComposerAttachment[]);
   }) => void;
   addWorkspaceAttachment: (input: {
     scopeKey: string;
@@ -113,56 +201,65 @@ export function appendWorkspaceAttachment(
   return [...next, attachment];
 }
 
-export const useWorkspaceAttachmentsStore = create<WorkspaceAttachmentsStore>()((set) => ({
-  attachmentsByScope: {},
-  setWorkspaceAttachments: ({ scopeKey, attachments }) => {
-    set((state) => {
-      const current = state.attachmentsByScope[scopeKey] ?? EMPTY_WORKSPACE_ATTACHMENTS;
-      if (areWorkspaceAttachmentsEqual(current, attachments)) {
-        return state;
-      }
-      if (attachments.length === 0) {
-        if (!state.attachmentsByScope[scopeKey]) {
-          return state;
-        }
-        const next = { ...state.attachmentsByScope };
-        delete next[scopeKey];
-        return { attachmentsByScope: next };
-      }
-      return {
-        attachmentsByScope: {
-          ...state.attachmentsByScope,
-          [scopeKey]: attachments,
-        },
-      };
-    });
-  },
-  addWorkspaceAttachment: ({ scopeKey, attachment }) => {
-    set((state) => {
-      const current = state.attachmentsByScope[scopeKey] ?? EMPTY_WORKSPACE_ATTACHMENTS;
-      const attachments = appendWorkspaceAttachment(current, attachment);
-      if (areWorkspaceAttachmentsEqual(current, attachments)) {
-        return state;
-      }
-      return {
-        attachmentsByScope: {
-          ...state.attachmentsByScope,
-          [scopeKey]: attachments,
-        },
-      };
-    });
-  },
-  clearWorkspaceAttachments: ({ scopeKey }) => {
-    set((state) => {
-      if (!state.attachmentsByScope[scopeKey]) {
-        return state;
-      }
-      const next = { ...state.attachmentsByScope };
-      delete next[scopeKey];
-      return { attachmentsByScope: next };
-    });
-  },
-}));
+export const useWorkspaceAttachmentsStore = create<WorkspaceAttachmentsStore>()(
+  sharedDesktopStore<WorkspaceAttachmentsStore>(
+    "workspace-attachments-v1",
+    WorkspaceAttachmentsStateSchema,
+    (set) => ({
+      attachmentsByScope: {},
+      setWorkspaceAttachments: ({ scopeKey, attachments: update }) => {
+        set((state) => {
+          const current = state.attachmentsByScope[scopeKey] ?? EMPTY_WORKSPACE_ATTACHMENTS;
+          const attachments = typeof update === "function" ? update(current) : update;
+          if (areWorkspaceAttachmentsEqual(current, attachments)) {
+            return state;
+          }
+          if (attachments.length === 0) {
+            if (!state.attachmentsByScope[scopeKey]) {
+              return state;
+            }
+            const next = { ...state.attachmentsByScope };
+            delete next[scopeKey];
+            return { attachmentsByScope: next };
+          }
+          return {
+            attachmentsByScope: {
+              ...state.attachmentsByScope,
+              [scopeKey]: attachments,
+            },
+          };
+        });
+      },
+      addWorkspaceAttachment: ({ scopeKey, attachment }) => {
+        set((state) => {
+          const current = state.attachmentsByScope[scopeKey] ?? EMPTY_WORKSPACE_ATTACHMENTS;
+          const attachments = appendWorkspaceAttachment(current, attachment);
+          if (areWorkspaceAttachmentsEqual(current, attachments)) {
+            return state;
+          }
+          return {
+            attachmentsByScope: {
+              ...state.attachmentsByScope,
+              [scopeKey]: attachments,
+            },
+          };
+        });
+      },
+      clearWorkspaceAttachments: ({ scopeKey }) => {
+        set((state) => {
+          if (!state.attachmentsByScope[scopeKey]) {
+            return state;
+          }
+          const next = { ...state.attachmentsByScope };
+          delete next[scopeKey];
+          return { attachmentsByScope: next };
+        });
+      },
+    }),
+  ),
+);
+
+connectSharedDesktopStore(useWorkspaceAttachmentsStore);
 
 export function useWorkspaceAttachmentScopeKey(input: WorkspaceAttachmentScope): string {
   const isDraftScope = input.kind === "draft";
