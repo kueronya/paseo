@@ -16,6 +16,7 @@ import {
   resolveWorkingDiffComparison,
   selectWorkingDiffComparison,
 } from "@/git/working-diff-comparison";
+import { draftAgentCommandsQueryKey } from "@/hooks/agent-commands-query";
 import {
   applyCheckoutStatusUpdateFromEvent,
   ensureCheckoutStatus,
@@ -231,6 +232,66 @@ describe("applyCheckoutStatusUpdateFromEvent", () => {
       queryClient.getQueryState(checkoutCommitsQueryKey(serverId, "/repo2"))?.isInvalidated,
     ).toBe(false);
   });
+
+  it.each([
+    { cachedCwd: cwd, pushedCwd: cwd },
+    { cachedCwd: "C:/repo", pushedCwd: String.raw`C:\repo` },
+  ])(
+    "drops the checkout's cached draft slash commands when its branch changes ($pushedCwd)",
+    ({ cachedCwd, pushedCwd }) => {
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(
+        checkoutStatusQueryKey(serverId, cachedCwd),
+        checkoutStatus({ cwd: cachedCwd, currentBranch: "chore/build-paseo" }),
+      );
+      const thisCheckout = draftAgentCommandsQueryKey({
+        serverId,
+        draftConfig: { provider: "claude", cwd: cachedCwd, model: "haiku" },
+      });
+      const otherCheckout = draftAgentCommandsQueryKey({
+        serverId,
+        draftConfig: { provider: "claude", cwd: "/repo2", model: "haiku" },
+      });
+      queryClient.setQueryData(thisCheckout, [{ name: "build-paseo" }]);
+      queryClient.setQueryData(otherCheckout, [{ name: "build-paseo" }]);
+
+      applyCheckoutStatusUpdateFromEvent({
+        queryClient,
+        serverId,
+        message: checkoutStatusUpdate(checkoutStatus({ cwd: pushedCwd, currentBranch: "main" })),
+      });
+
+      expect(queryClient.getQueryData(thisCheckout)).toBeUndefined();
+      expect(queryClient.getQueryData(otherCheckout)).toEqual([{ name: "build-paseo" }]);
+    },
+  );
+
+  it.each([
+    { cachedCwd: cwd, pushedCwd: cwd },
+    { cachedCwd: "C:/repo", pushedCwd: String.raw`C:\repo` },
+  ])(
+    "keeps the checkout's draft slash commands when a push leaves its branch unchanged ($pushedCwd)",
+    ({ cachedCwd, pushedCwd }) => {
+      const queryClient = createQueryClient();
+      queryClient.setQueryData(
+        checkoutStatusQueryKey(serverId, cachedCwd),
+        checkoutStatus({ cwd: cachedCwd }),
+      );
+      const thisCheckout = draftAgentCommandsQueryKey({
+        serverId,
+        draftConfig: { provider: "claude", cwd: cachedCwd, model: "haiku" },
+      });
+      queryClient.setQueryData(thisCheckout, [{ name: "build-paseo" }]);
+
+      applyCheckoutStatusUpdateFromEvent({
+        queryClient,
+        serverId,
+        message: checkoutStatusUpdate(checkoutStatus({ cwd: pushedCwd, isDirty: true })),
+      });
+
+      expect(queryClient.getQueryData(thisCheckout)).toEqual([{ name: "build-paseo" }]);
+    },
+  );
 
   it("writes the PR status cache when prStatus is present, and skips it otherwise", () => {
     const queryClient = createQueryClient();
