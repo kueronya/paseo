@@ -2664,6 +2664,27 @@ async function verifyAccountFirstCredentialFill({ credentials, guest, win, accou
   pass("browser credential password-only offers and fills stay bound to the submitted account");
 }
 
+async function openCredentialOfferByClick({ guest, send, win }) {
+  await renderer(win, "window.browserCredentialHarnessEvents = []");
+  await clickTrustedGuestElement(guest, send, "credential-e2e-username", "open saved accounts");
+  const clickedOffer = await waitForHostCredentialEvent(win, "offer");
+  if (!clickedOffer.anchor || clickedOffer.anchor.width <= 0) {
+    fail("clicking a login field did not anchor the saved-account offer");
+  }
+  await renderer(
+    win,
+    `window.paseoDesktop.browser.credentials.dismiss(${JSON.stringify({ offerId: clickedOffer.offerId })})`,
+  );
+  await renderer(win, "window.browserCredentialHarnessEvents = []");
+  await clickTrustedGuestElement(guest, send, "credential-e2e-username", "reopen saved accounts");
+  const offerEvent = await waitForHostCredentialEvent(win, "offer");
+  if (!offerEvent.anchor || clickedOffer.offerId === offerEvent.offerId) {
+    fail("clicking the same focused login field did not reopen the dismissed offer");
+  }
+  pass("browser credential field clicks open and reopen anchored saved-account offers");
+  return offerEvent;
+}
+
 async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirectory, win }) {
   await renderer(
     win,
@@ -2786,7 +2807,8 @@ async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirect
     true,
   );
   credentials.refreshGuest(guest);
-  const offerEvent = await waitForHostCredentialEvent(win, "offer");
+  await waitForHostCredentialEvent(win, "offer");
+  const offerEvent = await openCredentialOfferByClick({ guest, send, win });
   const filled = await renderer(
     win,
     `window.paseoDesktop.browser.credentials.fillOffer(${JSON.stringify({
@@ -2834,6 +2856,7 @@ async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirect
     { group: "browser-credentials", check: "main-ipc-account-first-retry-save", pass: true },
     { group: "browser-credentials", check: "vault-reopen", pass: true },
     { group: "browser-credentials", check: "main-ipc-fill", pass: true },
+    { group: "browser-credentials", check: "field-click-reopen", pass: true },
     { group: "browser-credentials", check: "main-ipc-account-first-fill", pass: true },
     { group: "browser-credentials", check: "main-ipc-remove", pass: true },
   ];

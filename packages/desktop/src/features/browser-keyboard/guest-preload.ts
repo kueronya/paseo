@@ -257,6 +257,28 @@ function setInputValue(input: HTMLInputElement, value: string): void {
 
 let lastCredentialDiscoveryKey: string | null = null;
 let discoveryTimer: number | null = null;
+let credentialInteraction: HTMLInputElement | null = null;
+let fillingCredential = false;
+
+function credentialAnchor(passwordInput: HTMLInputElement) {
+  const input = credentialInteraction;
+  const matchesLogin = input === passwordInput || input === usernameInputForPassword(passwordInput);
+  if (!input || !matchesLogin || !isUsableInput(input)) {
+    return null;
+  }
+  const { x, y, width, height } = input.getBoundingClientRect();
+  if (x + width <= 0 || y + height <= 0 || x >= window.innerWidth || y >= window.innerHeight) {
+    return null;
+  }
+  return {
+    x,
+    y,
+    width,
+    height,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+  };
+}
 
 function discoverCredentials(): void {
   discoveryTimer = null;
@@ -268,8 +290,13 @@ function discoverCredentials(): void {
     return;
   }
   const passwordInput = credentialPasswordInput(document);
+  const anchor = passwordInput ? credentialAnchor(passwordInput) : null;
   const discovery = passwordInput
-    ? { hasPassword: true, usernameTarget: credentialUsernameTarget(passwordInput) }
+    ? {
+        hasPassword: true,
+        usernameTarget: credentialUsernameTarget(passwordInput),
+        ...(anchor ? { anchor } : {}),
+      }
     : { hasPassword: false };
   const discoveryKey = `${page}\0${JSON.stringify(discovery)}`;
   if (discoveryKey === lastCredentialDiscoveryKey) {
@@ -285,6 +312,21 @@ function scheduleCredentialDiscovery(): void {
   }
   // Keep a bounded delay even when unrelated page mutations never stop.
   discoveryTimer = window.setTimeout(discoverCredentials, 75);
+}
+
+function handleCredentialInteraction(event: Event): void {
+  if (!event.isTrusted || fillingCredential) {
+    return;
+  }
+  const passwordInput = credentialPasswordInput(document);
+  const target = event.target;
+  const matchesLogin =
+    passwordInput &&
+    (target === passwordInput || target === usernameInputForPassword(passwordInput));
+  credentialInteraction = matchesLogin && target instanceof HTMLInputElement ? target : null;
+  // A click on an already focused field must reopen a dismissed offer.
+  lastCredentialDiscoveryKey = null;
+  scheduleCredentialDiscovery();
 }
 
 function observeCredentialForms(): void {
@@ -320,10 +362,19 @@ function observeCredentialForms(): void {
       "value",
     ],
   });
+  document.addEventListener("focusin", handleCredentialInteraction, { capture: true });
+  document.addEventListener("click", handleCredentialInteraction, { capture: true });
+  document.addEventListener("scroll", scheduleCredentialDiscovery, {
+    capture: true,
+    passive: true,
+  });
+  window.addEventListener("resize", scheduleCredentialDiscovery);
   document.addEventListener(
-    "focusin",
+    "keydown",
     (event) => {
-      if (event.target instanceof HTMLInputElement) {
+      if (event.isTrusted && event.key === "Escape" && credentialInteraction) {
+        credentialInteraction = null;
+        lastCredentialDiscoveryKey = null;
         scheduleCredentialDiscovery();
       }
     },
@@ -425,6 +476,7 @@ ipcRenderer.on(BROWSER_CREDENTIAL_FILL_CHANNEL, (_event, rawPayload: unknown) =>
     }
     return;
   }
+  fillingCredential = true;
   const filled = fillCredentialInputs({
     offerId,
     url: payload.url,
@@ -432,6 +484,8 @@ ipcRenderer.on(BROWSER_CREDENTIAL_FILL_CHANNEL, (_event, rawPayload: unknown) =>
     password: payload.password,
     accountUsername: typeof payload.accountUsername === "string" ? payload.accountUsername : null,
   });
+  fillingCredential = false;
+  credentialInteraction = null;
   ipcRenderer.send(BROWSER_CREDENTIAL_FILL_RESULT_CHANNEL, {
     offerId,
     filled,

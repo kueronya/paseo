@@ -1,111 +1,30 @@
 import { useCallback, useReducer } from "react";
 import { Text, View } from "react-native";
-import { ChevronDown, KeyRound } from "lucide-react-native";
+import { KeyRound } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
-import { createControlGeometry } from "@/components/ui/control-geometry";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useToast } from "@/contexts/toast-context";
 import { getDesktopHost } from "@/desktop/host";
 import type { Theme } from "@/styles/theme";
+import { BrowserCredentialSuggestions } from "./suggestions";
 import {
   getBrowserCredentialPromptId,
   initialBrowserCredentialActionState,
   reduceBrowserCredentialAction,
-  type BrowserCredentialOfferPrompt,
   useBrowserCredentialPromptStore,
 } from "./model";
 
 const ThemedKeyRound = withUnistyles(KeyRound);
-const ThemedChevronDown = withUnistyles(ChevronDown);
-const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const mutedIconMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
-function CredentialAccountMenuItem({
-  account,
-  disabled,
-  onFill,
+export function BrowserCredentialPromptBar({
+  browserId,
+  visible = true,
 }: {
-  account: BrowserCredentialOfferPrompt["accounts"][number];
-  disabled: boolean;
-  onFill: (credentialId: string) => void;
+  browserId: string;
+  visible?: boolean;
 }) {
-  const handleSelect = useCallback(
-    () => onFill(account.credentialId),
-    [account.credentialId, onFill],
-  );
-  return (
-    <DropdownMenuItem disabled={disabled} onSelect={handleSelect} tooltip={account.username}>
-      {account.username}
-    </DropdownMenuItem>
-  );
-}
-
-function CredentialAccountMenu({
-  accounts,
-  pendingAction,
-  onFill,
-}: {
-  accounts: BrowserCredentialOfferPrompt["accounts"];
-  pendingAction: string | null;
-  onFill: (credentialId: string) => void;
-}) {
-  const { t } = useTranslation();
-  const disabled = pendingAction !== null;
-  const triggerStyle = useCallback(
-    ({ open, pressed }: { open: boolean; pressed: boolean }) => [
-      styles.accountPickerTrigger,
-      open ? styles.accountPickerTriggerOpen : null,
-      pressed ? styles.accountPickerTriggerPressed : null,
-      disabled ? styles.accountPickerTriggerDisabled : null,
-    ],
-    [disabled],
-  );
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        disabled={disabled}
-        style={triggerStyle}
-        testID="browser-credential-account-picker"
-      >
-        <Text numberOfLines={1} style={styles.accountPickerTriggerText}>
-          {t("common.actions.select")}
-        </Text>
-        {pendingAction ? (
-          <ThemedLoadingSpinner size="small" uniProps={mutedIconMapping} />
-        ) : (
-          <ThemedChevronDown size={14} uniProps={mutedIconMapping} />
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        minWidth={200}
-        maxWidth={320}
-        maxHeight={280}
-        scrollable
-        testID="browser-credential-account-menu"
-      >
-        {accounts.map((account) => (
-          <CredentialAccountMenuItem
-            key={account.credentialId}
-            account={account}
-            disabled={disabled}
-            onFill={onFill}
-          />
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
-
-export function BrowserCredentialPromptBar({ browserId }: { browserId: string }) {
   const { t } = useTranslation();
   const toast = useToast();
   const prompt = useBrowserCredentialPromptStore(
@@ -199,19 +118,30 @@ export function BrowserCredentialPromptBar({ browserId }: { browserId: string })
     [browserId, clear, pendingAction, prompt, promptId, t],
   );
 
-  if (!prompt) {
+  if (!prompt || !visible) {
     return null;
   }
 
-  const title =
-    prompt.type === "save"
-      ? t(
-          prompt.isUpdate
-            ? "workspace.browser.credentials.updateTitle"
-            : "workspace.browser.credentials.saveTitle",
-          { username: prompt.username },
-        )
-      : t("workspace.browser.credentials.offerTitle");
+  if (prompt.type === "offer") {
+    return prompt.anchor ? (
+      <BrowserCredentialSuggestions
+        browserId={browserId}
+        anchor={prompt.anchor}
+        accounts={prompt.accounts}
+        pendingAction={pendingAction}
+        error={actionError}
+        onFill={fill}
+        onDismiss={dismiss}
+      />
+    ) : null;
+  }
+
+  const title = t(
+    prompt.isUpdate
+      ? "workspace.browser.credentials.updateTitle"
+      : "workspace.browser.credentials.saveTitle",
+    { username: prompt.username },
+  );
 
   return (
     <View style={styles.container} testID="browser-credential-prompt">
@@ -229,27 +159,19 @@ export function BrowserCredentialPromptBar({ browserId }: { browserId: string })
           </Text>
         </View>
         <View style={styles.actions}>
-          {prompt.type === "save" ? (
-            <Button
-              size="sm"
-              variant="default"
-              loading={pendingAction === "save"}
-              disabled={pendingAction !== null}
-              onPress={save}
-            >
-              {t(
-                prompt.isUpdate
-                  ? "workspace.browser.credentials.update"
-                  : "workspace.browser.credentials.save",
-              )}
-            </Button>
-          ) : (
-            <CredentialAccountMenu
-              accounts={prompt.accounts}
-              pendingAction={pendingAction}
-              onFill={fill}
-            />
-          )}
+          <Button
+            size="sm"
+            variant="default"
+            loading={pendingAction === "save"}
+            disabled={pendingAction !== null}
+            onPress={save}
+          >
+            {t(
+              prompt.isUpdate
+                ? "workspace.browser.credentials.update"
+                : "workspace.browser.credentials.save",
+            )}
+          </Button>
           <Button size="sm" variant="ghost" disabled={pendingAction !== null} onPress={dismiss}>
             {t("workspace.browser.credentials.notNow")}
           </Button>
@@ -265,7 +187,6 @@ export function BrowserCredentialPromptBar({ browserId }: { browserId: string })
 }
 
 const styles = StyleSheet.create((theme) => {
-  const geometry = createControlGeometry(theme);
   return {
     container: {
       minHeight: 48,
@@ -308,30 +229,6 @@ const styles = StyleSheet.create((theme) => {
       justifyContent: "flex-end",
       gap: theme.spacing[2],
       flexShrink: 0,
-    },
-    accountPickerTrigger: {
-      ...geometry.buttonSm,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: theme.spacing[2],
-      borderWidth: 1,
-      borderColor: theme.colors.borderAccent,
-      backgroundColor: "transparent",
-    },
-    accountPickerTriggerOpen: {
-      backgroundColor: theme.colors.interactionHighlight,
-    },
-    accountPickerTriggerPressed: {
-      opacity: 0.85,
-    },
-    accountPickerTriggerDisabled: {
-      opacity: theme.opacity[50],
-    },
-    accountPickerTriggerText: {
-      color: theme.colors.foreground,
-      fontSize: theme.fontSize.base,
-      fontWeight: theme.fontWeight.normal,
     },
     error: {
       color: theme.colors.statusDanger,

@@ -32,23 +32,23 @@ function deferred<T>() {
 }
 
 function buttonWithText(container: HTMLElement, text: string): HTMLElement {
-  const button = Array.from(container.querySelectorAll<HTMLElement>('[role="button"]')).find(
-    (candidate) => candidate.textContent === text,
-  );
+  const button = Array.from(
+    container.querySelectorAll<HTMLElement>('[role="button"], [data-menu-item="true"]'),
+  ).find((candidate) => candidate.textContent === text);
   if (!button) {
     throw new Error(`Button ${text} did not render`);
   }
   return button;
 }
 
-function mountPrompt(): HTMLDivElement {
+function mountPrompt(visible = true): HTMLDivElement {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   act(() => {
     root.render(
       <I18nextProvider i18n={i18n}>
-        <BrowserCredentialPromptBar browserId="browser-1" />
+        <BrowserCredentialPromptBar browserId="browser-1" visible={visible} />
       </I18nextProvider>,
     );
   });
@@ -69,10 +69,146 @@ afterEach(() => {
     mounted.container.remove();
   }
   delete window.paseoDesktop;
+  document.querySelector('[data-paseo-browser-id="browser-1"]')?.remove();
+  document.getElementById("credential-focused-input")?.remove();
   vi.restoreAllMocks();
 });
 
 describe("browser credential prompt", () => {
+  it("shows accounts beside the focused field without stealing focus and keeps failed fills retryable", async () => {
+    const webview = document.createElement("div");
+    webview.setAttribute("data-paseo-browser-id", "browser-1");
+    Object.assign(webview.style, {
+      position: "fixed",
+      left: "40px",
+      top: "60px",
+      width: "800px",
+      height: "600px",
+    });
+    document.body.appendChild(webview);
+    const input = document.createElement("input");
+    input.id = "credential-focused-input";
+    input.placeholder = "Username";
+    Object.assign(input.style, {
+      position: "absolute",
+      left: "24px",
+      top: "80px",
+      width: "260px",
+      height: "36px",
+      boxSizing: "border-box",
+    });
+    webview.appendChild(input);
+    input.focus();
+    const firstFill = deferred<boolean>();
+    const fillOffer = vi
+      .fn()
+      .mockImplementationOnce(() => firstFill.promise)
+      .mockResolvedValueOnce(true);
+    window.paseoDesktop = {
+      browser: {
+        credentials: {
+          fillOffer,
+          respondToSave: vi.fn(),
+          dismiss: vi.fn().mockResolvedValue(true),
+          list: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    };
+    useBrowserCredentialPromptStore.getState().show({
+      type: "offer",
+      offerId: "offer-1",
+      browserId: "browser-1",
+      scopeLabel: "example.com",
+      path: "/login",
+      anchor: { x: 24, y: 80, width: 260, height: 36, viewportWidth: 800, viewportHeight: 600 },
+      accounts: [{ credentialId: "account-1", username: "maya@example.com" }],
+    });
+    mountPrompt();
+    await vi.waitFor(() =>
+      expect(
+        document.querySelector('[data-testid="browser-credential-suggestions"]'),
+      ).not.toBeNull(),
+    );
+    await vi.waitFor(() => {
+      const rect = document
+        .querySelector('[data-testid="browser-credential-suggestions"]')!
+        .getBoundingClientRect();
+      expect(rect.left).toBeCloseTo(64, 0);
+      expect(rect.top).toBeCloseTo(180, 0);
+    });
+    expect(document.activeElement).toBe(input);
+    expect(fillOffer).not.toHaveBeenCalled();
+    act(() => buttonWithText(document.body, "maya@example.com").click());
+    expect(fillOffer).toHaveBeenCalledWith({ offerId: "offer-1", credentialId: "account-1" });
+    act(() => buttonWithText(document.body, "maya@example.com").click());
+    expect(fillOffer).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      firstFill.resolve(false);
+      await firstFill.promise;
+    });
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe(
+      "Couldn't fill saved credentials",
+    );
+    await act(async () => {
+      buttonWithText(document.body, "maya@example.com").click();
+      await Promise.resolve();
+    });
+    expect(fillOffer).toHaveBeenCalledTimes(2);
+    expect(document.querySelector('[data-testid="browser-credential-suggestions"]')).toBeNull();
+  });
+
+  it("does not show a field picker for a hidden browser pane", () => {
+    useBrowserCredentialPromptStore.getState().show({
+      type: "offer",
+      offerId: "offer-1",
+      browserId: "browser-1",
+      scopeLabel: "example.com",
+      path: "/login",
+      anchor: { x: 24, y: 80, width: 260, height: 36, viewportWidth: 800, viewportHeight: 600 },
+      accounts: [{ credentialId: "account-1", username: "maya@example.com" }],
+    });
+    mountPrompt(false);
+    expect(document.querySelector('[data-testid="browser-credential-suggestions"]')).toBeNull();
+  });
+
+  it("dismisses suggestions when clicking outside and allows a fresh offer to reopen", async () => {
+    const webview = document.createElement("div");
+    webview.setAttribute("data-paseo-browser-id", "browser-1");
+    Object.assign(webview.style, { width: "800px", height: "600px" });
+    document.body.appendChild(webview);
+    const dismiss = vi.fn().mockResolvedValue(true);
+    window.paseoDesktop = {
+      browser: {
+        credentials: {
+          dismiss,
+          fillOffer: vi.fn(),
+          respondToSave: vi.fn(),
+          list: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    };
+    const offer = {
+      type: "offer" as const,
+      offerId: "offer-1",
+      browserId: "browser-1",
+      scopeLabel: "example.com",
+      path: "/login",
+      anchor: { x: 24, y: 80, width: 260, height: 36, viewportWidth: 800, viewportHeight: 600 },
+      accounts: [{ credentialId: "account-1", username: "maya@example.com" }],
+    };
+    useBrowserCredentialPromptStore.getState().show(offer);
+    mountPrompt();
+    await act(async () => {
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    });
+    expect(dismiss).toHaveBeenCalledWith({ offerId: "offer-1" });
+    expect(document.querySelector('[data-testid="browser-credential-suggestions"]')).toBeNull();
+    act(() => useBrowserCredentialPromptStore.getState().show({ ...offer, offerId: "offer-2" }));
+    expect(document.querySelector('[data-testid="browser-credential-suggestions"]')).not.toBeNull();
+  });
+
   it("keeps a failed save visible and retryable, then clears it after success", async () => {
     const firstSave = deferred<boolean>();
     const respondToSave = vi

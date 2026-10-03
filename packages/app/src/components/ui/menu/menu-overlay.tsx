@@ -232,6 +232,9 @@ export interface AnchoredSurfaceProps {
   revision?: string | number;
   /** A submenu sits inside its parent's overlay and must not paint a second backdrop. */
   backdrop?: boolean;
+  /** Credential suggestions keep typing in the guest input until an account is chosen. */
+  autoFocus?: boolean;
+  animated?: boolean;
   /**
    * Hover tracking for the surface box, per docs/hover.md: plain View, pointer events, never
    * a Pressable. Web-only by nature, which is all a flyout needs.
@@ -265,6 +268,8 @@ export function AnchoredSurface({
   scrollable = false,
   revision,
   backdrop = true,
+  autoFocus,
+  animated,
   onPointerEnter,
   onPointerLeave,
   testID,
@@ -293,7 +298,8 @@ export function AnchoredSurface({
   });
 
   useEffect(() => {
-    if (!isWeb || !open || !contentSize || typeof document === "undefined") return undefined;
+    if (!isWeb || !open || autoFocus === false || !contentSize || typeof document === "undefined")
+      return undefined;
     const frame = requestAnimationFrame(() => {
       document
         .getElementById(surfaceNativeID)
@@ -301,7 +307,7 @@ export function AnchoredSurface({
         ?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [contentSize, open, surfaceNativeID]);
+  }, [autoFocus, contentSize, open, surfaceNativeID]);
 
   const frameStyle = useMemo<StyleProp<ViewStyle>>(() => {
     const { width: screenWidth } = Dimensions.get("window");
@@ -378,9 +384,9 @@ export function AnchoredSurface({
         dataSet={surfaceDataSet}
         style={styles.content}
         frameStyle={frameStyle}
-        entering={contentEntering}
+        entering={animated === false ? undefined : contentEntering}
         exiting={
-          isWeb || !onExited
+          isWeb || !onExited || animated === false
             ? undefined
             : contentExiting.withCallback((finished) => {
                 "worklet";

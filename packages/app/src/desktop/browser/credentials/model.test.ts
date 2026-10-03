@@ -7,6 +7,25 @@ import {
 } from "./model";
 
 describe("browser credential renderer events", () => {
+  it("keeps a valid field anchor and rejects non-finite coordinates", () => {
+    const offer = {
+      type: "offer",
+      offerId: "offer-1",
+      browserId: "browser-1",
+      scopeLabel: "example.com",
+      path: "/login",
+      accounts: [{ credentialId: "credential-1", username: "admin" }],
+      anchor: { x: 12, y: 40, width: 200, height: 32, viewportWidth: 800, viewportHeight: 600 },
+    };
+    expect(readBrowserCredentialPrompt(offer)).toEqual(offer);
+    expect(
+      readBrowserCredentialPrompt({ ...offer, anchor: { ...offer.anchor, x: Infinity } }),
+    ).toBeNull();
+    expect(
+      readBrowserCredentialPrompt({ ...offer, anchor: { ...offer.anchor, viewportWidth: 0 } }),
+    ).toBeNull();
+  });
+
   it("accepts account metadata without a secret", () => {
     expect(
       readBrowserCredentialPrompt({

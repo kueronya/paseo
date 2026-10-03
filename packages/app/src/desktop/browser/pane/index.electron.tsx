@@ -1529,7 +1529,7 @@ export function BrowserPane({
           </ToolbarButton>
         </View>
       </View>
-      <BrowserCredentialPromptBar browserId={browserId} />
+      <BrowserCredentialPromptBar browserId={browserId} visible={isPresented} />
       {browser?.lastError ? (
         <View style={styles.errorRow}>
           <Text numberOfLines={1} style={errorTextStyle}>

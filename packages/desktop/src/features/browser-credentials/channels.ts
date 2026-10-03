@@ -23,7 +23,22 @@ const BrowserCredentialUsernameTargetSchema = z.discriminatedUnion("kind", [
 
 export type BrowserCredentialUsernameTarget = z.infer<typeof BrowserCredentialUsernameTargetSchema>;
 
+const BrowserCredentialAnchorSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  width: z.number().positive().max(100_000),
+  height: z.number().positive().max(100_000),
+  viewportWidth: z.number().positive().max(100_000),
+  viewportHeight: z.number().positive().max(100_000),
+});
+
+export type BrowserCredentialAnchor = z.infer<typeof BrowserCredentialAnchorSchema>;
+
 export const BrowserCredentialDiscoverySchema = z.discriminatedUnion("hasPassword", [
   z.object({ hasPassword: z.literal(false) }),
-  z.object({ hasPassword: z.literal(true), usernameTarget: BrowserCredentialUsernameTargetSchema }),
+  z.object({
+    hasPassword: z.literal(true),
+    usernameTarget: BrowserCredentialUsernameTargetSchema,
+    anchor: BrowserCredentialAnchorSchema.optional(),
+  }),
 ]);

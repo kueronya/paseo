@@ -1,4 +1,16 @@
 import { create } from "zustand";
+import { z } from "zod";
+
+const CredentialFieldAnchorSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  width: z.number().positive().max(100_000),
+  height: z.number().positive().max(100_000),
+  viewportWidth: z.number().positive().max(100_000),
+  viewportHeight: z.number().positive().max(100_000),
+});
+
+export type CredentialFieldAnchor = z.infer<typeof CredentialFieldAnchorSchema>;
 
 interface BrowserCredentialPromptBase {
   browserId: string;
@@ -9,6 +21,7 @@ interface BrowserCredentialPromptBase {
 export interface BrowserCredentialOfferPrompt extends BrowserCredentialPromptBase {
   type: "offer";
   offerId: string;
+  anchor?: CredentialFieldAnchor;
   accounts: Array<{
     credentialId: string;
     username: string;
@@ -117,7 +130,10 @@ function readOfferPrompt(
     return null;
   }
   const accounts = readOfferAccounts(record.accounts);
-  return accounts.length > 0 ? { type: "offer", offerId, ...base, accounts } : null;
+  if (accounts.length === 0) return null;
+  if (record.anchor === undefined) return { type: "offer", offerId, ...base, accounts };
+  const anchor = CredentialFieldAnchorSchema.safeParse(record.anchor);
+  return anchor.success ? { type: "offer", offerId, ...base, accounts, anchor: anchor.data } : null;
 }
 
 function readSavePrompt(

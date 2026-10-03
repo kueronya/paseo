@@ -29,7 +29,8 @@ It validates the compositor behavior that unit tests cannot see:
   observes credential-relevant input attribute changes, rejects `new-password` and ambiguous
   targets, and requires positive and negative fill acknowledgements from the real guest inputs.
   It also crosses the production main-process IPC controller to save, reopen, fill, list, and
-  remove a persisted credential, including a corrected password retry after an account-first
+  remove a persisted credential, opens an anchored account offer by clicking a login field,
+  reopens a dismissed offer by clicking the same focused field, and saves a corrected password retry after an account-first
   submission. Account-first fills stay bound to the submitted account, and read-only usernames
   remain saveable. Form replacement during input or focus must reject the fill and allow a retry.
   Revealed passwords retain the same targeting rules. The animation regression

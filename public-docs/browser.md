@@ -48,7 +48,7 @@ Browser tabs are hosted by the Paseo desktop app. The daemon itself doesn't run 
 
 ## Saved credentials
 
-After you submit a login form, Paseo can save the username and password on that computer. The next time the login form appears, select a saved account to fill the form. For account-first logins, enter the username first; the password step offers only that account. Paseo never fills or saves a credential without your action.
+After you submit a login form, Paseo can save the username and password on that computer. Saved accounts are available across all workspaces. Click or focus the username or password field to show matching accounts beside the field, then select one to fill the form. You can keep typing while the picker is open, dismiss it with Escape, and click the field again to reopen it. For account-first logins, enter the username first; the password step offers only that account. Paseo never fills or saves a credential without your action.
 
 Both the origin and path must match: a credential saved at `https://example.com/admin` is not offered at another origin or at `/client/login`. Paseo ignores signup password fields and does not offer credentials when a page has multiple ambiguous password targets.
 

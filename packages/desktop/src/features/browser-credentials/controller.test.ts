@@ -166,6 +166,39 @@ async function waitForGuestMessage(
 }
 
 describe("browser credential controller", () => {
+  it("offers a saved account at the focused field after moving the tab to another workspace", async () => {
+    const { vault } = createVault({
+      async find() {
+        return [metadata];
+      },
+    });
+    const { credentials, guest, registry, hostMessages } = createHarness(vault);
+    const anchor = {
+      x: 24,
+      y: 80,
+      width: 260,
+      height: 36,
+      viewportWidth: 800,
+      viewportHeight: 600,
+    };
+    registry.registerWorkspace({ browserId: "browser-1", workspaceId: "workspace-a" });
+    await credentials.discover(guest, { ...editableDiscovery, anchor });
+    credentials.dismiss(10, { offerId: "request-1" });
+    registry.registerWorkspace({ browserId: "browser-1", workspaceId: "workspace-b" });
+    await credentials.discover(guest, { ...editableDiscovery, anchor });
+    expect(hostMessages.at(-1)?.args).toEqual([
+      {
+        type: "offer",
+        offerId: "request-1",
+        browserId: "browser-1",
+        scopeLabel: scope.label,
+        path: scope.path,
+        anchor,
+        accounts: [{ credentialId: metadata.id, username: metadata.username }],
+      },
+    ]);
+  });
+
   it.each([{ kind: "absent" }, { kind: "fixed", username: metadata.username }])(
     "binds $kind username offers to the page account",
     async (usernameTarget) => {

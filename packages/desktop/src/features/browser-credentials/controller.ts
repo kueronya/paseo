@@ -7,6 +7,7 @@ import {
   BrowserCredentialDiscoverySchema,
   MAX_BROWSER_CREDENTIAL_USERNAME_LENGTH,
   type BrowserCredentialUsernameTarget,
+  type BrowserCredentialAnchor,
 } from "./channels.js";
 import {
   browserCredentialScopesEqual,
@@ -57,6 +58,7 @@ interface CredentialDiscoveryContext {
   guest: BrowserCredentialGuest;
   sourceUrl: string;
   usernameTarget: BrowserCredentialUsernameTarget;
+  anchor: BrowserCredentialAnchor | undefined;
 }
 
 interface PendingFillAttempt {
@@ -249,7 +251,13 @@ export class BrowserCredentials {
       lastStartedAt === undefined
         ? 0
         : Math.min(intervalMs, Math.max(0, lastStartedAt + intervalMs - this.now()));
-    const discovery = { browserKey, guest, sourceUrl, usernameTarget: parsed.data.usernameTarget };
+    const discovery = {
+      browserKey,
+      guest,
+      sourceUrl,
+      usernameTarget: parsed.data.usernameTarget,
+      anchor: parsed.data.anchor,
+    };
     if (remainingMs > 0) {
       return this.scheduleDiscovery(discovery, remainingMs);
     }
@@ -316,6 +324,7 @@ export class BrowserCredentials {
         offerId,
         browserId: context.browserId,
         ...scopePresentation(context.scope),
+        ...(discovery.anchor ? { anchor: discovery.anchor } : {}),
         accounts: credentials.map(metadataAccount),
       });
     } finally {
