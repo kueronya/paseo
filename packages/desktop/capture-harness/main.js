@@ -3,7 +3,16 @@ const fsp = require("node:fs/promises");
 const http = require("node:http");
 const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
-const { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, session } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Menu,
+  nativeImage,
+  safeStorage,
+  screen,
+  session,
+} = require("electron");
 const { adaptWebContents } = require("../dist/features/browser-automation/ipc.js");
 
 const ROOT = __dirname;
@@ -64,6 +73,7 @@ const REPEAT_COUNT = 5;
 const FRESH_REPEAT_COUNT = 3;
 const SOAK_MS = Number(process.env.PASEO_CAPTURE_HARNESS_SOAK_MS || 75000);
 const HARNESS_GROUP = process.env.PASEO_CAPTURE_HARNESS_GROUP || "permanent-parking";
+const CREDENTIAL_CIPHER = process.env.PASEO_CAPTURE_HARNESS_CREDENTIAL_CIPHER || "fixture";
 const BROWSER_PROFILE_PHASE = process.env.PASEO_CAPTURE_HARNESS_PHASE || "";
 const BROWSER_PROFILE_ORIGIN_FILE = path.join(OUT_DIR, "browser-profile-origin.txt");
 const BROWSER_PROFILE_VALUE_FILE = path.join(OUT_DIR, "browser-profile-value.txt");
@@ -2690,7 +2700,127 @@ async function openCredentialOfferByClick({ guest, send, win }) {
   return offerEvent;
 }
 
-async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirectory, win }) {
+async function verifyCrossWorkspaceCredentialFill({
+  accountId,
+  registry,
+  tracker,
+  sourceGuest,
+  win,
+}) {
+  const browserId = "capture-harness-browser-workspace-b";
+  const workspaceId = "credential-workspace-b";
+  const { guest } = await appendPermanentWebview({
+    win,
+    tracker,
+    state: { id: "p1-overflow-1x1" },
+    sourceUrl: sourceGuest.getURL(),
+  });
+  await waitForGuestLoad(guest);
+  registry.registerWebContents({
+    browserId,
+    hostWebContentsId: win.webContents.id,
+    webContentsId: guest.id,
+  });
+  registry.registerWorkspace({ browserId, workspaceId });
+  const sourceBrowserId = registry.getBrowserIdForWebContents(sourceGuest.id);
+  if (guest.id === sourceGuest.id || registry.getWorkspaceId(sourceBrowserId) === workspaceId) {
+    fail("cross-workspace credential fixture did not create a separate workspace browser");
+  }
+  registry.setWorkspaceActiveBrowser({
+    hostWebContentsId: win.webContents.id,
+    workspaceId,
+    browserId,
+  });
+  await guest.executeJavaScript(
+    `(() => {
+    document.body.innerHTML = '<form>' +
+      '<input id="credential-e2e-username" autocomplete="username">' +
+      '<input id="credential-e2e-password" type="password" autocomplete="current-password">' +
+      '</form>';
+  })()`,
+    true,
+  );
+  const send = await attachAutomationDebugger(guest);
+  const offer = await openCredentialOfferByClick({ guest, send, win });
+  if (
+    offer.browserId !== browserId ||
+    !isDeepStrictEqual(offer.accounts, [{ credentialId: accountId, username: "maya@example.com" }])
+  ) {
+    fail("the second workspace did not offer the account saved in the first workspace");
+  }
+  const filled = await renderer(
+    win,
+    `window.paseoDesktop.browser.credentials.fillOffer(${JSON.stringify({
+      offerId: offer.offerId,
+      credentialId: accountId,
+    })})`,
+  );
+  const values = await guest.executeJavaScript(
+    `({
+    username: document.getElementById("credential-e2e-username").value,
+    password: document.getElementById("credential-e2e-password").value,
+  })`,
+    true,
+  );
+  if (
+    !filled ||
+    !isDeepStrictEqual(values, {
+      username: "maya@example.com",
+      password: "correct horse battery staple",
+    })
+  ) {
+    fail(
+      "the account saved in the first workspace did not fill both fields in the second workspace",
+    );
+  }
+  pass("a separate browser in workspace B offers and fills the account saved in workspace A");
+}
+
+async function verifyPersistedCredential({ account, vaultDirectory }) {
+  const { createBrowserCredentialVault } = require(PRODUCTION_BROWSER_CREDENTIAL_VAULT_PATH);
+  const reopenedVault = createBrowserCredentialVault({
+    userDataPath: vaultDirectory,
+    cipher: createHarnessCredentialCipher(),
+  });
+  const reopened = await reopenedVault.read(account.id, account.scope);
+  if (reopened?.password !== "correct horse battery staple") {
+    fail(`browser credential vault did not survive reopening: ${JSON.stringify(reopened)}`);
+  }
+  pass("browser credential vault persists across a fresh vault instance");
+  const savedScope = account.scope;
+  const differentPath = await reopenedVault.find({ ...savedScope, path: "/another-login" });
+  const differentOrigin = await reopenedVault.find({
+    ...savedScope,
+    key: "https://other-workspace.example.com",
+  });
+  if (differentPath.length !== 0 || differentOrigin.length !== 0) {
+    fail("saved credentials leaked to another origin or login path");
+  }
+  pass("saved credentials remain restricted to the same origin and login path");
+  if (CREDENTIAL_CIPHER === "electron") {
+    const stored = await fsp.readFile(
+      path.join(vaultDirectory, "browser-credentials.json"),
+      "utf8",
+    );
+    const document = JSON.parse(stored);
+    const decoded = Buffer.from(document.entries[0].encrypted, "base64").toString("utf8");
+    for (const secret of ["maya@example.com", "correct horse battery staple"]) {
+      if (stored.includes(secret) || decoded.includes(secret)) {
+        fail("the production credential vault persisted an unencrypted secret");
+      }
+    }
+    pass("production safeStorage encrypts the persisted account and a fresh vault decrypts it");
+  }
+}
+
+async function verifyBrowserCredentialEndToEnd({
+  credentials,
+  guest,
+  registry,
+  tracker,
+  vaultDirectory,
+  win,
+}) {
   await renderer(
     win,
     `(() => {
@@ -2788,16 +2918,7 @@ async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirect
   ) {
     fail(`browser credential host preload returned an invalid list: ${JSON.stringify(listed)}`);
   }
-  const { createBrowserCredentialVault } = require(PRODUCTION_BROWSER_CREDENTIAL_VAULT_PATH);
-  const reopenedVault = createBrowserCredentialVault({
-    userDataPath: vaultDirectory,
-    cipher: createHarnessCredentialCipher(),
-  });
-  const reopened = await reopenedVault.read(listed.credentials[0].id, listed.credentials[0].scope);
-  if (reopened?.password !== "correct horse battery staple") {
-    fail(`browser credential vault did not survive reopening: ${JSON.stringify(reopened)}`);
-  }
-  pass("browser credential vault persists across a fresh vault instance");
+  await verifyPersistedCredential({ account: listed.credentials[0], vaultDirectory });
 
   await guest.executeJavaScript(
     `(() => {
@@ -2846,6 +2967,13 @@ async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirect
     win,
     accountId: listed.credentials[0].id,
   });
+  await verifyCrossWorkspaceCredentialFill({
+    accountId: listed.credentials[0].id,
+    registry,
+    tracker,
+    sourceGuest: guest,
+    win,
+  });
 
   const removed = await renderer(
     win,
@@ -2860,14 +2988,29 @@ async function verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirect
   return [
     { group: "browser-credentials", check: "main-ipc-account-first-retry-save", pass: true },
     { group: "browser-credentials", check: "vault-reopen", pass: true },
+    { group: "browser-credentials", check: "vault-scope-isolation", pass: true },
     { group: "browser-credentials", check: "main-ipc-fill", pass: true },
     { group: "browser-credentials", check: "field-click-reopen", pass: true },
     { group: "browser-credentials", check: "main-ipc-account-first-fill", pass: true },
+    { group: "browser-credentials", check: "cross-workspace-fill", pass: true },
     { group: "browser-credentials", check: "main-ipc-remove", pass: true },
   ];
 }
 
 function createHarnessCredentialCipher() {
+  if (CREDENTIAL_CIPHER === "electron") {
+    return {
+      async availability() {
+        return { available: safeStorage.isEncryptionAvailable(), reason: null };
+      },
+      async encrypt(value) {
+        return safeStorage.encryptString(value).toString("base64");
+      },
+      async decrypt(value) {
+        return safeStorage.decryptString(Buffer.from(value, "base64"));
+      },
+    };
+  }
   return {
     async availability() {
       return { available: true, reason: null };
@@ -3587,6 +3730,9 @@ async function runAutomationGroup() {
 }
 
 async function runBrowserCredentialGroup() {
+  if (!["fixture", "electron"].includes(CREDENTIAL_CIPHER)) {
+    fail(`unknown credential cipher ${CREDENTIAL_CIPHER}`);
+  }
   const channels = require(PRODUCTION_BROWSER_CREDENTIAL_CHANNELS_PATH);
   const { registerBrowserCredentials } = require(PRODUCTION_BROWSER_CREDENTIAL_INDEX_PATH);
   const { createBrowserCredentialVault } = require(PRODUCTION_BROWSER_CREDENTIAL_VAULT_PATH);
@@ -3595,6 +3741,7 @@ async function runBrowserCredentialGroup() {
   const vaultDirectory = await fsp.mkdtemp(
     path.join(app.getPath("temp"), "paseo-browser-credential-harness-"),
   );
+  const originalUserData = app.getPath("userData");
   const win = new BrowserWindow({
     width: 800,
     height: 600,
@@ -3637,15 +3784,34 @@ async function runBrowserCredentialGroup() {
       hostWebContentsId: win.webContents.id,
       webContentsId: guest.id,
     });
+    registry.registerWorkspace({
+      browserId: "capture-harness-browser",
+      workspaceId: "credential-workspace-a",
+    });
+    // Capture the isolated vault path after Chromium has opened its session files;
+    // changing userData before creating the window leaves those files locked on Windows.
+    app.setPath("userData", vaultDirectory);
     const credentials = registerBrowserCredentials({
       registry,
-      vault: createBrowserCredentialVault({
-        userDataPath: vaultDirectory,
-        cipher: createHarnessCredentialCipher(),
-      }),
+      ...(CREDENTIAL_CIPHER === "fixture"
+        ? {
+            vault: createBrowserCredentialVault({
+              userDataPath: vaultDirectory,
+              cipher: createHarnessCredentialCipher(),
+            }),
+          }
+        : {}),
     });
+    app.setPath("userData", originalUserData);
     results.push(
-      ...(await verifyBrowserCredentialEndToEnd({ credentials, guest, vaultDirectory, win })),
+      ...(await verifyBrowserCredentialEndToEnd({
+        credentials,
+        guest,
+        registry,
+        tracker,
+        vaultDirectory,
+        win,
+      })),
     );
     // Virtual time stays paused after this final check; the guest is closed below.
     await verifyCredentialDiscoveryDuringAnimation({ channels, guest });
@@ -3654,6 +3820,7 @@ async function runBrowserCredentialGroup() {
   } finally {
     await closeHarnessWindow(win);
     await closeServer(credentialFixture.server);
+    app.setPath("userData", originalUserData);
     if (path.dirname(vaultDirectory) === path.resolve(app.getPath("temp"))) {
       await fsp.rm(vaultDirectory, { recursive: true, force: true });
     }
@@ -3879,7 +4046,11 @@ async function main() {
     await fsp.writeFile(
       path.join(OUT_DIR, "results.json"),
       `${JSON.stringify(
-        { generatedAt: new Date().toISOString(), browserCredentialResults },
+        {
+          generatedAt: new Date().toISOString(),
+          credentialCipher: CREDENTIAL_CIPHER,
+          browserCredentialResults,
+        },
         null,
         2,
       )}\n`,

@@ -29,8 +29,9 @@ It validates the compositor behavior that unit tests cannot see:
   targets, and requires positive and negative fill acknowledgements from the real guest inputs.
   It also crosses the production main-process IPC controller to save, reopen, fill, list, and
   remove a persisted credential, opens an anchored account offer by clicking a login field,
-  reopens a dismissed offer by clicking the same focused field, and saves a corrected password retry after an account-first
-  submission. Account-first fills stay bound to the submitted account, and read-only usernames
+  reopens a dismissed offer by clicking the same focused field, fills a separate browser registered
+  to another workspace, and saves a corrected password retry after an account-first submission.
+  Account-first fills stay bound to the submitted account, and read-only usernames
   remain saveable. Form replacement during input or focus must reject the fill and allow a retry.
   Revealed passwords retain the same targeting rules. The animation regression
   uses Chromium virtual time so scheduler pauses cannot let an unbounded debounce pass.
@@ -54,6 +55,13 @@ Run the focused hidden credential regression on any desktop platform with:
 ```bash
 npm run test:browser-credentials --workspace=@getpaseo/desktop
 ```
+
+The default credential run uses a fixture cipher so it can run without an OS keyring.
+To verify the production encrypted vault, set `PASEO_CAPTURE_HARNESS_CREDENTIAL_CIPHER=electron`
+before running the same command. This mode fails if secure storage is unavailable. It uses a
+temporary user-data directory and checks that neither the saved file nor its decoded ciphertext
+contains the fixture secrets. Both modes reopen the vault from disk and verify that workspace
+sharing still requires the same origin and login path.
 
 Run the shared browser profile fixture with:
 
