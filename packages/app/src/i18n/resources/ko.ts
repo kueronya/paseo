@@ -2090,7 +2090,8 @@ export const ko: TranslationResources = {
       },
       browserCredentials: {
         title: "저장된 브라우저 자격 증명",
-        description: "Paseo는 자격 증명을 저장한 사이트와 경로에서만 해당 정보를 제공합니다.",
+        description:
+          "자격 증명은 이 컴퓨터의 작업 공간 간에 공유되며 저장된 상대 경로와 정확히 일치할 때만 제공됩니다.",
         loading: "저장된 자격 증명 불러오는 중…",
         loadFailed: "저장된 자격 증명을 불러올 수 없습니다.",
         unavailable: "자격 증명 저장소를 사용할 수 없습니다",

@@ -2115,7 +2115,7 @@ export const ptBR: TranslationResources = {
       browserCredentials: {
         title: "Credenciais salvas do navegador",
         description:
-          "O Paseo oferece credenciais somente no site e no caminho onde você as salvou.",
+          "As credenciais são compartilhadas entre os espaços de trabalho deste computador e oferecidas apenas quando o caminho relativo corresponde exatamente ao caminho salvo.",
         loading: "Carregando credenciais salvas…",
         loadFailed: "Não foi possível carregar as credenciais salvas.",
         unavailable: "O armazenamento de credenciais não está disponível",

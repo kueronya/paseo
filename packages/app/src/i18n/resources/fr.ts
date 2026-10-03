@@ -2137,7 +2137,7 @@ export const fr: TranslationResources = {
       browserCredentials: {
         title: "Identifiants de navigateur enregistrés",
         description:
-          "Paseo propose les identifiants uniquement sur le site et le chemin où vous les avez enregistrés.",
+          "Les identifiants sont partagés entre les espaces de travail de cet ordinateur et proposés uniquement si le chemin relatif correspond exactement au chemin enregistré.",
         loading: "Chargement des identifiants enregistrés…",
         loadFailed: "Impossible de charger les identifiants enregistrés.",
         unavailable: "Le stockage des identifiants n’est pas disponible",

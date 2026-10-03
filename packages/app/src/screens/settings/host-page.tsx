@@ -38,6 +38,9 @@ import { LocalDaemonSection } from "@/desktop/components/desktop-updates-section
 import { useDaemonStatus } from "@/desktop/hooks/use-daemon-status";
 import { useDesktopSettings } from "@/desktop/settings/desktop-settings";
 import { PairDeviceModal } from "@/desktop/components/pair-device-modal";
+import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-section";
+import { BrowserCredentialsSection } from "@/desktop/browser/credentials/settings-section";
+import { getIsElectron } from "@/constants/platform";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import {
@@ -322,6 +325,12 @@ export function HostWorkspacesPage({ serverId }: { serverId: string }) {
           <Text style={styles.emptyText}>{t("settings.host.workspaces.unavailable")}</Text>
         </View>
       )}
+      {getIsElectron() ? (
+        <>
+          <BrowserDataSection />
+          <BrowserCredentialsSection />
+        </>
+      ) : null}
     </View>
   );
 }

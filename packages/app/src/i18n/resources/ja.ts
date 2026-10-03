@@ -2100,7 +2100,8 @@ export const ja: TranslationResources = {
       },
       browserCredentials: {
         title: "保存済みのブラウザー認証情報",
-        description: "Paseo は、保存したサイトとパスでのみ認証情報を表示します。",
+        description:
+          "認証情報はこのコンピューターのワークスペース間で共有され、保存した相対パスと完全に一致する場合にのみ候補として表示されます。",
         loading: "保存済みの認証情報を読み込んでいます…",
         loadFailed: "保存済みの認証情報を読み込めませんでした。",
         unavailable: "認証情報ストレージを利用できません",

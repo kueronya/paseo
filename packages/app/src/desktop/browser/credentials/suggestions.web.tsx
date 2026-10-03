@@ -143,13 +143,6 @@ export function BrowserCredentialSuggestions({
                     {error}
                   </Text>
                 ) : null}
-                <MenuItem
-                  onSelect={onDismiss}
-                  disabled={pendingAction !== null}
-                  closeOnSelect={false}
-                >
-                  {t("workspace.browser.credentials.notNow")}
-                </MenuItem>
               </MenuPage>
             </View>
           </AnchoredSurface>
