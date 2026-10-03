@@ -52,6 +52,12 @@ export function SiteFooter({ width = "default" }: SiteFooterProps) {
               Privacy
             </a>
             <a
+              href="/terms"
+              className="block text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Terms
+            </a>
+            <a
               href="/sponsor"
               className="block text-muted-foreground hover:text-foreground transition-colors"
             >
@@ -79,6 +85,18 @@ export function SiteFooter({ width = "default" }: SiteFooterProps) {
               className="block text-muted-foreground hover:text-foreground transition-colors"
             >
               OpenCode
+            </a>
+            <a
+              href="/antigravity"
+              className="block text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Antigravity
+            </a>
+            <a
+              href="/muse-code"
+              className="block text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Muse Code
             </a>
             <a
               href="/agents"
