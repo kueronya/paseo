@@ -27,10 +27,7 @@ function CredentialRow({
     <View style={[settingsStyles.row, !isFirst && settingsStyles.rowBorder]}>
       <View style={settingsStyles.rowContent}>
         <Text style={settingsStyles.rowTitle}>{accountLabel}</Text>
-        <Text style={settingsStyles.rowHint}>
-          {credential.scope.label}
-          {credential.scope.path}
-        </Text>
+        <Text style={settingsStyles.rowHint}>{credential.scope.path}</Text>
         {removalStatus === "error" ? (
           <Text style={settingsStyles.rowError} accessibilityRole="alert">
             {t("settings.general.browserCredentials.removeFailed")}
@@ -87,7 +84,7 @@ export function BrowserCredentialsSection() {
         title: t("settings.general.browserCredentials.removeTitle"),
         message: t("settings.general.browserCredentials.removeMessage", {
           username: credential.username ?? t("settings.general.browserCredentials.unreadable"),
-          scope: `${credential.scope.label}${credential.scope.path}`,
+          scope: credential.scope.path,
         }),
         confirmLabel: t("settings.general.browserCredentials.remove"),
         cancelLabel: t("common.actions.cancel"),
@@ -166,9 +163,6 @@ export function BrowserCredentialsSection() {
           <Text style={settingsStyles.rowTitle}>
             {t("settings.general.browserCredentials.empty")}
           </Text>
-          <Text style={settingsStyles.rowHint}>
-            {t("settings.general.browserCredentials.description")}
-          </Text>
         </View>
       </View>
     );
@@ -185,7 +179,10 @@ export function BrowserCredentialsSection() {
   }
 
   return (
-    <SettingsSection title={t("settings.general.browserCredentials.title")}>
+    <SettingsSection
+      title={t("settings.general.browserCredentials.title")}
+      info={t("settings.general.browserCredentials.description")}
+    >
       <View style={settingsStyles.card}>{content}</View>
     </SettingsSection>
   );

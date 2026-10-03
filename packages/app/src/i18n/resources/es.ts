@@ -2113,7 +2113,7 @@ export const es: TranslationResources = {
       browserCredentials: {
         title: "Credenciales guardadas del navegador",
         description:
-          "Paseo ofrece las credenciales solo en el sitio y la ruta donde las guardaste.",
+          "Las credenciales se comparten entre los espacios de trabajo de este equipo y solo se ofrecen cuando la ruta relativa coincide exactamente con la guardada.",
         loading: "Cargando credenciales guardadas…",
         loadFailed: "No se pudieron cargar las credenciales guardadas.",
         unavailable: "El almacenamiento de credenciales no está disponible",

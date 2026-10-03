@@ -2039,7 +2039,7 @@ export const zhCN: TranslationResources = {
       },
       browserCredentials: {
         title: "已保存的浏览器凭据",
-        description: "Paseo 仅在保存凭据的网站和路径中提供这些凭据。",
+        description: "凭据在此计算机的各个工作区之间共享，仅在相对路径与保存的路径完全匹配时提供。",
         loading: "正在加载已保存的凭据…",
         loadFailed: "无法加载已保存的凭据。",
         unavailable: "凭据存储不可用",

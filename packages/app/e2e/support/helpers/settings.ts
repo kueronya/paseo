@@ -25,7 +25,6 @@ const SECTION_LABELS = {
   sidebar: "Sidebar",
   editor: "Editor",
   terminal: "Terminal",
-  browser: "Browser",
   shortcuts: "Shortcuts",
   integrations: "Integrations",
   permissions: "Permissions",

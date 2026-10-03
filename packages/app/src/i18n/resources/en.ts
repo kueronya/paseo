@@ -2187,7 +2187,8 @@ export const en = {
       },
       browserCredentials: {
         title: "Saved browser credentials",
-        description: "Paseo offers credentials only on the site and path where you saved them.",
+        description:
+          "Credentials are shared across workspaces on this computer and offered only at the exact saved relative path.",
         loading: "Loading saved credentials…",
         loadFailed: "Couldn't load saved credentials.",
         unavailable: "Credential storage is unavailable",

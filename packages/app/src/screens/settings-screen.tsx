@@ -37,7 +37,6 @@ import {
   Smartphone,
   Sparkles,
   Blocks,
-  Globe,
   PanelLeft,
   MessageSquare,
   ChevronRight,
@@ -85,8 +84,6 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { DesktopPermissionsSection } from "@/desktop/components/desktop-permissions-section";
 import { DesktopNotificationsSection } from "@/desktop/components/desktop-notifications-section";
-import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-section";
-import { BrowserCredentialsSection } from "@/desktop/browser/credentials/settings-section";
 import { IntegrationsSection } from "@/desktop/components/integrations-section";
 import { isElectronRuntime } from "@/desktop/host";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
@@ -170,13 +167,6 @@ const SIDEBAR_SECTION_ITEMS: SidebarSectionItem[] = [
     labelKey: "settings.sections.terminal",
     icon: SquareTerminal,
     Content: TerminalSection,
-  },
-  {
-    id: "browser",
-    labelKey: "settings.sections.browser",
-    icon: Globe,
-    desktopOnly: true,
-    Content: BrowserSection,
   },
   {
     id: "editor",
@@ -295,15 +285,6 @@ function getActiveLocale(language: string | undefined): SupportedLocale {
 // ---------------------------------------------------------------------------
 // Section components
 // ---------------------------------------------------------------------------
-
-function BrowserSection() {
-  return (
-    <>
-      <BrowserDataSection />
-      <BrowserCredentialsSection />
-    </>
-  );
-}
 
 interface GeneralSectionProps {
   settings: AppSettings;
