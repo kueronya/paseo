@@ -53,6 +53,24 @@ const contentExiting = new Keyframe({
   100: { opacity: 0, transform: [{ scale: 0.97 }] },
 }).duration(100);
 
+function surfaceAnimations({
+  placed,
+  animated,
+  onExited,
+}: {
+  placed: boolean;
+  animated: boolean | undefined;
+  onExited: (() => void) | undefined;
+}) {
+  const entering = placed && animated !== false ? contentEntering : undefined;
+  if (isWeb || !entering || !onExited) return { entering, exiting: undefined };
+  const exiting = contentExiting.withCallback((finished) => {
+    "worklet";
+    if (finished) runOnJS(onExited)();
+  });
+  return { entering, exiting };
+}
+
 function releaseFixedMenuHeight(surfaceNativeID: string): void {
   if (!isWeb) return;
   document.getElementById(surfaceNativeID)?.style.removeProperty("height");
@@ -297,8 +315,20 @@ export function AnchoredSurface({
     revision,
   });
 
+  // The surface is placed once both measurements land. Until then it sits off-screen so it can
+  // be measured, and it must not animate: Reanimated's web entering path snapshots the element's
+  // rect when the animation ends and writes that rect back as inline top/left when it cleans the
+  // keyframe up 750ms later. If the animation ends before placement, the snapshot is the
+  // off-screen rect and the menu jumps back off-screen. Remounting on placement starts the
+  // animation from the final position.
+  const placed = position !== null;
+  const animations = useMemo(
+    () => surfaceAnimations({ placed, animated, onExited }),
+    [placed, animated, onExited],
+  );
+
   useEffect(() => {
-    if (!isWeb || !open || autoFocus === false || !contentSize || typeof document === "undefined")
+    if (!isWeb || !open || autoFocus === false || !placed || typeof document === "undefined")
       return undefined;
     const frame = requestAnimationFrame(() => {
       document
@@ -307,7 +337,7 @@ export function AnchoredSurface({
         ?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [autoFocus, contentSize, open, surfaceNativeID]);
+  }, [autoFocus, open, placed, surfaceNativeID]);
 
   const frameStyle = useMemo<StyleProp<ViewStyle>>(() => {
     const { width: screenWidth } = Dimensions.get("window");
@@ -377,6 +407,7 @@ export function AnchoredSurface({
         />
       ) : null}
       <FloatingSurface
+        key={placed ? "placed" : "measuring"}
         collapsable={false}
         tabIndex={-1}
         nativeID={surfaceNativeID}
@@ -384,17 +415,8 @@ export function AnchoredSurface({
         dataSet={surfaceDataSet}
         style={styles.content}
         frameStyle={frameStyle}
-        entering={animated === false ? undefined : contentEntering}
-        exiting={
-          isWeb || !onExited || animated === false
-            ? undefined
-            : contentExiting.withCallback((finished) => {
-                "worklet";
-                if (finished) {
-                  runOnJS(onExited)();
-                }
-              })
-        }
+        entering={animations.entering}
+        exiting={animations.exiting}
       >
         {scrollable ? (
           <FloatingScrollView

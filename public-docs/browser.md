@@ -52,7 +52,7 @@ After you submit a login form, Paseo can save the username and password on that 
 
 Both the origin and path must match: a credential saved at `https://example.com/admin` is not offered at another origin or at `/client/login`. Paseo ignores signup password fields and does not offer credentials when a page has multiple ambiguous password targets.
 
-Passwords are encrypted through the desktop operating system and stay outside the daemon and browser-tool protocol. On Linux, saving is disabled unless Electron can access a secure keyring such as GNOME Keyring or KWallet. View or remove entries under **Settings → General → Saved browser credentials**.
+Passwords are encrypted through the desktop operating system and stay outside the daemon and browser-tool protocol. On Linux, saving is disabled unless Electron can access a secure keyring such as GNOME Keyring or KWallet. View or remove entries under **Settings → Browser → Saved browser credentials**.
 
 ## How an agent sees a page
 
