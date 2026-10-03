@@ -326,13 +326,14 @@ async function runWorkspaceWindowsJourney({
   );
   await first.screenshot({ path: path.join(artifactDir, "workspace-window-one.png") });
   await second.screenshot({ path: path.join(artifactDir, "workspace-window-two.png") });
-  const explorerRail = (target) => target.getByTestId("explorer-sidebar-tab-rail");
+  const explorerRail = (target) =>
+    target.getByTestId("workspace-explorer-sidebar").getByTestId("workspace-tabs-row");
   const explorerToggle = (target) => target.getByTestId("workspace-explorer-toggle").last();
   await explorerToggle(first).click();
   await expect(explorerRail(first)).toBeVisible();
   await expect(explorerRail(page)).toHaveCount(0);
   await expect(explorerRail(second)).toHaveCount(0);
-  const firstFiles = first.getByTestId("explorer-sidebar-tab-window-1:files");
+  const firstFiles = explorerRail(first).getByTestId("workspace-tab-files");
   const firstFilesHeader = first
     .getByTestId("workspace-explorer-sidebar")
     .getByTestId("files-pane-header");
@@ -340,7 +341,7 @@ async function runWorkspaceWindowsJourney({
   await expect(firstFilesHeader).toBeVisible();
   await explorerToggle(second).click();
   await expect(explorerRail(second)).toBeVisible();
-  await second.getByTestId("explorer-sidebar-tab-window-2:changes_tree").click();
+  await explorerRail(second).getByTestId("workspace-tab-changes_tree").click();
   await first.keyboard.press(process.platform === "darwin" ? "Meta+e" : "Control+e");
   await expect(explorerRail(first)).toHaveCount(0);
   await expect(explorerRail(second)).toBeVisible();
