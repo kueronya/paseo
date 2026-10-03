@@ -50,7 +50,7 @@ Browser tabs are hosted by the Paseo desktop app. The daemon itself doesn't run 
 
 After you submit a login form, Paseo can save the username and password on that computer. Saved accounts are available across all workspaces. Click or focus the username or password field to show matching accounts beside the field, then select one to fill the form. You can keep typing while the picker is open, dismiss it with Escape, and click the field again to reopen it. For account-first logins, enter the username first; the password step offers only that account. Paseo never fills or saves a credential without your action.
 
-Both the origin and path must match: a credential saved at `https://example.com/admin` is not offered at another origin or at `/client/login`. Paseo ignores signup password fields and does not offer credentials when a page has multiple ambiguous password targets.
+Accounts match by normalized relative path across hostnames and ports. A credential saved at `/admin` is offered at `/admin` in another workspace, but `/admin/login` and `/client/login` are separate paths. Updating the same saved username updates its password for that path across hosts. Paseo ignores signup password fields and does not offer credentials when a page has multiple ambiguous password targets.
 
 Passwords are encrypted through the desktop operating system and stay outside the daemon and browser-tool protocol. On Linux, saving is disabled unless Electron can access a secure keyring such as GNOME Keyring or KWallet. View or remove entries under **Settings → Browser → Saved browser credentials**.
 

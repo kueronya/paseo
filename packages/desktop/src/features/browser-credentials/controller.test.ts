@@ -393,7 +393,10 @@ describe("browser credential controller", () => {
     expect(hostMessages).toEqual([]);
   });
 
-  it("rejects an offered fill after navigation to another path", async () => {
+  it.each([
+    "http://web--branch--project.localhost:6767/client/login",
+    "http://web--other-branch--project.localhost:6767/admin",
+  ])("rejects an existing fill offer after navigation to %s", async (targetUrl) => {
     const { vault } = createVault({
       async find() {
         return [metadata];
@@ -404,7 +407,7 @@ describe("browser credential controller", () => {
     });
     const { credentials, guest, guestMessages, setCurrentUrl } = createHarness(vault);
     await credentials.discover(guest, editableDiscovery);
-    setCurrentUrl("http://web--branch--project.localhost:6767/client/login");
+    setCurrentUrl(targetUrl);
 
     await expect(
       credentials.fill(10, { offerId: "request-1", credentialId: "credential-1" }),

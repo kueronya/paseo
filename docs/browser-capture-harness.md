@@ -30,7 +30,8 @@ It validates the compositor behavior that unit tests cannot see:
   It also crosses the production main-process IPC controller to save, reopen, fill, list, and
   remove a persisted credential, opens an anchored account offer by clicking a login field,
   reopens a dismissed offer by clicking the same focused field, fills a separate browser registered
-  to another workspace, and saves a corrected password retry after an account-first submission.
+  to another workspace at the same path on a different hostname and port, and saves a corrected
+  password retry after an account-first submission.
   Account-first fills stay bound to the submitted account, and read-only usernames
   remain saveable. Form replacement during input or focus must reject the fill and allow a retry.
   Revealed passwords retain the same targeting rules. The animation regression
@@ -61,7 +62,7 @@ To verify the production encrypted vault, set `PASEO_CAPTURE_HARNESS_CREDENTIAL_
 before running the same command. This mode fails if secure storage is unavailable. It uses a
 temporary user-data directory and checks that neither the saved file nor its decoded ciphertext
 contains the fixture secrets. Both modes reopen the vault from disk and verify that workspace
-sharing still requires the same origin and login path.
+sharing uses the same relative login path across origins and rejects different paths.
 
 Run the shared browser profile fixture with:
 
