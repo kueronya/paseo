@@ -57,6 +57,7 @@ import {
   isElectronRuntime,
   type DesktopBrowserShortcutEvent,
 } from "@/desktop/host";
+import { BrowserCredentialPromptBar } from "@/desktop/browser/credentials/prompt";
 import {
   type BrowserViewport,
   createFixedBrowserViewport,
@@ -1525,6 +1526,7 @@ export function BrowserPane({
           </ToolbarButton>
         </View>
       </View>
+      <BrowserCredentialPromptBar browserId={browserId} visible={isPresented} />
       {browser?.lastError ? (
         <View style={styles.errorRow}>
           <Text numberOfLines={1} style={errorTextStyle}>

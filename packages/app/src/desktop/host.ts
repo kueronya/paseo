@@ -145,6 +145,34 @@ export interface DesktopAttachedBrowserRegistration {
   webContentsId: number;
 }
 
+export interface DesktopBrowserCredentialMetadata {
+  id: string;
+  scope: {
+    kind: "origin" | "service";
+    key: string;
+    label: string;
+    path: string;
+  };
+  username: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface DesktopBrowserCredentialListResult {
+  available: boolean;
+  reason: "encryption-unavailable" | "insecure-linux-store" | null;
+  credentials: DesktopBrowserCredentialMetadata[];
+}
+
+export interface DesktopBrowserCredentialsBridge {
+  fillOffer(input: { offerId: string; credentialId: string }): Promise<boolean>;
+  respondToSave(input: { requestId: string; save: boolean }): Promise<boolean>;
+  dismiss(input: { offerId: string } | { requestId: string }): Promise<boolean>;
+  list(): Promise<DesktopBrowserCredentialListResult>;
+  remove(id: string): Promise<boolean>;
+}
+
 export interface DesktopBrowserBridge {
   setShortcutPolicy?: (input: BrowserKeyboardPolicy) => Promise<void>;
   readonly profilePartition?: string;
@@ -167,6 +195,7 @@ export interface DesktopBrowserBridge {
   ) => Promise<string | null>;
   /** Copy element text and/or an image to the system clipboard from main. */
   copyElement?: (payload: { text?: string; imageDataUrl?: string }) => Promise<boolean>;
+  credentials?: DesktopBrowserCredentialsBridge;
 }
 
 export interface DesktopInvokeBridge {

@@ -53,6 +53,24 @@ const contentExiting = new Keyframe({
   100: { opacity: 0, transform: [{ scale: 0.97 }] },
 }).duration(100);
 
+function surfaceAnimations({
+  placed,
+  animated,
+  onExited,
+}: {
+  placed: boolean;
+  animated: boolean | undefined;
+  onExited: (() => void) | undefined;
+}) {
+  const entering = placed && animated !== false ? contentEntering : undefined;
+  if (isWeb || !entering || !onExited) return { entering, exiting: undefined };
+  const exiting = contentExiting.withCallback((finished) => {
+    "worklet";
+    if (finished) runOnJS(onExited)();
+  });
+  return { entering, exiting };
+}
+
 function releaseFixedMenuHeight(surfaceNativeID: string): void {
   if (!isWeb) return;
   document.getElementById(surfaceNativeID)?.style.removeProperty("height");
@@ -232,6 +250,9 @@ export interface AnchoredSurfaceProps {
   revision?: string | number;
   /** A submenu sits inside its parent's overlay and must not paint a second backdrop. */
   backdrop?: boolean;
+  /** Credential suggestions keep typing in the guest input until an account is chosen. */
+  autoFocus?: boolean;
+  animated?: boolean;
   /**
    * Hover tracking for the surface box, per docs/hover.md: plain View, pointer events, never
    * a Pressable. Web-only by nature, which is all a flyout needs.
@@ -265,6 +286,8 @@ export function AnchoredSurface({
   scrollable = false,
   revision,
   backdrop = true,
+  autoFocus,
+  animated,
   onPointerEnter,
   onPointerLeave,
   testID,
@@ -299,9 +322,14 @@ export function AnchoredSurface({
   // off-screen rect and the menu jumps back off-screen. Remounting on placement starts the
   // animation from the final position.
   const placed = position !== null;
+  const animations = useMemo(
+    () => surfaceAnimations({ placed, animated, onExited }),
+    [placed, animated, onExited],
+  );
 
   useEffect(() => {
-    if (!isWeb || !open || !placed || typeof document === "undefined") return undefined;
+    if (!isWeb || !open || autoFocus === false || !placed || typeof document === "undefined")
+      return undefined;
     const frame = requestAnimationFrame(() => {
       document
         .getElementById(surfaceNativeID)
@@ -309,7 +337,7 @@ export function AnchoredSurface({
         ?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, placed, surfaceNativeID]);
+  }, [autoFocus, open, placed, surfaceNativeID]);
 
   const frameStyle = useMemo<StyleProp<ViewStyle>>(() => {
     const { width: screenWidth } = Dimensions.get("window");
@@ -387,17 +415,8 @@ export function AnchoredSurface({
         dataSet={surfaceDataSet}
         style={styles.content}
         frameStyle={frameStyle}
-        entering={placed ? contentEntering : undefined}
-        exiting={
-          !placed || isWeb || !onExited
-            ? undefined
-            : contentExiting.withCallback((finished) => {
-                "worklet";
-                if (finished) {
-                  runOnJS(onExited)();
-                }
-              })
-        }
+        entering={animations.entering}
+        exiting={animations.exiting}
       >
         {scrollable ? (
           <FloatingScrollView

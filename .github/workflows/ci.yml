@@ -250,6 +250,14 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         run: sudo apt-get update && sudo apt-get install -y xvfb xauth xdotool
 
+      - name: Run browser credential regression (Linux)
+        if: ${{ runner.os == 'Linux' }}
+        run: xvfb-run -a npm run test:browser-credentials --workspace=@getpaseo/desktop
+
+      - name: Run browser credential regression (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        run: npm run test:browser-credentials --workspace=@getpaseo/desktop
+
       - name: Install Playwright browser
         if: ${{ runner.os == 'Linux' }}
         run: npx playwright install chromium

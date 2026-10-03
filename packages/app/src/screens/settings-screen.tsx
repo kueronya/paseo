@@ -86,6 +86,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/component
 import { DesktopPermissionsSection } from "@/desktop/components/desktop-permissions-section";
 import { DesktopNotificationsSection } from "@/desktop/components/desktop-notifications-section";
 import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-section";
+import { BrowserCredentialsSection } from "@/desktop/browser/credentials/settings-section";
 import { IntegrationsSection } from "@/desktop/components/integrations-section";
 import { isElectronRuntime } from "@/desktop/host";
 import { useDesktopAppUpdater } from "@/desktop/updates/use-desktop-app-updater";
@@ -175,7 +176,7 @@ const SIDEBAR_SECTION_ITEMS: SidebarSectionItem[] = [
     labelKey: "settings.sections.browser",
     icon: Globe,
     desktopOnly: true,
-    Content: BrowserDataSection,
+    Content: BrowserSection,
   },
   {
     id: "editor",
@@ -294,6 +295,15 @@ function getActiveLocale(language: string | undefined): SupportedLocale {
 // ---------------------------------------------------------------------------
 // Section components
 // ---------------------------------------------------------------------------
+
+function BrowserSection() {
+  return (
+    <>
+      <BrowserDataSection />
+      <BrowserCredentialsSection />
+    </>
+  );
+}
 
 interface GeneralSectionProps {
   settings: AppSettings;

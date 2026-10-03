@@ -620,6 +620,19 @@ export const es: TranslationResources = {
         label: "Tamaño del dispositivo",
         responsive: "Adaptable",
       },
+      credentials: {
+        offerTitle: "Hay credenciales guardadas disponibles",
+        saveTitle: "¿Guardar las credenciales de {{username}}?",
+        updateTitle: "¿Actualizar las credenciales de {{username}}?",
+        fillAccount: "Rellenar {{username}}",
+        fillFailed: "No se pudieron rellenar las credenciales guardadas",
+        save: "Guardar",
+        update: "Actualizar",
+        notNow: "Ahora no",
+        saved: "Credenciales guardadas",
+        saveFailed: "No se pudieron guardar las credenciales",
+        dismissFailed: "No se pudo cerrar el aviso de credenciales",
+      },
       errors: {
         failedToLoad: "No se pudo cargar la página",
         invalidUrl: "Navegador no válidoURL",
@@ -2114,6 +2127,25 @@ export const es: TranslationResources = {
           "Se cerrarán las sesiones de los sitios y se recargarán las pestañas abiertas del navegador.",
         success: "Datos del navegador borrados.",
         error: "No se pudieron borrar los datos del navegador.",
+      },
+      browserCredentials: {
+        title: "Credenciales guardadas del navegador",
+        description:
+          "Paseo ofrece las credenciales solo en el sitio y la ruta donde las guardaste.",
+        loading: "Cargando credenciales guardadas…",
+        loadFailed: "No se pudieron cargar las credenciales guardadas.",
+        unavailable: "El almacenamiento de credenciales no está disponible",
+        encryptionUnavailable:
+          "Este equipo no proporciona un cifrado seguro para las credenciales.",
+        insecureLinux:
+          "Instala o desbloquea un llavero de escritorio, como GNOME Keyring o KWallet, para guardar credenciales.",
+        empty: "No hay credenciales guardadas",
+        unreadable: "Credencial ilegible",
+        remove: "Eliminar",
+        removeTitle: "¿Eliminar las credenciales guardadas?",
+        removeMessage: "¿Eliminar las credenciales de {{username}} en {{scope}}?",
+        removed: "Credenciales guardadas eliminadas",
+        removeFailed: "No se pudieron eliminar las credenciales guardadas",
       },
       defaultSend: {
         label: "Envío predeterminado",
