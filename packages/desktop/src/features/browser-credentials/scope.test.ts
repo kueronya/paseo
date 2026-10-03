@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { browserCredentialScopesEqual, resolveBrowserCredentialScope } from "./scope.js";
 
 describe("browser credential scopes", () => {
-  it("keeps workspace-specific service origins isolated", () => {
+  it("keeps live page scopes distinct across workspace service origins", () => {
     const first = resolveBrowserCredentialScope(
       "http://dev--branch-a--project.localhost:4100/admin?next=%2F",
     );
@@ -25,7 +25,7 @@ describe("browser credential scopes", () => {
       "http://dev--branch-a--project.localhost:4100/admin",
     );
     const client = resolveBrowserCredentialScope(
-      "http://dev--branch-b--project.localhost:4200/client/login",
+      "http://dev--branch-a--project.localhost:4100/client/login",
     );
 
     expect(admin && client && browserCredentialScopesEqual(admin, client)).toBe(false);
@@ -40,7 +40,7 @@ describe("browser credential scopes", () => {
     expect(plain && nested && browserCredentialScopesEqual(plain, nested)).toBe(false);
   });
 
-  it("uses exact origins for URLs outside known workspace services", () => {
+  it("retains the actual page origin for fill validation", () => {
     expect(resolveBrowserCredentialScope("https://example.com/login")).toEqual({
       kind: "origin",
       key: "https://example.com",

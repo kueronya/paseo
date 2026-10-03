@@ -235,6 +235,7 @@ async function closeServer(server) {
         resolve();
       }
     });
+    server.closeAllConnections();
   });
 }
 
@@ -2705,6 +2706,7 @@ async function verifyCrossWorkspaceCredentialFill({
   registry,
   tracker,
   sourceGuest,
+  targetUrl,
   win,
 }) {
   const browserId = "capture-harness-browser-workspace-b";
@@ -2713,7 +2715,7 @@ async function verifyCrossWorkspaceCredentialFill({
     win,
     tracker,
     state: { id: "p1-overflow-1x1" },
-    sourceUrl: sourceGuest.getURL(),
+    sourceUrl: targetUrl,
   });
   await waitForGuestLoad(guest);
   registry.registerWebContents({
@@ -2723,7 +2725,11 @@ async function verifyCrossWorkspaceCredentialFill({
   });
   registry.registerWorkspace({ browserId, workspaceId });
   const sourceBrowserId = registry.getBrowserIdForWebContents(sourceGuest.id);
-  if (guest.id === sourceGuest.id || registry.getWorkspaceId(sourceBrowserId) === workspaceId) {
+  if (
+    guest.id === sourceGuest.id ||
+    registry.getWorkspaceId(sourceBrowserId) === workspaceId ||
+    new URL(guest.getURL()).origin === new URL(sourceGuest.getURL()).origin
+  ) {
     fail("cross-workspace credential fixture did not create a separate workspace browser");
   }
   registry.setWorkspaceActiveBrowser({
@@ -2773,7 +2779,9 @@ async function verifyCrossWorkspaceCredentialFill({
       "the account saved in the first workspace did not fill both fields in the second workspace",
     );
   }
-  pass("a separate browser in workspace B offers and fills the account saved in workspace A");
+  pass(
+    "workspace B offers and fills workspace A's account at the same path on a different hostname and port",
+  );
 }
 
 async function verifyPersistedCredential({ account, vaultDirectory }) {
@@ -2793,10 +2801,12 @@ async function verifyPersistedCredential({ account, vaultDirectory }) {
     ...savedScope,
     key: "https://other-workspace.example.com",
   });
-  if (differentPath.length !== 0 || differentOrigin.length !== 0) {
-    fail("saved credentials leaked to another origin or login path");
+  if (differentPath.length !== 0 || !isDeepStrictEqual(differentOrigin, [account])) {
+    fail("saved credentials did not match solely by relative login path");
   }
-  pass("saved credentials remain restricted to the same origin and login path");
+  pass(
+    "saved credentials match the same relative login path across origins and reject different paths",
+  );
   if (CREDENTIAL_CIPHER === "electron") {
     const stored = await fsp.readFile(
       path.join(vaultDirectory, "browser-credentials.json"),
@@ -2818,6 +2828,7 @@ async function verifyBrowserCredentialEndToEnd({
   guest,
   registry,
   tracker,
+  targetUrl,
   vaultDirectory,
   win,
 }) {
@@ -2972,6 +2983,7 @@ async function verifyBrowserCredentialEndToEnd({
     registry,
     tracker,
     sourceGuest: guest,
+    targetUrl,
     win,
   });
 
@@ -3738,6 +3750,7 @@ async function runBrowserCredentialGroup() {
   const { createBrowserCredentialVault } = require(PRODUCTION_BROWSER_CREDENTIAL_VAULT_PATH);
   const { PaseoBrowserWebviewRegistry } = require(PRODUCTION_BROWSER_WEBVIEW_REGISTRY_PATH);
   const credentialFixture = await startBrowserCredentialServer();
+  const otherWorkspaceFixture = await startBrowserCredentialServer();
   const vaultDirectory = await fsp.mkdtemp(
     path.join(app.getPath("temp"), "paseo-browser-credential-harness-"),
   );
@@ -3809,6 +3822,7 @@ async function runBrowserCredentialGroup() {
         guest,
         registry,
         tracker,
+        targetUrl: `${otherWorkspaceFixture.origin.replace("127.0.0.1", "localhost")}/login`,
         vaultDirectory,
         win,
       })),
@@ -3820,6 +3834,7 @@ async function runBrowserCredentialGroup() {
   } finally {
     await closeHarnessWindow(win);
     await closeServer(credentialFixture.server);
+    await closeServer(otherWorkspaceFixture.server);
     app.setPath("userData", originalUserData);
     if (path.dirname(vaultDirectory) === path.resolve(app.getPath("temp"))) {
       await fsp.rm(vaultDirectory, { recursive: true, force: true });

@@ -113,6 +113,66 @@ describe("browser credential vault", () => {
     expect(await vault.remove("credential-1")).toBe(false);
   });
 
+  it("offers persisted credentials on the same relative path across workspace hostnames", async () => {
+    const userDataPath = await temporaryDirectory();
+    const sourceScope = {
+      ...scope,
+      key: "http://payload--add-responsive-inline-lexical-stepper-block--11e19676.100-112-133-32.sslip.io:6768",
+      label: "payload workspace A",
+    };
+    const targetScope = {
+      ...scope,
+      key: "http://payload--streamline-treatment-hero-image-publishing--d83db68a.100-112-133-32.sslip.io:6768",
+      label: "payload workspace B",
+    };
+    const vault = createBrowserCredentialVault({ userDataPath, cipher: testCipher() });
+    const saved = await vault.save({ scope: sourceScope, username: "admin", password: "secret" });
+    const reopened = createBrowserCredentialVault({ userDataPath, cipher: testCipher() });
+
+    await expect(reopened.find(targetScope)).resolves.toEqual([saved]);
+    await expect(reopened.read(saved.id, targetScope)).resolves.toEqual({
+      ...saved,
+      password: "secret",
+    });
+    await expect(reopened.find({ ...targetScope, path: "/admin/login" })).resolves.toEqual([]);
+    await expect(
+      reopened.read(saved.id, { ...targetScope, path: "/admin/login" }),
+    ).resolves.toBeNull();
+  });
+
+  it("updates the shared account across origins without duplicating it or changing another path", async () => {
+    const vault = createBrowserCredentialVault({
+      userDataPath: await temporaryDirectory(),
+      cipher: testCipher(),
+    });
+    const targetScope = {
+      ...scope,
+      key: "http://another-workspace.localhost:4200",
+      label: "another workspace",
+    };
+    const saved = await vault.save({ scope, username: "admin", password: "first" });
+    const login = await vault.save({
+      scope: { ...scope, path: "/admin/login" },
+      username: "admin",
+      password: "separate",
+    });
+
+    const updated = await vault.save({
+      scope: targetScope,
+      username: "admin",
+      password: "updated",
+    });
+
+    expect(updated.id).toBe(saved.id);
+    expect(await vault.find(scope)).toEqual([updated]);
+    expect(await vault.read(saved.id, scope)).toEqual({ ...updated, password: "updated" });
+    expect(await vault.read(login.id, { ...targetScope, path: "/admin/login" })).toEqual({
+      ...login,
+      password: "separate",
+    });
+    expect(await vault.list()).toHaveLength(2);
+  });
+
   it("fails closed when secure encryption is unavailable", async () => {
     const vault = createBrowserCredentialVault({
       userDataPath: await temporaryDirectory(),

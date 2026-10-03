@@ -79,8 +79,13 @@ type PersistedDocument = z.infer<typeof PersistedDocumentSchema>;
 
 const BROWSER_CREDENTIALS_FILENAME = "browser-credentials.json";
 
-function scopesEqual(first: BrowserCredentialScope, second: BrowserCredentialScope): boolean {
-  return first.kind === second.kind && first.key === second.key && first.path === second.path;
+function credentialPathsEqual(
+  first: BrowserCredentialScope,
+  second: BrowserCredentialScope,
+): boolean {
+  // Workspace service origins change across branches; saved accounts follow the login path.
+  // The controller separately binds each fill offer to the guest's full current URL.
+  return first.path === second.path;
 }
 
 function metadataForEntry(
@@ -234,7 +239,9 @@ export function createBrowserCredentialVault(input: {
       }
       const document = await loadDocument();
       const secrets = await Promise.all(
-        document.entries.filter((entry) => scopesEqual(entry.scope, scope)).map(tryDecryptEntry),
+        document.entries
+          .filter((entry) => credentialPathsEqual(entry.scope, scope))
+          .map(tryDecryptEntry),
       );
       return secrets
         .filter((entry): entry is BrowserCredentialSecret => entry !== null)
@@ -248,7 +255,7 @@ export function createBrowserCredentialVault(input: {
       }
       const document = await loadDocument();
       const entry = document.entries.find(
-        (candidate) => candidate.id === id && scopesEqual(candidate.scope, scope),
+        (candidate) => candidate.id === id && credentialPathsEqual(candidate.scope, scope),
       );
       return entry ? tryDecryptEntry(entry) : null;
     },
@@ -264,7 +271,7 @@ export function createBrowserCredentialVault(input: {
       await mutate(async (document) => {
         const decryptedEntries = await Promise.all(
           document.entries.map(async (entry, index) =>
-            scopesEqual(entry.scope, scope)
+            credentialPathsEqual(entry.scope, scope)
               ? { index, secret: await tryDecryptEntry(entry) }
               : null,
           ),
