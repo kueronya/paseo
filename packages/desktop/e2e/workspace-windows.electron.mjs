@@ -454,8 +454,14 @@ async function runWorkspaceWindowsJourney({
   await first.screenshot({ path: path.join(artifactDir, "companion-explorer.png") });
   await explorerToggle(first).click();
   await explorerToggle(second).click();
-  await runRefocusSettingsRegression({ page, inspectorPort, artifactDir });
   await runDragFeedback({ page, first, second, browser, inspectorPort, artifactDir });
+  // Finish native drags before reloading the main renderer for settings persistence.
+  // The covering window must share the normal window level with the companions.
+  await evaluateMain(
+    inspectorPort,
+    "process.mainModule.require('electron').BrowserWindow.getAllWindows().forEach(win => win.setAlwaysOnTop(false))",
+  );
+  await runRefocusSettingsRegression({ page, inspectorPort, artifactDir });
   await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("main"));
   await page.getByTestId(`sidebar-workspace-row-${serverId}:${workspaceIds[1]}`).click();
   await expect.poll(() => visible("1")).toBe(false);
