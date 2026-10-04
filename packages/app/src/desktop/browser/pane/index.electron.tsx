@@ -32,6 +32,8 @@ import {
 } from "lucide-react-native";
 import { StyleSheet, useUnistyles, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
+import { useFetchQuery } from "@/data/query";
+import { useWorkspace } from "@/stores/session-store-hooks";
 import * as Clipboard from "expo-clipboard";
 import { Button } from "@/components/ui/button";
 import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -598,7 +600,29 @@ export function BrowserPane({
   const { theme } = useUnistyles();
   const { t } = useTranslation();
   const browser = useBrowserStore((state) => state.browsersById[browserId] ?? null);
+  const workspace = useWorkspace(serverId, workspaceId);
+  const projectId = workspace?.projectId ?? null;
+  const project = useMemo(
+    () => (projectId ? { serverId, projectId } : null),
+    [serverId, projectId],
+  );
+  const profile = useFetchQuery({
+    queryKey: ["browser-profile", serverId, projectId],
+    enabled: project !== null,
+    dataShape: "value",
+    immutableWhen: () => true,
+    queryFn: async () => {
+      const getProfilePartition = getDesktopHost()?.browser?.getProfilePartition;
+      if (!project || !getProfilePartition)
+        throw new Error("Project browser profile is unavailable");
+      return getProfilePartition(project);
+    },
+  });
   const updateBrowser = useBrowserStore((state) => state.updateBrowser);
+  useEffect(() => {
+    if (profile.error)
+      updateBrowser(browserId, { isLoading: false, lastError: profile.error.message });
+  }, [browserId, profile.error, updateBrowser]);
   const setBrowserViewport = useBrowserStore((state) => state.setBrowserViewport);
   const browserViewport = browser?.viewport ?? RESPONSIVE_BROWSER_VIEWPORT;
   const browserViewportRef = useRef(browserViewport);
@@ -721,7 +745,7 @@ export function BrowserPane({
   }, []);
 
   useEffect(() => {
-    if (!isElectronRuntime()) {
+    if (!isElectronRuntime() || !project || !profile.data) {
       return;
     }
 
@@ -737,11 +761,17 @@ export function BrowserPane({
       initialUrlRef.current,
       browserErrorLabelsRef.current,
     );
-    const residentWebview = takeResidentBrowserWebview(browserId) as ElectronWebview | null;
+    let residentWebview = takeResidentBrowserWebview(browserId) as ElectronWebview | null;
+    if (residentWebview && residentWebview.getAttribute("partition") !== profile.data) {
+      removeResidentBrowserWebview(browserId);
+      residentWebview = null;
+    }
     const webview = residentWebview ?? (document.createElement("webview") as ElectronWebview);
     webviewRef.current = webview;
     if (!residentWebview) {
       prepareBrowserWebview(webview, {
+        project,
+        profilePartition: profile.data,
         browserId,
         workspaceId,
         initialUrl: initialUnsafeNavigationMessage ? "about:blank" : initialUrlRef.current,
@@ -908,7 +938,7 @@ export function BrowserPane({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [browserId, onFocusPane]);
+  }, [browserId, onFocusPane, project, profile.data]);
 
   useEffect(() => {
     const webview = webviewRef.current;

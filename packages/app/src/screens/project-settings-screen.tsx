@@ -7,6 +7,9 @@ import { StyleSheet } from "react-native-unistyles";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MoreVertical, Pencil, Plus } from "lucide-react-native";
 import { ProjectIconView } from "@/components/project-icon-view";
+import { getIsElectron } from "@/constants/platform";
+import { BrowserDataSection } from "@/desktop/browser/settings/browser-data-section";
+import { BrowserCredentialsSection } from "@/desktop/browser/credentials/settings-section";
 import type {
   PaseoConfigRaw,
   PaseoConfigRevision,
@@ -204,6 +207,13 @@ function ProjectSettingsBody({
   showBackToProjects,
 }: ProjectSettingsBodyProps) {
   const { t } = useTranslation();
+  const browserProject = useMemo(
+    () => ({
+      serverId: selectedHost.serverId,
+      projectId: selectedHost.projectId,
+    }),
+    [selectedHost.serverId, selectedHost.projectId],
+  );
   const [isEditSheetOpen, setIsEditSheetOpen] = useState(false);
   const [editSessionId, setEditSessionId] = useState(0);
   const openEditSheet = useCallback(() => {
@@ -303,6 +313,13 @@ function ProjectSettingsBody({
         supportsCustomIcon={supportsCustomIcon}
         snapshot={editSnapshot}
       />
+
+      {getIsElectron() ? (
+        <View key={`${browserProject.serverId}:${browserProject.projectId}`}>
+          <BrowserDataSection project={browserProject} />
+          <BrowserCredentialsSection project={browserProject} />
+        </View>
+      ) : null}
 
       {renderContent({
         readQuery,

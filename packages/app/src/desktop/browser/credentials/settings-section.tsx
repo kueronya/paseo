@@ -3,24 +3,31 @@ import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/contexts/toast-context";
-import { getDesktopHost, type DesktopBrowserCredentialMetadata } from "@/desktop/host";
+import {
+  getDesktopHost,
+  type DesktopBrowserProject,
+  type DesktopBrowserCredentialMetadata,
+} from "@/desktop/host";
 import { SettingsSection } from "@/components/settings/headings/settings-section";
 import { settingsStyles } from "@/styles/settings";
 import { confirmDialog } from "@/utils/confirm-dialog";
-import { reduceBrowserCredentials, type BrowserCredentialRemovalStatus } from "./settings-model";
+import { reduceBrowserCredentials, type BrowserCredentialActionStatus } from "./settings-model";
 
 function CredentialRow({
   credential,
   isFirst,
-  removalStatus,
+  actionStatus,
   onRemove,
+  onAssign,
 }: {
   credential: DesktopBrowserCredentialMetadata;
   isFirst: boolean;
-  removalStatus: BrowserCredentialRemovalStatus | undefined;
+  actionStatus: BrowserCredentialActionStatus | undefined;
   onRemove: (credential: DesktopBrowserCredentialMetadata) => void;
+  onAssign: (credential: DesktopBrowserCredentialMetadata) => void;
 }) {
   const { t } = useTranslation();
+  const assign = useCallback(() => onAssign(credential), [credential, onAssign]);
   const remove = useCallback(() => onRemove(credential), [credential, onRemove]);
   const accountLabel = credential.username ?? t("settings.general.browserCredentials.unreadable");
   return (
@@ -28,20 +35,41 @@ function CredentialRow({
       <View style={settingsStyles.rowContent}>
         <Text style={settingsStyles.rowTitle}>{accountLabel}</Text>
         <Text style={settingsStyles.rowHint}>{credential.scope.path}</Text>
-        {removalStatus === "error" ? (
+        {actionStatus?.status === "error" ? (
           <Text style={settingsStyles.rowError} accessibilityRole="alert">
-            {t("settings.general.browserCredentials.removeFailed")}
+            {t(
+              actionStatus.kind === "assign"
+                ? "settings.general.browserCredentials.assignFailed"
+                : "settings.general.browserCredentials.removeFailed",
+            )}
           </Text>
         ) : null}
       </View>
-      <Button variant="outline" size="sm" loading={removalStatus === "pending"} onPress={remove}>
+      {credential.scope.project === null ? (
+        <Button
+          variant="outline"
+          size="sm"
+          loading={actionStatus?.kind === "assign" && actionStatus.status === "pending"}
+          disabled={actionStatus?.status === "pending"}
+          onPress={assign}
+        >
+          {t("settings.general.browserCredentials.assign")}
+        </Button>
+      ) : null}
+      <Button
+        variant="outline"
+        size="sm"
+        loading={actionStatus?.kind === "remove" && actionStatus.status === "pending"}
+        disabled={actionStatus?.status === "pending"}
+        onPress={remove}
+      >
         {t("settings.general.browserCredentials.remove")}
       </Button>
     </View>
   );
 }
 
-export function BrowserCredentialsSection() {
+export function BrowserCredentialsSection({ project }: { project: DesktopBrowserProject }) {
   const { t } = useTranslation();
   const toast = useToast();
   const [state, dispatch] = useReducer(reduceBrowserCredentials, { status: "loading" });
@@ -57,7 +85,7 @@ export function BrowserCredentialsSection() {
       return;
     }
     try {
-      const result = await list();
+      const result = await list(project);
       if (loadRequestIdRef.current === requestId) {
         dispatch({ type: "loaded", result });
       }
@@ -66,7 +94,7 @@ export function BrowserCredentialsSection() {
         dispatch({ type: "failed" });
       }
     }
-  }, []);
+  }, [project]);
 
   useEffect(() => {
     void loadCredentials();
@@ -77,7 +105,10 @@ export function BrowserCredentialsSection() {
 
   const removeCredential = useCallback(
     async (credential: DesktopBrowserCredentialMetadata) => {
-      if (state.status !== "ready" || Object.values(state.removalsById).includes("pending")) {
+      if (
+        state.status !== "ready" ||
+        Object.values(state.actionsById).some((action) => action?.status === "pending")
+      ) {
         return;
       }
       const confirmed = await confirmDialog({
@@ -93,9 +124,12 @@ export function BrowserCredentialsSection() {
       if (!confirmed) {
         return;
       }
-      dispatch({ type: "removeStarted", id: credential.id });
+      dispatch({ type: "actionStarted", kind: "remove", id: credential.id });
       try {
-        const removed = await getDesktopHost()?.browser?.credentials?.remove(credential.id);
+        const removed = await getDesktopHost()?.browser?.credentials?.remove(
+          project,
+          credential.id,
+        );
         if (!removed) {
           throw new Error("Browser credential removal was rejected");
         }
@@ -105,7 +139,30 @@ export function BrowserCredentialsSection() {
         dispatch({ type: "removeFinished", id: credential.id, removed: false });
       }
     },
-    [state, t, toast],
+    [project, state, t, toast],
+  );
+
+  const assignCredential = useCallback(
+    async (credential: DesktopBrowserCredentialMetadata) => {
+      if (
+        state.status !== "ready" ||
+        Object.values(state.actionsById).some((action) => action?.status === "pending")
+      )
+        return;
+      dispatch({ type: "actionStarted", kind: "assign", id: credential.id });
+      try {
+        const assigned = await getDesktopHost()?.browser?.credentials?.assignProject(
+          project,
+          credential.id,
+        );
+        if (!assigned) throw new Error("Browser credential assignment was rejected");
+        dispatch({ type: "assignFinished", id: credential.id, assigned: true, project });
+        toast.show(t("settings.general.browserCredentials.assigned"), { variant: "success" });
+      } catch {
+        dispatch({ type: "assignFinished", id: credential.id, assigned: false, project });
+      }
+    },
+    [project, state, t, toast],
   );
 
   let content: ReactNode;
@@ -150,8 +207,9 @@ export function BrowserCredentialsSection() {
             key={credential.id}
             credential={credential}
             isFirst={false}
-            removalStatus={state.removalsById[credential.id]}
+            actionStatus={state.actionsById[credential.id]}
             onRemove={removeCredential}
+            onAssign={assignCredential}
           />
         ))}
       </>
@@ -172,18 +230,40 @@ export function BrowserCredentialsSection() {
         key={credential.id}
         credential={credential}
         isFirst={index === 0}
-        removalStatus={state.removalsById[credential.id]}
+        actionStatus={state.actionsById[credential.id]}
         onRemove={removeCredential}
+        onAssign={assignCredential}
       />
     ));
   }
 
   return (
-    <SettingsSection
-      title={t("settings.general.browserCredentials.title")}
-      info={t("settings.general.browserCredentials.description")}
-    >
-      <View style={settingsStyles.card}>{content}</View>
-    </SettingsSection>
+    <>
+      <SettingsSection
+        title={t("settings.general.browserCredentials.title")}
+        info={t("settings.general.browserCredentials.description")}
+      >
+        <View style={settingsStyles.card}>{content}</View>
+      </SettingsSection>
+      {state.status === "ready" && state.result.unassigned.length > 0 ? (
+        <SettingsSection
+          title={t("settings.general.browserCredentials.unassignedTitle")}
+          info={t("settings.general.browserCredentials.unassignedDescription")}
+        >
+          <View style={settingsStyles.card}>
+            {state.result.unassigned.map((credential, index) => (
+              <CredentialRow
+                key={credential.id}
+                credential={credential}
+                isFirst={index === 0}
+                actionStatus={state.actionsById[credential.id]}
+                onRemove={removeCredential}
+                onAssign={assignCredential}
+              />
+            ))}
+          </View>
+        </SettingsSection>
+      ) : null}
+    </>
   );
 }

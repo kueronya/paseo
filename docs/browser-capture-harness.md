@@ -30,7 +30,7 @@ It validates the compositor behavior that unit tests cannot see:
   It also crosses the production main-process IPC controller to save, reopen, fill, list, and
   remove a persisted credential, opens an anchored account offer by clicking a login field,
   reopens a dismissed offer by clicking the same focused field, fills a separate browser registered
-  to another workspace at the same path on a different hostname and port, and saves a corrected
+  to another workspace of the same project at the same path on a different hostname and port, and saves a corrected
   password retry after an account-first submission.
   Account-first fills stay bound to the submitted account, and read-only usernames
   remain saveable. Form replacement during input or focus must reject the fill and allow a retry.
@@ -62,7 +62,8 @@ To verify the production encrypted vault, set `PASEO_CAPTURE_HARNESS_CREDENTIAL_
 before running the same command. This mode fails if secure storage is unavailable. It uses a
 temporary user-data directory and checks that neither the saved file nor its decoded ciphertext
 contains the fixture secrets. Both modes reopen the vault from disk and verify that workspace
-sharing uses the same relative login path across origins and rejects different paths.
+sharing uses the same relative login path across origins within one project and rejects other
+projects and different paths.
 
 Run the shared browser profile fixture with:
 
@@ -71,9 +72,11 @@ PASEO_CAPTURE_HARNESS_GROUP=browser-profile npm run capture-harness --workspace=
 ```
 
 The browser profile group runs two Electron processes in sequence. It verifies that each
-renderer-side `did-attach` identity maps to the correct main-process guest, that two live
+renderer-side `dom-ready` identity maps to the correct main-process guest, that two live
 tabs share cookies and local storage through one persistent session, and that the data is
-still present after the first Electron process exits and the second starts.
+still present after the first Electron process exits and the second starts. It also verifies that
+two projects visiting the same URL have separate cookies and local storage, and that clearing
+one project's browser data preserves the other project's data.
 
 The automation group uses a real guest webview to verify the page-side ref contract:
 ARIA-like snapshot text includes headings, static text, and controls; refs survive

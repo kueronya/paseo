@@ -1,4 +1,19 @@
+import { createHash } from "node:crypto";
+import type { BrowserProject } from "./browser-project.js";
+
 export const PASEO_BROWSER_PROFILE_PARTITION = "persist:paseo-browser";
+const PROJECT_PROFILE_PREFIX = "persist:paseo-browser-project-";
+
+export function getProjectBrowserPartition(project: BrowserProject): string {
+  const identity = JSON.stringify([project.serverId, project.projectId]);
+  return `${PROJECT_PROFILE_PREFIX}${createHash("sha256").update(identity).digest("hex")}`;
+}
+
+export function isProjectBrowserPartition(partition: string | undefined): boolean {
+  return (
+    typeof partition === "string" && /^persist:paseo-browser-project-[a-f0-9]{64}$/.test(partition)
+  );
+}
 const LEGACY_BROWSER_ID_PATTERN =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|\d{13,}-[0-9a-f]+)$/i;
 const MAX_LEGACY_BROWSER_PROFILES = 1000;

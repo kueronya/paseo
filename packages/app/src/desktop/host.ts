@@ -139,7 +139,13 @@ export interface DesktopBrowserNewTabRequestEvent {
   url: string;
 }
 
+export interface DesktopBrowserProject {
+  serverId: string;
+  projectId: string;
+}
+
 export interface DesktopAttachedBrowserRegistration {
+  project: DesktopBrowserProject;
   browserId: string;
   workspaceId: string;
   webContentsId: number;
@@ -148,6 +154,7 @@ export interface DesktopAttachedBrowserRegistration {
 export interface DesktopBrowserCredentialMetadata {
   id: string;
   scope: {
+    project: DesktopBrowserProject | null;
     kind: "origin" | "service";
     key: string;
     label: string;
@@ -163,19 +170,21 @@ export interface DesktopBrowserCredentialListResult {
   available: boolean;
   reason: "encryption-unavailable" | "insecure-linux-store" | null;
   credentials: DesktopBrowserCredentialMetadata[];
+  unassigned: DesktopBrowserCredentialMetadata[];
 }
 
 export interface DesktopBrowserCredentialsBridge {
   fillOffer(input: { offerId: string; credentialId: string }): Promise<boolean>;
   respondToSave(input: { requestId: string; save: boolean }): Promise<boolean>;
   dismiss(input: { offerId: string } | { requestId: string }): Promise<boolean>;
-  list(): Promise<DesktopBrowserCredentialListResult>;
-  remove(id: string): Promise<boolean>;
+  list(project: DesktopBrowserProject): Promise<DesktopBrowserCredentialListResult>;
+  remove(project: DesktopBrowserProject, id: string): Promise<boolean>;
+  assignProject(project: DesktopBrowserProject, id: string): Promise<boolean>;
 }
 
 export interface DesktopBrowserBridge {
   setShortcutPolicy?: (input: BrowserKeyboardPolicy) => Promise<void>;
-  readonly profilePartition?: string;
+  getProfilePartition?: (project: DesktopBrowserProject) => Promise<string>;
   registerAttachedBrowser?: (input: DesktopAttachedBrowserRegistration) => Promise<void>;
   unregisterWorkspaceBrowser?: (browserId: string) => Promise<void>;
   setWorkspaceActiveBrowser?: (input: {
@@ -184,7 +193,7 @@ export interface DesktopBrowserBridge {
   }) => Promise<void>;
   focus?: (browserId: string) => Promise<boolean>;
   openDevTools?: (browserId: string) => Promise<unknown>;
-  clearProfile?: (legacyBrowserIds: string[]) => Promise<void>;
+  clearProfile?: (project: DesktopBrowserProject) => Promise<void>;
   executeAutomationCommand?: (
     request: BrowserAutomationExecuteRequest,
   ) => Promise<BrowserAutomationExecuteResponse["payload"]>;

@@ -5,6 +5,7 @@ import {
   getPaseoBrowserProfileSessions,
   listPaseoBrowserProfileGuests,
   readLegacyPaseoBrowserIds,
+  getProjectBrowserPartition,
 } from "./browser-profile.js";
 
 class FakeProfileSession {
@@ -66,6 +67,15 @@ class FakeWebContents extends FakeLiveGuest {
 }
 
 describe("listPaseoBrowserProfileGuests", () => {
+  test("uses stable, distinct profile partitions for each project and host", () => {
+    const project = { serverId: "host-a", projectId: "project-a" };
+    const partition = getProjectBrowserPartition(project);
+    expect(getProjectBrowserPartition({ ...project })).toBe(partition);
+    expect(getProjectBrowserPartition({ ...project, projectId: "project-b" })).not.toBe(partition);
+    expect(getProjectBrowserPartition({ ...project, serverId: "host-b" })).not.toBe(partition);
+    expect(partition).toMatch(/^persist:paseo-browser-project-[a-f0-9]{64}$/);
+  });
+
   test("returns every live webview and popup in the shared profile", () => {
     const profileSession = {};
     const firstWindowGuest = new FakeWebContents(1, profileSession, "webview");

@@ -87,9 +87,15 @@ export function registerBrowserCredentials(input: {
   ipcMain.handle("paseo:browser-credentials:dismiss", (event, rawInput: unknown) =>
     credentials.dismiss(event.sender.id, rawInput),
   );
-  ipcMain.handle("paseo:browser-credentials:list", () => credentials.list());
-  ipcMain.handle("paseo:browser-credentials:remove", (_event, id: unknown) =>
-    credentials.remove(id),
+  ipcMain.handle("paseo:browser-credentials:list", (_event, project: unknown) =>
+    credentials.list(project),
+  );
+  ipcMain.handle("paseo:browser-credentials:remove", (_event, project: unknown, id: unknown) =>
+    credentials.remove(project, id),
+  );
+  ipcMain.handle(
+    "paseo:browser-credentials:assign-project",
+    (_event, project: unknown, id: unknown) => credentials.assignProject(project, id),
   );
   return credentials;
 }

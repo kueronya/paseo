@@ -2,6 +2,7 @@ import {
   getDesktopHost,
   type DesktopAttachedBrowserRegistration,
   type DesktopBrowserBridge,
+  type DesktopBrowserProject,
 } from "@/desktop/host";
 import type { BrowserViewport } from "@/desktop/browser/store";
 import { WEB_SURFACE_PLANE } from "@/lib/overlay-root";
@@ -22,24 +23,19 @@ interface BrowserWebviewElement extends HTMLElement {
 }
 
 interface BrowserWebviewIdentity {
+  project: DesktopBrowserProject;
   browserId: string;
   workspaceId: string;
 }
 
 export interface BrowserWebviewProfileHost {
-  profilePartition: string;
   registerAttachedBrowser(input: DesktopAttachedBrowserRegistration): Promise<void>;
 }
 
 function isAttachedBrowserBridge(
   browser: DesktopBrowserBridge | undefined,
 ): browser is BrowserWebviewProfileHost {
-  return (
-    browser !== undefined &&
-    typeof browser.profilePartition === "string" &&
-    browser.profilePartition.startsWith("persist:") &&
-    typeof browser.registerAttachedBrowser === "function"
-  );
+  return browser !== undefined && typeof browser.registerAttachedBrowser === "function";
 }
 
 function getBrowserBridge(override?: BrowserWebviewProfileHost): BrowserWebviewProfileHost {
@@ -58,12 +54,13 @@ function registerBrowserWhenAttached(
   identity: BrowserWebviewIdentity,
   browser: BrowserWebviewProfileHost,
 ): void {
-  // Reparenting a webview can replace its guest WebContents without replacing
-  // this DOM element, so every attachment needs a fresh main-process registration.
-  webview.addEventListener("did-attach", () => {
+  // getWebContentsId can still throw during did-attach. Wait for dom-ready,
+  // including after reparenting replaces the guest behind this DOM element.
+  webview.addEventListener("dom-ready", () => {
     const webContentsId = webview.getWebContentsId();
     void browser
       .registerAttachedBrowser({
+        project: identity.project,
         browserId: identity.browserId,
         workspaceId: identity.workspaceId,
         webContentsId,
@@ -296,6 +293,8 @@ export function presentBrowserWebview(
 export function prepareBrowserWebview(
   webview: HTMLElement,
   input: {
+    project: DesktopBrowserProject;
+    profilePartition: string;
     browserId: string;
     workspaceId: string;
     initialUrl?: string | null;
@@ -304,7 +303,7 @@ export function prepareBrowserWebview(
 ): void {
   const browser = getBrowserBridge(input.profileHost);
   webview.setAttribute(BROWSER_ID_ATTRIBUTE, input.browserId);
-  webview.setAttribute("partition", browser.profilePartition);
+  webview.setAttribute("partition", input.profilePartition);
   webview.setAttribute("allowpopups", "true");
   webview.setAttribute("spellcheck", "false");
   webview.setAttribute("autosize", "on");
@@ -315,6 +314,8 @@ export function prepareBrowserWebview(
 }
 
 export function ensureResidentBrowserWebview(input: {
+  project: DesktopBrowserProject;
+  profilePartition: string;
   browserId: string;
   workspaceId: string;
   url: string;
@@ -329,7 +330,11 @@ export function ensureResidentBrowserWebview(input: {
     return null;
   }
 
-  const resident = residentWebviewsByBrowserId.get(browserId) ?? null;
+  let resident = residentWebviewsByBrowserId.get(browserId) ?? null;
+  if (resident && resident.getAttribute("partition") !== input.profilePartition) {
+    removeResidentBrowserWebview(browserId);
+    resident = null;
+  }
   if (resident?.isConnected) {
     releaseResidentBrowserWebview(browserId, resident);
     return resident;
@@ -345,6 +350,8 @@ export function ensureResidentBrowserWebview(input: {
 
   const webview = ownerDocument.createElement("webview") as BrowserWebviewElement;
   prepareBrowserWebview(webview, {
+    project: input.project,
+    profilePartition: input.profilePartition,
     browserId,
     workspaceId: input.workspaceId,
     initialUrl: input.url,

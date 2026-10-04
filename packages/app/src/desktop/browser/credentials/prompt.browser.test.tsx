@@ -107,6 +107,7 @@ describe("browser credential prompt", () => {
     window.paseoDesktop = {
       browser: {
         credentials: {
+          assignProject: vi.fn(),
           fillOffer,
           respondToSave: vi.fn(),
           dismiss: vi.fn().mockResolvedValue(true),
@@ -181,6 +182,7 @@ describe("browser credential prompt", () => {
     window.paseoDesktop = {
       browser: {
         credentials: {
+          assignProject: vi.fn(),
           dismiss,
           fillOffer: vi.fn(),
           respondToSave: vi.fn(),
@@ -218,6 +220,7 @@ describe("browser credential prompt", () => {
     window.paseoDesktop = {
       browser: {
         credentials: {
+          assignProject: vi.fn(),
           fillOffer: vi.fn(),
           respondToSave,
           dismiss: vi.fn(),

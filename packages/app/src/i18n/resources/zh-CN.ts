@@ -2047,17 +2047,24 @@ export const zhCN: TranslationResources = {
       browserData: {
         title: "浏览器数据",
         siteData: "Cookie 和网站数据",
-        description: "浏览器标签页在 Paseo 中共享登录状态和网站数据。",
+        description: "此项目的浏览器标签页共享 Cookie 和网站数据",
         clear: "清除浏览器数据",
         clearing: "正在清除...",
         confirmTitle: "清除浏览器数据？",
-        confirmMessage: "网站帐号将退出登录，打开的浏览器标签页将重新加载。",
+        confirmMessage: "此项目的网站将退出登录，其打开的标签页将重新加载。已保存的凭据将保留。",
         success: "浏览器数据已清除。",
         error: "无法清除浏览器数据。",
       },
       browserCredentials: {
+        unassignedTitle: "未分配项目的凭据",
+        unassignedDescription: "这些凭据在项目隔离之前保存。请将每个账户分配到需要使用它的项目。",
+        assign: "分配到此项目",
+        assigned: "凭据已分配到此项目",
+        assignFailed: "无法分配凭据",
+
         title: "已保存的浏览器凭据",
-        description: "凭据在此计算机的各个工作区之间共享，仅在相对路径与保存的路径完全匹配时提供。",
+        description:
+          "凭据仅在此计算机上同一项目的工作区之间共享，并在相对路径与保存的路径完全匹配时提供。",
         loading: "正在加载已保存的凭据…",
         loadFailed: "无法加载已保存的凭据。",
         unavailable: "凭据存储不可用",
