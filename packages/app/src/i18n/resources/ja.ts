@@ -3,6 +3,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ja: TranslationResources = {
   workspaceWindows: {
+    settingsTitle: "コンパニオンウィンドウ",
+    raiseOnFocus: "Paseo にフォーカスしたときに前面に表示",
     unsupportedPanel: "このパネルはワークスペースのウィンドウに移動できません。",
     moveTab: "タブをウィンドウに移動",
     movePane: "ペインをウィンドウに移動",

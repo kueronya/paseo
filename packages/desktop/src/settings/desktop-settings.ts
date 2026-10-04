@@ -8,6 +8,9 @@ import type { AppReleaseChannel } from "../features/auto-updater.js";
 
 export interface DesktopSettings {
   releaseChannel: AppReleaseChannel;
+  workspaceWindows: {
+    raiseOnFocus: boolean;
+  };
   notifications: {
     playSound: boolean;
   };
@@ -19,6 +22,7 @@ export interface DesktopSettings {
 
 interface DesktopSettingsPatch {
   releaseChannel?: AppReleaseChannel;
+  workspaceWindows?: Partial<DesktopSettings["workspaceWindows"]>;
   notifications?: Partial<DesktopSettings["notifications"]>;
   daemon?: Partial<DesktopSettings["daemon"]>;
 }
@@ -31,6 +35,7 @@ export interface DesktopSettingsStore {
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   releaseChannel: "stable",
+  workspaceWindows: { raiseOnFocus: false },
   notifications: {
     playSound: true,
   },
@@ -43,6 +48,12 @@ export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
 const DESKTOP_SETTINGS_FILENAME = "desktop-settings.json";
 
 const ReleaseChannelSchema = z.enum(["stable", "beta"]);
+
+const WorkspaceWindowsSchema = z
+  .looseObject({
+    raiseOnFocus: z.boolean().catch(DEFAULT_DESKTOP_SETTINGS.workspaceWindows.raiseOnFocus),
+  })
+  .catch(() => ({ ...DEFAULT_DESKTOP_SETTINGS.workspaceWindows }));
 
 const NotificationsSchema = z
   .looseObject({
@@ -60,6 +71,7 @@ const DaemonSchema = z
 const DesktopSettingsSchema = z
   .looseObject({
     releaseChannel: ReleaseChannelSchema.catch(DEFAULT_DESKTOP_SETTINGS.releaseChannel),
+    workspaceWindows: WorkspaceWindowsSchema,
     notifications: NotificationsSchema,
     daemon: DaemonSchema,
   })
@@ -106,6 +118,7 @@ function isNodeError(error: unknown): error is NodeJS.ErrnoException {
 function buildDefaultSettings(): StoredDesktopSettings {
   return {
     releaseChannel: DEFAULT_DESKTOP_SETTINGS.releaseChannel,
+    workspaceWindows: { ...DEFAULT_DESKTOP_SETTINGS.workspaceWindows },
     notifications: { ...DEFAULT_DESKTOP_SETTINGS.notifications },
     daemon: { ...DEFAULT_DESKTOP_SETTINGS.daemon },
   };
@@ -125,6 +138,7 @@ function buildDefaultDocument(): PersistedDesktopSettingsDocument {
 function toDesktopSettings(stored: StoredDesktopSettings): DesktopSettings {
   return {
     releaseChannel: stored.releaseChannel,
+    workspaceWindows: { raiseOnFocus: stored.workspaceWindows.raiseOnFocus },
     notifications: { playSound: stored.notifications.playSound },
     daemon: {
       manageBuiltInDaemon: stored.daemon.manageBuiltInDaemon,
@@ -142,6 +156,11 @@ function coerceDesktopSettingsPatch(input: unknown): DesktopSettingsPatch {
   const releaseChannel = coerceReleaseChannel(input.releaseChannel);
   if (releaseChannel) {
     patch.releaseChannel = releaseChannel;
+  }
+
+  if (isRecord(input.workspaceWindows)) {
+    const raiseOnFocus = coerceBoolean(input.workspaceWindows.raiseOnFocus);
+    if (raiseOnFocus !== null) patch.workspaceWindows = { raiseOnFocus };
   }
 
   if (isRecord(input.notifications)) {
@@ -197,6 +216,7 @@ function mergeDesktopSettings(
   return {
     ...current,
     releaseChannel: patch.releaseChannel ?? current.releaseChannel,
+    workspaceWindows: { ...current.workspaceWindows, ...patch.workspaceWindows },
     notifications: { ...current.notifications, ...patch.notifications },
     daemon: { ...current.daemon, ...patch.daemon },
   };

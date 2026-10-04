@@ -1,5 +1,7 @@
 export const en = {
   workspaceWindows: {
+    settingsTitle: "Companion windows",
+    raiseOnFocus: "Bring to front when Paseo gains focus",
     unsupportedPanel: "This panel cannot be moved to a workspace window.",
     moveTab: "Move tab to window",
     movePane: "Move pane to window",

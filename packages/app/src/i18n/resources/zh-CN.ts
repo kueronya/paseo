@@ -3,6 +3,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
   workspaceWindows: {
+    settingsTitle: "伴随窗口",
+    raiseOnFocus: "Paseo 获得焦点时置于前台",
     unsupportedPanel: "此面板无法移至工作区窗口。",
     moveTab: "将标签页移至窗口",
     movePane: "将面板移至窗口",

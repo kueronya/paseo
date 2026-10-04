@@ -59,6 +59,38 @@ describe("desktop-settings", () => {
     expect(files).toEqual(["desktop-settings.json"]);
   });
 
+  it("defaults companion refocusing off for new and existing settings", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+    const fresh = await createDesktopSettingsStore({ userDataPath }).get();
+    expect(fresh.workspaceWindows.raiseOnFocus).toBe(false);
+
+    await writeFile(
+      settingsFilePath(userDataPath),
+      JSON.stringify({
+        version: 1,
+        settings: { releaseChannel: "beta" },
+      }),
+    );
+    const existing = await createDesktopSettingsStore({ userDataPath }).get();
+    expect(existing.workspaceWindows.raiseOnFocus).toBe(false);
+    expect(existing.releaseChannel).toBe("beta");
+  });
+
+  it("persists enabling and disabling companion refocusing across restarts", async () => {
+    const userDataPath = await createTempUserDataDir();
+    directories.add(userDataPath);
+    await createDesktopSettingsStore({ userDataPath }).patch({
+      workspaceWindows: { raiseOnFocus: true },
+    });
+    const restarted = createDesktopSettingsStore({ userDataPath });
+    expect((await restarted.get()).workspaceWindows.raiseOnFocus).toBe(true);
+    await restarted.patch({ workspaceWindows: { raiseOnFocus: false } });
+    expect(
+      (await createDesktopSettingsStore({ userDataPath }).get()).workspaceWindows.raiseOnFocus,
+    ).toBe(false);
+  });
+
   it("coerces invalid persisted values back to safe defaults", async () => {
     const userDataPath = await createTempUserDataDir();
     directories.add(userDataPath);
@@ -68,6 +100,7 @@ describe("desktop-settings", () => {
         version: 1,
         settings: {
           releaseChannel: "nightly",
+          workspaceWindows: { raiseOnFocus: "true" },
           daemon: {
             manageBuiltInDaemon: "sometimes",
             keepRunningAfterQuit: false,
@@ -80,6 +113,7 @@ describe("desktop-settings", () => {
     const settings = await store.get();
 
     expect(settings).toEqual({
+      workspaceWindows: { raiseOnFocus: false },
       releaseChannel: "stable",
       notifications: { playSound: true },
       daemon: {
@@ -102,6 +136,7 @@ describe("desktop-settings", () => {
     const files = await readdir(userDataPath);
 
     expect(next).toEqual({
+      workspaceWindows: { raiseOnFocus: false },
       releaseChannel: "beta",
       notifications: { playSound: true },
       daemon: {
@@ -269,6 +304,7 @@ describe("desktop-settings", () => {
     });
 
     expect(migrated).toEqual({
+      workspaceWindows: { raiseOnFocus: false },
       releaseChannel: "beta",
       notifications: { playSound: true },
       daemon: {
@@ -314,6 +350,7 @@ describe("desktop-settings", () => {
     expect(persisted.futureDocumentKey).toBe("kept");
     expect(persisted.settings.releaseChannel).toBe("beta");
     expect(next).toEqual({
+      workspaceWindows: { raiseOnFocus: false },
       releaseChannel: "beta",
       notifications: { playSound: false },
       daemon: { manageBuiltInDaemon: true, keepRunningAfterQuit: false },

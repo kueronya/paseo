@@ -3,6 +3,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ru: TranslationResources = {
   workspaceWindows: {
+    settingsTitle: "Дополнительные окна",
+    raiseOnFocus: "Выводить на передний план при фокусе на Paseo",
     unsupportedPanel: "Эту панель нельзя переместить в окно рабочего пространства.",
     moveTab: "Переместить вкладку в окно",
     movePane: "Переместить панель в окно",

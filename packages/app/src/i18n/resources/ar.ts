@@ -3,6 +3,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ar: TranslationResources = {
   workspaceWindows: {
+    settingsTitle: "النوافذ المرافقة",
+    raiseOnFocus: "إظهارها في المقدمة عند التركيز على Paseo",
     unsupportedPanel: "لا يمكن نقل هذه اللوحة إلى نافذة مساحة العمل.",
     moveTab: "نقل علامة التبويب إلى نافذة",
     movePane: "نقل اللوحة إلى نافذة",
