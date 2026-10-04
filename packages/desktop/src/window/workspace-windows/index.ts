@@ -87,6 +87,16 @@ export function registerWorkspaceWindows(input: {
     const key = `${ownerId}:${options.windowId}`;
     if (!observedOwners.has(ownerId)) {
       observedOwners.add(ownerId);
+      owner.on("focus", () => {
+        const visibleCompanions = [...companions.values()]
+          .filter(
+            (entry) =>
+              entry.owner === owner && entry.window.isVisible() && !entry.window.isMinimized(),
+          )
+          .sort((a, b) => Number(a.windowId) - Number(b.windowId))
+          .map((entry) => entry.window);
+        if (visibleCompanions.length > 0) raiseWorkspaceWindows([owner, ...visibleCompanions]);
+      });
       owner.once("closed", () => {
         for (const entry of companions.values())
           if (entry.owner === owner && !entry.window.isDestroyed()) entry.window.destroy();
