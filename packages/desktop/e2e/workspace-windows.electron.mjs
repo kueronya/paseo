@@ -87,7 +87,7 @@ async function moveNativePointer(inspectorPort, point, button, expectedWindowHan
   nativePointer(native.point, button, native.display, expectedWindowHandle);
 }
 
-async function runRefocusRegression({ page, inspectorPort }) {
+async function runRefocusRegression({ page, inspectorPort, enabled }) {
   const windows = await nativeWindows(inspectorPort);
   const first = windows.find((win) => win.id === "1");
   // An unrelated native window covers the companions without changing workspaces.
@@ -125,7 +125,11 @@ async function runRefocusRegression({ page, inspectorPort }) {
       .poll(async () => (await nativeWindows(inspectorPort)).find((win) => win.focused)?.id)
       .toBe("main");
     if (process.platform === "win32") {
-      await expect.poll(order, { timeout: 15000 }).toEqual(["main", "1", "2", "cover"]);
+      if (enabled) {
+        await expect.poll(order, { timeout: 15000 }).toEqual(["main", "1", "2", "cover"]);
+      } else {
+        await expect.poll(() => order().slice(0, 2)).toEqual(["main", "cover"]);
+      }
     }
   } finally {
     await evaluateMain(
@@ -133,6 +137,53 @@ async function runRefocusRegression({ page, inspectorPort }) {
       `process.mainModule.require('electron').BrowserWindow.fromId(${cover.id}).destroy()`,
     );
   }
+}
+
+async function runRefocusSettingsRegression({ page, inspectorPort, artifactDir }) {
+  const readPreference = () =>
+    page.evaluate(
+      async () =>
+        (await window.paseoDesktop.invoke("get_desktop_settings")).workspaceWindows.raiseOnFocus,
+    );
+  const openSettings = async () => {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page
+      .locator('[data-testid="settings-sidebar"]:visible')
+      .getByRole("button", { name: "General", exact: true })
+      .click();
+  };
+  const closeSettings = async () => {
+    await page.locator('[data-testid="settings-back-to-workspace"]:visible').click();
+    await page.waitForFunction(() => !location.pathname.startsWith("/settings"));
+  };
+  const toggle = page.getByTestId("settings-workspace-windows-raise-on-focus").getByRole("switch");
+  assert.equal(await readPreference(), false, "Companion refocusing defaults off");
+  await runRefocusRegression({ page, inspectorPort, enabled: false });
+  await openSettings();
+  await expect(toggle).not.toBeChecked();
+  await toggle.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(artifactDir, "companion-refocus-setting-off.png") });
+  await toggle.click();
+  await expect.poll(readPreference).toBe(true);
+  await expect(toggle).toBeEnabled();
+  await closeSettings();
+  await page.reload();
+  await openSettings();
+  await expect(toggle).toBeChecked({ timeout: 90000 });
+  await closeSettings();
+  await runRefocusRegression({ page, inspectorPort, enabled: true });
+  await openSettings();
+  await toggle.click();
+  await expect.poll(readPreference).toBe(false);
+  await expect(toggle).toBeEnabled();
+  await closeSettings();
+  await runRefocusRegression({ page, inspectorPort, enabled: false });
+  // Leave refocusing enabled for the hidden-companion checks later in the journey.
+  await openSettings();
+  await toggle.click();
+  await expect.poll(readPreference).toBe(true);
+  await expect(toggle).toBeEnabled();
+  await closeSettings();
 }
 
 async function beginNativeTabDrag(source, tabName, inspectorPort) {
@@ -403,8 +454,14 @@ async function runWorkspaceWindowsJourney({
   await first.screenshot({ path: path.join(artifactDir, "companion-explorer.png") });
   await explorerToggle(first).click();
   await explorerToggle(second).click();
-  await runRefocusRegression({ page, inspectorPort });
   await runDragFeedback({ page, first, second, browser, inspectorPort, artifactDir });
+  // Finish native drags before reloading the main renderer for settings persistence.
+  // The covering window must share the normal window level with the companions.
+  await evaluateMain(
+    inspectorPort,
+    "process.mainModule.require('electron').BrowserWindow.getAllWindows().forEach(win => win.setAlwaysOnTop(false))",
+  );
+  await runRefocusSettingsRegression({ page, inspectorPort, artifactDir });
   await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("main"));
   await page.getByTestId(`sidebar-workspace-row-${serverId}:${workspaceIds[1]}`).click();
   await expect.poll(() => visible("1")).toBe(false);

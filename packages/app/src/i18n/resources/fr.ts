@@ -3,6 +3,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
   workspaceWindows: {
+    settingsTitle: "Fenêtres complémentaires",
+    raiseOnFocus: "Mettre au premier plan lorsque Paseo reçoit le focus",
     unsupportedPanel:
       "Ce panneau ne peut pas être déplacé vers une fenêtre de l’espace de travail.",
     moveTab: "Déplacer l’onglet vers une fenêtre",

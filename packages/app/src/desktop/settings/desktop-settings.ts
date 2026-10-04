@@ -13,6 +13,9 @@ const DESKTOP_SETTINGS_QUERY_KEY = ["desktop-settings"] as const;
 
 export interface DesktopSettings {
   releaseChannel: ReleaseChannel;
+  workspaceWindows: {
+    raiseOnFocus: boolean;
+  };
   notifications: {
     playSound: boolean;
   };
@@ -24,12 +27,14 @@ export interface DesktopSettings {
 
 export interface DesktopSettingsPatch {
   releaseChannel?: ReleaseChannel;
+  workspaceWindows?: Partial<DesktopSettings["workspaceWindows"]>;
   notifications?: Partial<DesktopSettings["notifications"]>;
   daemon?: Partial<DesktopSettings["daemon"]>;
 }
 
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   releaseChannel: "stable",
+  workspaceWindows: { raiseOnFocus: false },
   notifications: {
     playSound: true,
   },
@@ -151,11 +156,18 @@ export async function migrateLegacyDesktopSettings(input: {
 
 function parseDesktopSettings(raw: unknown): DesktopSettings {
   const record = isRecord(raw) ? raw : {};
+  const workspaceWindows = isRecord(record.workspaceWindows) ? record.workspaceWindows : {};
   const notifications = isRecord(record.notifications) ? record.notifications : {};
   const daemon = isRecord(record.daemon) ? record.daemon : {};
 
   return {
     releaseChannel: record.releaseChannel === "beta" ? "beta" : "stable",
+    workspaceWindows: {
+      raiseOnFocus:
+        typeof workspaceWindows.raiseOnFocus === "boolean"
+          ? workspaceWindows.raiseOnFocus
+          : DEFAULT_DESKTOP_SETTINGS.workspaceWindows.raiseOnFocus,
+    },
     notifications: {
       playSound:
         typeof notifications.playSound === "boolean"
@@ -181,6 +193,7 @@ function mergeDesktopSettings(
 ): DesktopSettings {
   return {
     releaseChannel: updates.releaseChannel ?? current.releaseChannel,
+    workspaceWindows: { ...current.workspaceWindows, ...updates.workspaceWindows },
     notifications: {
       ...current.notifications,
       ...updates.notifications,
@@ -195,6 +208,7 @@ function mergeDesktopSettings(
 function normalizePatch(updates: DesktopSettingsPatch): Record<string, unknown> {
   return {
     ...(updates.releaseChannel ? { releaseChannel: updates.releaseChannel } : {}),
+    ...(updates.workspaceWindows ? { workspaceWindows: updates.workspaceWindows } : {}),
     ...(updates.notifications ? { notifications: updates.notifications } : {}),
     ...(updates.daemon ? { daemon: updates.daemon } : {}),
   };

@@ -3,6 +3,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ptBR: TranslationResources = {
   workspaceWindows: {
+    settingsTitle: "Janelas auxiliares",
+    raiseOnFocus: "Trazer para frente quando o Paseo receber o foco",
     unsupportedPanel: "Este painel não pode ser movido para uma janela do espaço de trabalho.",
     moveTab: "Mover aba para janela",
     movePane: "Mover painel para janela",

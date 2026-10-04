@@ -1,5 +1,7 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import { z } from "zod";
+import log from "electron-log/main";
+import { getDesktopSettingsStore } from "../../settings/desktop-settings-electron.js";
 import { SharedWindowStates } from "./shared-state.js";
 import { registerWorkspaceWindowDrag } from "./drag.js";
 import { raiseWorkspaceWindows } from "./stacking.js";
@@ -87,15 +89,22 @@ export function registerWorkspaceWindows(input: {
     const key = `${ownerId}:${options.windowId}`;
     if (!observedOwners.has(ownerId)) {
       observedOwners.add(ownerId);
-      owner.on("focus", () => {
-        const visibleCompanions = [...companions.values()]
-          .filter(
-            (entry) =>
-              entry.owner === owner && entry.window.isVisible() && !entry.window.isMinimized(),
-          )
-          .sort((a, b) => Number(a.windowId) - Number(b.windowId))
-          .map((entry) => entry.window);
-        if (visibleCompanions.length > 0) raiseWorkspaceWindows([owner, ...visibleCompanions]);
+      owner.on("focus", async () => {
+        try {
+          const settings = await getDesktopSettingsStore().get();
+          if (!settings.workspaceWindows.raiseOnFocus || owner.isDestroyed() || !owner.isFocused())
+            return;
+          const visibleCompanions = [...companions.values()]
+            .filter(
+              (entry) =>
+                entry.owner === owner && entry.window.isVisible() && !entry.window.isMinimized(),
+            )
+            .sort((a, b) => Number(a.windowId) - Number(b.windowId))
+            .map((entry) => entry.window);
+          if (visibleCompanions.length > 0) raiseWorkspaceWindows([owner, ...visibleCompanions]);
+        } catch (error) {
+          log.error("Failed to load companion window focus preference", error);
+        }
       });
       owner.once("closed", () => {
         for (const entry of companions.values())

@@ -3,6 +3,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const ko: TranslationResources = {
   workspaceWindows: {
+    settingsTitle: "보조 창",
+    raiseOnFocus: "Paseo에 포커스를 맞추면 맨 앞으로 가져오기",
     unsupportedPanel: "이 패널은 작업 공간 창으로 이동할 수 없습니다.",
     moveTab: "탭을 창으로 이동",
     movePane: "창으로 패널 이동",

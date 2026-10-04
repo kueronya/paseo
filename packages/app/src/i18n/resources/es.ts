@@ -3,6 +3,8 @@ import { pluginSettings } from "./plugin-settings";
 
 export const es: TranslationResources = {
   workspaceWindows: {
+    settingsTitle: "Ventanas auxiliares",
+    raiseOnFocus: "Traer al frente cuando Paseo reciba el foco",
     unsupportedPanel: "Este panel no se puede mover a una ventana del espacio de trabajo.",
     moveTab: "Mover pestaña a ventana",
     movePane: "Mover panel a ventana",
