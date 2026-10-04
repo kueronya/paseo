@@ -25,7 +25,6 @@ const attachedBrowsers: Array<{
   webContentsId: number;
 }> = [];
 const profileHost: BrowserWebviewProfileHost = {
-  profilePartition: "persist:paseo-browser",
   registerAttachedBrowser: async (input) => {
     attachedBrowsers.push(input);
   },
@@ -36,14 +35,24 @@ function ensureTestBrowser(input: {
   workspaceId: string;
   url: string;
 }): HTMLElement | null {
-  return ensureResidentBrowserWebview({ ...input, profileHost });
+  return ensureResidentBrowserWebview({
+    ...input,
+    profileHost,
+    project: { serverId: "host-1", projectId: "project-1" },
+    profilePartition: "persist:paseo-browser-project-test",
+  });
 }
 
 function prepareTestBrowser(
   webview: HTMLElement,
   input: { browserId: string; workspaceId: string; initialUrl?: string | null },
 ): void {
-  prepareBrowserWebview(webview, { ...input, profileHost });
+  prepareBrowserWebview(webview, {
+    ...input,
+    profileHost,
+    project: { serverId: "host-1", projectId: "project-1" },
+    profilePartition: "persist:paseo-browser-project-test",
+  });
 }
 
 function residentHost(): HTMLElement {
@@ -214,7 +223,7 @@ describe("resident browser webviews", () => {
     expect(webview).not.toBeNull();
     expect(webview?.isConnected).toBe(true);
     expect(webview?.getAttribute("data-paseo-browser-id")).toBe("browser-agent");
-    expect(webview?.getAttribute("partition")).toBe("persist:paseo-browser");
+    expect(webview?.getAttribute("partition")).toBe("persist:paseo-browser-project-test");
     expect((webview as HTMLUnknownElement & { src?: string })?.src).toContain(
       "https://example.com",
     );
@@ -241,12 +250,25 @@ describe("resident browser webviews", () => {
 
     firstWebview.dispatchEvent(new Event("did-attach"));
     secondWebview.dispatchEvent(new Event("did-attach"));
+    expect(attachedBrowsers).toEqual([]);
+    firstWebview.dispatchEvent(new Event("dom-ready"));
+    secondWebview.dispatchEvent(new Event("dom-ready"));
 
-    expect(firstWebview.getAttribute("partition")).toBe("persist:paseo-browser");
-    expect(secondWebview.getAttribute("partition")).toBe("persist:paseo-browser");
+    expect(firstWebview.getAttribute("partition")).toBe("persist:paseo-browser-project-test");
+    expect(secondWebview.getAttribute("partition")).toBe("persist:paseo-browser-project-test");
     expect(attachedBrowsers).toEqual([
-      { browserId: "browser-first", workspaceId: "workspace-a", webContentsId: 101 },
-      { browserId: "browser-second", workspaceId: "workspace-b", webContentsId: 202 },
+      {
+        project: { serverId: "host-1", projectId: "project-1" },
+        browserId: "browser-first",
+        workspaceId: "workspace-a",
+        webContentsId: 101,
+      },
+      {
+        project: { serverId: "host-1", projectId: "project-1" },
+        browserId: "browser-second",
+        workspaceId: "workspace-b",
+        webContentsId: 202,
+      },
     ]);
   });
 

@@ -12,6 +12,7 @@ import type {
 } from "./vault.js";
 
 const scope = {
+  project: { serverId: "host-1", projectId: "project-1" },
   kind: "origin" as const,
   key: "http://web--branch--project.localhost:6767",
   label: "web--branch--project.localhost:6767",
@@ -60,6 +61,9 @@ function createVault(overrides: Partial<BrowserCredentialVault> = {}): {
     async markUsed(id) {
       state.markedIds.push(id);
     },
+    async assignProject() {
+      return false;
+    },
     async remove(id) {
       state.removals.push(id);
       return false;
@@ -89,6 +93,7 @@ function createHarness(
 ) {
   const registry = new PaseoBrowserWebviewRegistry();
   registry.registerWebContents({
+    project: { serverId: "host-1", projectId: "project-1" },
     webContentsId: 7,
     browserId: "browser-1",
     hostWebContentsId: 10,
@@ -166,6 +171,29 @@ async function waitForGuestMessage(
 }
 
 describe("browser credential controller", () => {
+  it("rejects an outstanding fill after the browser changes project", async () => {
+    const { vault } = createVault({
+      async find() {
+        return [metadata];
+      },
+      async read() {
+        return { ...metadata, password: "secret" };
+      },
+    });
+    const { credentials, guest, registry, guestMessages } = createHarness(vault);
+    await credentials.discover(guest, editableDiscovery);
+    registry.registerWebContents({
+      webContentsId: guest.id,
+      browserId: "browser-1",
+      hostWebContentsId: 10,
+      project: { serverId: "host-1", projectId: "project-2" },
+    });
+    expect(await credentials.fill(10, { offerId: "request-1", credentialId: metadata.id })).toBe(
+      false,
+    );
+    expect(guestMessages).toEqual([]);
+  });
+
   it("offers a saved account at the focused field after moving the tab to another workspace", async () => {
     const { vault } = createVault({
       async find() {
@@ -381,6 +409,7 @@ describe("browser credential controller", () => {
 
     const discovery = credentials.discover(guest, editableDiscovery);
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 8,
       browserId: "browser-1",
       hostWebContentsId: 10,
@@ -880,9 +909,10 @@ describe("browser credential controller", () => {
     });
     const { credentials } = createHarness(vault);
 
-    await expect(credentials.list()).resolves.toEqual({
+    await expect(credentials.list(scope.project)).resolves.toEqual({
       available: false,
       reason: "encryption-unavailable",
+      unassigned: [],
       credentials: [unavailableMetadata],
     });
   });

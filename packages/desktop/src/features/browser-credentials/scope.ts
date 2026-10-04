@@ -1,4 +1,7 @@
+import { browserProjectsEqual, type BrowserProject } from "../browser-project.js";
+
 export interface BrowserCredentialScope {
+  project: BrowserProject | null;
   kind: "origin" | "service";
   key: string;
   label: string;
@@ -25,7 +28,10 @@ export function normalizeBrowserCredentialPage(urlValue: string): string | null 
   }
 }
 
-export function resolveBrowserCredentialScope(urlValue: string): BrowserCredentialScope | null {
+export function resolveBrowserCredentialScope(
+  urlValue: string,
+  project: BrowserProject | null = null,
+): BrowserCredentialScope | null {
   let url: URL;
   try {
     url = new URL(urlValue);
@@ -38,6 +44,7 @@ export function resolveBrowserCredentialScope(urlValue: string): BrowserCredenti
 
   const path = normalizeBrowserCredentialPath(url.pathname);
   return {
+    project,
     kind: "origin",
     key: url.origin,
     label: url.host,
@@ -49,5 +56,10 @@ export function browserCredentialScopesEqual(
   first: BrowserCredentialScope,
   second: BrowserCredentialScope,
 ): boolean {
-  return first.kind === second.kind && first.key === second.key && first.path === second.path;
+  return (
+    browserProjectsEqual(first.project, second.project) &&
+    first.kind === second.kind &&
+    first.key === second.key &&
+    first.path === second.path
+  );
 }

@@ -567,7 +567,19 @@ These small files are not validated as full Zod schemas but are persisted under 
 
 ## Client-side stores (App)
 
-These live in React Native `AsyncStorage` or browser `IndexedDB`, not on the daemon filesystem.
+These live in React Native `AsyncStorage`, browser `IndexedDB`, or Electron's local user-data
+directory, not on the daemon filesystem.
+
+### Desktop browser state
+
+Browser data and saved credentials belong to `(serverId, projectId)` on the current computer.
+Workspace hostnames are not project identities: service-proxy URLs change between workspaces.
+Credentials match the saved relative login path within that project. Chromium's normal origin
+rules still govern cookies and site storage inside each project's persistent session.
+
+Credentials saved before project isolation remain unassigned until you choose their project in
+project settings. Never infer ownership from their hostname or login path. The old shared browser
+session is not copied into project sessions because its data has no reliable project owner.
 
 ### Keying convention: directory-backed vs workspace-owned
 

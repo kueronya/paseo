@@ -2100,20 +2100,26 @@ export const es: TranslationResources = {
       browserData: {
         title: "Datos del navegador",
         siteData: "Cookies y datos de sitios",
-        description:
-          "Las pestañas del navegador comparten inicios de sesión y datos de sitios en Paseo.",
+        description: "Las pestañas de este proyecto comparten cookies y datos de sitios",
         clear: "Borrar datos del navegador",
         clearing: "Borrando...",
         confirmTitle: "¿Borrar los datos del navegador?",
         confirmMessage:
-          "Se cerrarán las sesiones de los sitios y se recargarán las pestañas abiertas del navegador.",
+          "Se cerrará la sesión en los sitios de este proyecto y se recargarán sus pestañas abiertas. Se conservarán las credenciales guardadas.",
         success: "Datos del navegador borrados.",
         error: "No se pudieron borrar los datos del navegador.",
       },
       browserCredentials: {
+        unassignedTitle: "Credenciales sin proyecto",
+        unassignedDescription:
+          "Estas credenciales se guardaron antes de separar los proyectos. Asigna cada cuenta al proyecto donde debe usarse.",
+        assign: "Asignar a este proyecto",
+        assigned: "Credenciales asignadas a este proyecto",
+        assignFailed: "No se pudieron asignar las credenciales",
+
         title: "Credenciales guardadas del navegador",
         description:
-          "Las credenciales se comparten entre los espacios de trabajo de este equipo y solo se ofrecen cuando la ruta relativa coincide exactamente con la guardada.",
+          "Las credenciales solo se comparten entre los espacios de trabajo de este proyecto en este equipo y se ofrecen cuando la ruta relativa coincide exactamente con la guardada.",
         loading: "Cargando credenciales guardadas…",
         loadFailed: "No se pudieron cargar las credenciales guardadas.",
         unavailable: "El almacenamiento de credenciales no está disponible",

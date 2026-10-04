@@ -153,6 +153,7 @@ function createBrowserKeyboard() {
   }): void {
     const webContentsId = input.contents.id;
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       browserId: input.browserId,
       hostWebContentsId: input.hostContents.id,
       webContentsId,

@@ -1,3 +1,4 @@
+import { useSessionStore } from "@/stores/session-store";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { SessionInboundMessage, SessionOutboundMessage } from "@getpaseo/protocol/messages";
 import { createJSONStorage, type StateStorage } from "zustand/middleware";
@@ -71,6 +72,7 @@ class FakeDaemonClient {
 }
 
 class FakeBrowserBridge {
+  public getProfilePartition = async () => "persist:paseo-browser-project-test";
   public readonly executedRequests: BrowserAutomationExecuteRequest[] = [];
   public readonly unregisteredWorkspaceBrowsers: string[] = [];
   public readonly activeWorkspaceBrowsers: Array<{
@@ -277,6 +279,30 @@ useWorkspaceLayoutStore.persist.setOptions({
 
 describe("mountBrowserAutomationHandler", () => {
   beforeEach(() => {
+    useSessionStore.getState().initializeSession("server-1", null);
+    useSessionStore.getState().setWorkspaces(
+      "server-1",
+      new Map([
+        [
+          "wks_workspace_a",
+          {
+            id: "wks_workspace_a",
+            projectId: "project-1",
+            projectDisplayName: "Project",
+            projectRootPath: "/repo",
+            projectKind: "git",
+            workspaceKind: "local_checkout",
+            name: "main",
+            status: "done",
+            workspaceDirectory: "/repo",
+            archivingAt: null,
+            statusEnteredAt: null,
+            diffStat: null,
+            scripts: [],
+          },
+        ],
+      ]),
+    );
     browserAutomationStorage.clear();
     useBrowserStore.setState({ browsersById: {} });
     useWorkspaceLayoutStore.setState({ layoutByWorkspace: {} });
@@ -326,6 +352,8 @@ describe("mountBrowserAutomationHandler", () => {
         browserId: result.browserId,
         workspaceId: "wks_workspace_a",
         url: "https://example.com",
+        project: { serverId: "server-1", projectId: "project-1" },
+        profilePartition: "persist:paseo-browser-project-test",
       },
     ]);
     expect(browser.browser.executedRequests).toEqual([

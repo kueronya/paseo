@@ -2177,18 +2177,25 @@ export const en = {
       browserData: {
         title: "Browser data",
         siteData: "Cookies and site data",
-        description: "Browser tabs share sign-ins and site data across Paseo.",
+        description: "Browser tabs in this project share cookies and site data",
         clear: "Clear browser data",
         clearing: "Clearing...",
         confirmTitle: "Clear browser data?",
-        confirmMessage: "Sites will be signed out and open browser tabs will reload.",
+        confirmMessage:
+          "This project's sites will be signed out and its open browser tabs will reload. Saved credentials will be kept.",
         success: "Browser data cleared.",
         error: "Couldn't clear browser data.",
       },
       browserCredentials: {
         title: "Saved browser credentials",
+        unassignedTitle: "Credentials without a project",
+        unassignedDescription:
+          "These credentials were saved before project isolation. Assign each account to the project where it should be used.",
+        assign: "Assign to this project",
+        assigned: "Credentials assigned to this project",
+        assignFailed: "Couldn't assign credentials",
         description:
-          "Credentials are shared across workspaces on this computer and offered only at the exact saved relative path.",
+          "Credentials are shared only between this project's workspaces on this computer and offered at the exact saved relative path.",
         loading: "Loading saved credentials…",
         loadFailed: "Couldn't load saved credentials.",
         unavailable: "Credential storage is unavailable",

@@ -14,6 +14,8 @@ import {
 } from "@/desktop/browser/store";
 import { collectAllTabs, useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
+import { useSessionStore } from "@/stores/session-store";
+import { selectWorkspace } from "@/stores/session-store-hooks/selectors";
 
 type BrowserAutomationExecuteRequest = Extract<
   SessionOutboundMessage,
@@ -348,6 +350,17 @@ async function openBrowserTabForRequest(params: {
   }
 
   const url = command.args.url ?? "https://example.com";
+  const workspace = selectWorkspace(useSessionStore.getState(), serverId, workspaceId);
+  const getProfilePartition = browserHost?.getProfilePartition;
+  if (!workspace || !getProfilePartition) {
+    return browserAutomationFailure({
+      requestId: request.requestId,
+      code: "browser_unsupported",
+      message: "Cannot create a browser tab without a project browser profile.",
+    });
+  }
+  const project = { serverId, projectId: workspace.projectId };
+  const profilePartition = await getProfilePartition(project);
   const { browserId, url: normalizedUrl } = createWorkspaceBrowser({ initialUrl: url });
   const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId, workspaceId });
   if (!workspaceKey) {
@@ -364,7 +377,13 @@ async function openBrowserTabForRequest(params: {
   });
 
   if (browserHost?.executeAutomationCommand) {
-    ensureResidentBrowserWebview({ browserId, workspaceId, url: normalizedUrl });
+    ensureResidentBrowserWebview({
+      browserId,
+      workspaceId,
+      url: normalizedUrl,
+      project,
+      profilePartition,
+    });
     const registered = await waitForBrowserRegistration({
       request,
       browserId,

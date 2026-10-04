@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { PASEO_BROWSER_PROFILE_PARTITION } from "../browser-profile.js";
+import { getProjectBrowserPartition } from "../browser-profile.js";
 import {
   getPaseoBrowserIdForWebContents,
   getPaseoBrowserWorkspaceId,
@@ -48,7 +48,7 @@ describe("browser webview attachment", () => {
     expect(
       isPaseoBrowserWebviewAttach({
         src: "https://example.com",
-        partition: PASEO_BROWSER_PROFILE_PARTITION,
+        partition: getProjectBrowserPartition({ serverId: "host-1", projectId: "project-1" }),
       }),
     ).toBe(true);
     expect(
@@ -68,6 +68,7 @@ describe("browser webview attachment", () => {
     const guest = new FakeBrowserGuest(101, renderer, profileSession);
 
     const registered = registerAttachedPaseoBrowser({
+      project: { serverId: "host-1", projectId: "project-1" },
       browserId: "browser-a",
       workspaceId: "workspace-a",
       webContentsId: guest.id,
@@ -89,6 +90,7 @@ describe("browser webview attachment", () => {
     const guest = new FakeBrowserGuest(201, owner, profileSession);
 
     const registered = registerAttachedPaseoBrowser({
+      project: { serverId: "host-1", projectId: "project-1" },
       browserId: "browser-rejected-owner",
       workspaceId: "workspace-a",
       webContentsId: guest.id,
@@ -107,6 +109,7 @@ describe("browser webview attachment", () => {
     const guest = new FakeBrowserGuest(301, renderer, {});
 
     const registered = registerAttachedPaseoBrowser({
+      project: { serverId: "host-1", projectId: "project-1" },
       browserId: "browser-rejected-profile",
       workspaceId: "workspace-a",
       webContentsId: guest.id,
@@ -131,6 +134,7 @@ describe("browser webview attachment", () => {
     ]);
 
     registerAttachedPaseoBrowser({
+      project: { serverId: "host-1", projectId: "project-1" },
       browserId: "browser-second",
       workspaceId: "workspace-second",
       webContentsId: secondGuest.id,
@@ -139,6 +143,7 @@ describe("browser webview attachment", () => {
       findWebContents: (id) => guests.get(id) ?? null,
     });
     registerAttachedPaseoBrowser({
+      project: { serverId: "host-1", projectId: "project-1" },
       browserId: "browser-first",
       workspaceId: "workspace-first",
       webContentsId: firstGuest.id,
@@ -165,6 +170,7 @@ describe("browser webview attachment", () => {
       [secondRenderer, secondGuest],
     ] as const) {
       registerAttachedPaseoBrowser({
+        project: { serverId: "host-1", projectId: "project-1" },
         browserId: "browser-shared-hosts",
         workspaceId: "workspace-shared",
         webContentsId: guest.id,
@@ -188,6 +194,7 @@ describe("browser webview attachment", () => {
     const guest = new FakeBrowserGuest(601, renderer, profileSession);
     preparePaseoBrowserWebContents(guest);
     registerAttachedPaseoBrowser({
+      project: { serverId: "host-1", projectId: "project-1" },
       browserId: "browser-cleanup",
       workspaceId: "workspace-cleanup",
       webContentsId: guest.id,

@@ -2085,19 +2085,26 @@ export const ptBR: TranslationResources = {
       browserData: {
         title: "Dados do navegador",
         siteData: "Cookies e dados de sites",
-        description: "As abas do navegador compartilham logins e dados de sites no Paseo.",
+        description: "As abas deste projeto compartilham cookies e dados dos sites",
         clear: "Limpar dados do navegador",
         clearing: "Limpando...",
         confirmTitle: "Limpar dados do navegador?",
         confirmMessage:
-          "Você será desconectado dos sites e as abas abertas do navegador serão recarregadas.",
+          "As sessões nos sites deste projeto serão encerradas e suas abas abertas serão recarregadas. As credenciais salvas serão mantidas.",
         success: "Dados do navegador limpos.",
         error: "Não foi possível limpar os dados do navegador.",
       },
       browserCredentials: {
+        unassignedTitle: "Credenciais sem projeto",
+        unassignedDescription:
+          "Estas credenciais foram salvas antes da separação dos projetos. Atribua cada conta ao projeto onde deve ser usada.",
+        assign: "Atribuir a este projeto",
+        assigned: "Credenciais atribuídas a este projeto",
+        assignFailed: "Não foi possível atribuir as credenciais",
+
         title: "Credenciais salvas do navegador",
         description:
-          "As credenciais são compartilhadas entre os espaços de trabalho deste computador e oferecidas apenas quando o caminho relativo corresponde exatamente ao caminho salvo.",
+          "As credenciais são compartilhadas apenas entre os espaços de trabalho deste projeto neste computador e oferecidas quando o caminho relativo corresponde exatamente ao caminho salvo.",
         loading: "Carregando credenciais salvas…",
         loadFailed: "Não foi possível carregar as credenciais salvas.",
         unavailable: "O armazenamento de credenciais não está disponível",

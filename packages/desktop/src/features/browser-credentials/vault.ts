@@ -3,6 +3,11 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { BrowserCredentialScope } from "./scope.js";
+import {
+  BrowserProjectSchema,
+  browserProjectsEqual,
+  type BrowserProject,
+} from "../browser-project.js";
 
 export type BrowserCredentialAvailabilityReason = "encryption-unavailable" | "insecure-linux-store";
 
@@ -45,10 +50,12 @@ export interface BrowserCredentialVault {
     password: string;
   }): Promise<ReadableBrowserCredentialMetadata>;
   markUsed(id: string): Promise<void>;
-  remove(id: string): Promise<boolean>;
+  remove(id: string, project: BrowserProject): Promise<boolean>;
+  assignProject(id: string, project: BrowserProject): Promise<boolean>;
 }
 
 const ScopeSchema = z.object({
+  project: BrowserProjectSchema.nullable().default(null),
   kind: z.enum(["origin", "service"]),
   key: z.string().min(1),
   label: z.string().min(1),
@@ -83,9 +90,9 @@ function credentialPathsEqual(
   first: BrowserCredentialScope,
   second: BrowserCredentialScope,
 ): boolean {
-  // Workspace service origins change across branches; saved accounts follow the login path.
+  // Workspace service origins change across branches; accounts follow their project and path.
   // The controller separately binds each fill offer to the guest's full current URL.
-  return first.path === second.path;
+  return browserProjectsEqual(first.project, second.project) && first.path === second.path;
 }
 
 function metadataForEntry(
@@ -261,6 +268,9 @@ export function createBrowserCredentialVault(input: {
     },
 
     async save({ scope, username, password }): Promise<ReadableBrowserCredentialMetadata> {
+      if (!scope.project) {
+        throw new Error("A project is required to save browser credentials");
+      }
       const availability = await input.cipher.availability();
       if (!availability.available) {
         throw new Error(`Browser credential encryption unavailable: ${availability.reason}`);
@@ -301,6 +311,33 @@ export function createBrowserCredentialVault(input: {
       return metadataForEntry(savedEntry, username);
     },
 
+    async assignProject(id, project): Promise<boolean> {
+      let assigned = false;
+      await mutate(async (document) => {
+        const entry = document.entries.find((candidate) => candidate.id === id);
+        if (!entry || entry.scope.project !== null) return document;
+        const secret = await tryDecryptEntry(entry);
+        if (!secret) return document;
+        const scope = { ...entry.scope, project };
+        for (const candidate of document.entries) {
+          if (credentialPathsEqual(candidate.scope, scope)) {
+            const existing = await tryDecryptEntry(candidate);
+            if (existing?.username === secret.username) return document;
+          }
+        }
+        assigned = true;
+        return {
+          ...document,
+          entries: document.entries.map((candidate) =>
+            candidate.id === id
+              ? { ...candidate, scope, updatedAt: now().toISOString() }
+              : candidate,
+          ),
+        };
+      });
+      return assigned;
+    },
+
     async markUsed(id: string): Promise<void> {
       const timestamp = now().toISOString();
       await mutate(async (document) => ({
@@ -311,10 +348,14 @@ export function createBrowserCredentialVault(input: {
       }));
     },
 
-    async remove(id: string): Promise<boolean> {
+    async remove(id: string, project: BrowserProject): Promise<boolean> {
       let removed = false;
       await mutate(async (document) => {
-        const entries = document.entries.filter((entry) => entry.id !== id);
+        const entries = document.entries.filter(
+          (entry) =>
+            entry.id !== id ||
+            (entry.scope.project !== null && !browserProjectsEqual(entry.scope.project, project)),
+        );
         removed = entries.length !== document.entries.length;
         return removed ? { ...document, entries } : document;
       });

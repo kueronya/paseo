@@ -1,4 +1,9 @@
 import { randomUUID } from "node:crypto";
+import {
+  BrowserProjectSchema,
+  browserProjectsEqual,
+  type BrowserProject,
+} from "../browser-project.js";
 import type { PaseoBrowserWebviewRegistry } from "../browser-webviews/registry.js";
 import {
   BROWSER_CREDENTIAL_DISCOVER_REQUEST_CHANNEL,
@@ -84,6 +89,7 @@ interface SubmittedCredential {
 }
 
 interface PendingUsername {
+  project: BrowserProject | null;
   createdAt: number;
   scopeKind: BrowserCredentialScope["kind"];
   scopeKey: string;
@@ -104,6 +110,7 @@ export interface BrowserCredentialListResult {
   available: boolean;
   reason: "encryption-unavailable" | "insecure-linux-store" | null;
   credentials: BrowserCredentialMetadata[];
+  unassigned: BrowserCredentialMetadata[];
 }
 
 export type BrowserCredentialSchedule = (callback: () => void, delayMs: number) => () => void;
@@ -282,22 +289,23 @@ export class BrowserCredentials {
     if (usernameTarget.kind === "fixed") {
       accountUsername = usernameTarget.username;
     } else if (usernameTarget.kind === "absent") {
-      const remembered = this.pendingUsernamesByBrowser.get(browserKey);
-      if (
-        !remembered ||
-        remembered.scopeKind !== context.scope.kind ||
-        remembered.scopeKey !== context.scope.key
-      ) {
+      accountUsername = this.rememberedUsernameForScope(browserKey, context.scope);
+      if (accountUsername === null) {
         return;
       }
-      accountUsername = remembered.username;
     }
     this.discoveryStartedAtByBrowser.set(browserKey, this.now());
     const discoveryToken = Symbol("browser-credential-discovery");
     this.discoveryTokensByBrowser.set(browserKey, discoveryToken);
     try {
       const entries = await this.input.vault.find(context.scope);
-      if (this.discoveryTokensByBrowser.get(browserKey) !== discoveryToken) {
+      if (
+        this.discoveryTokensByBrowser.get(browserKey) !== discoveryToken ||
+        !browserProjectsEqual(
+          this.registrationForGuest(guest)?.project ?? null,
+          context.scope.project,
+        )
+      ) {
         return;
       }
       const credentials =
@@ -381,13 +389,8 @@ export class BrowserCredentials {
       return;
     }
     const browserKey = this.hostBrowserKey(context.host.id, context.browserId);
-    const rememberedUsername = this.pendingUsernamesByBrowser.get(browserKey);
     const username =
-      rawSubmitted.username ??
-      (rememberedUsername?.scopeKind === context.scope.kind &&
-      rememberedUsername.scopeKey === context.scope.key
-        ? rememberedUsername.username
-        : null);
+      rawSubmitted.username ?? this.rememberedUsernameForScope(browserKey, context.scope);
     // Keep the account step for password retries until its original expiry.
     if (rawSubmitted.username !== null || username === null) {
       this.deletePendingUsername(browserKey);
@@ -425,6 +428,13 @@ export class BrowserCredentials {
         }
       }
 
+      if (
+        !browserProjectsEqual(
+          this.registrationForGuest(guest)?.project ?? null,
+          context.scope.project,
+        )
+      )
+        return;
       this.removePendingForBrowser(context.host.id, context.browserId, "fill");
       this.removePendingForBrowser(context.host.id, context.browserId, "save");
       const requestId = this.createId();
@@ -453,6 +463,18 @@ export class BrowserCredentials {
     }
   }
 
+  private rememberedUsernameForScope(
+    browserKey: string,
+    scope: BrowserCredentialScope,
+  ): string | null {
+    const remembered = this.pendingUsernamesByBrowser.get(browserKey);
+    return remembered?.scopeKind === scope.kind &&
+      remembered.scopeKey === scope.key &&
+      browserProjectsEqual(remembered.project, scope.project)
+      ? remembered.username
+      : null;
+  }
+
   public rememberUsername(
     guest: BrowserCredentialGuest,
     rawInput: unknown,
@@ -467,6 +489,7 @@ export class BrowserCredentials {
     const browserKey = this.hostBrowserKey(context.host.id, context.browserId);
     this.deletePendingUsername(browserKey);
     const pending: PendingUsername = {
+      project: context.scope.project,
       createdAt: this.now(),
       scopeKind: context.scope.kind,
       scopeKey: context.scope.key,
@@ -637,17 +660,27 @@ export class BrowserCredentials {
     return true;
   }
 
-  public async list(): Promise<BrowserCredentialListResult> {
+  public async list(rawProject: unknown): Promise<BrowserCredentialListResult> {
+    const project = BrowserProjectSchema.parse(rawProject);
     const availability = await this.input.vault.availability();
+    const entries = await this.input.vault.list();
     return {
       ...availability,
-      credentials: await this.input.vault.list(),
+      credentials: entries.filter((entry) => browserProjectsEqual(entry.scope.project, project)),
+      unassigned: entries.filter((entry) => entry.scope.project === null),
     };
   }
 
-  public remove(id: unknown): Promise<boolean> {
+  public async remove(rawProject: unknown, id: unknown): Promise<boolean> {
+    const project = BrowserProjectSchema.parse(rawProject);
+    if (typeof id !== "string" || !id.trim()) return false;
+    return this.input.vault.remove(id.trim(), project);
+  }
+
+  public assignProject(rawProject: unknown, id: unknown): Promise<boolean> {
+    const project = BrowserProjectSchema.parse(rawProject);
     return typeof id === "string" && id.trim()
-      ? this.input.vault.remove(id.trim())
+      ? this.input.vault.assignProject(id.trim(), project)
       : Promise.resolve(false);
   }
 
@@ -664,7 +697,7 @@ export class BrowserCredentials {
     if (!registration || !guest.hostWebContents) {
       return null;
     }
-    const scope = resolveBrowserCredentialScope(url);
+    const scope = resolveBrowserCredentialScope(url, registration.project);
     return scope ? { browserId: registration.browserId, host: guest.hostWebContents, scope } : null;
   }
 

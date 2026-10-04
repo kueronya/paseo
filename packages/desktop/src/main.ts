@@ -73,12 +73,10 @@ import {
 import {
   clearPaseoBrowserProfile,
   getLegacyPaseoBrowserProfileSession,
-  PASEO_BROWSER_PROFILE_PARTITION,
-  getPaseoBrowserProfileSession,
-  getPaseoBrowserProfileSessions,
+  getProjectBrowserPartition,
   listPaseoBrowserProfileGuests,
-  readLegacyPaseoBrowserIds,
 } from "./features/browser-profile.js";
+import { BrowserProjectSchema, type BrowserProject } from "./features/browser-project.js";
 import { parseOpenProjectPathFromArgv } from "./open-project-routing.js";
 import {
   createDesktopWindowOwner,
@@ -140,6 +138,7 @@ log.info("[desktop] app startup", {
 });
 
 interface AttachedBrowserInput {
+  project: BrowserProject;
   browserId: string;
   workspaceId: string;
   webContentsId: number;
@@ -150,6 +149,8 @@ function readAttachedBrowserInput(input: unknown): AttachedBrowserInput | null {
     return null;
   }
   const record = input as Record<string, unknown>;
+  const project = BrowserProjectSchema.safeParse(record.project);
+  if (!project.success) return null;
   if (typeof record.browserId !== "string" || record.browserId.trim().length === 0) {
     return null;
   }
@@ -165,6 +166,7 @@ function readAttachedBrowserInput(input: unknown): AttachedBrowserInput | null {
   }
   return {
     browserId: record.browserId.trim(),
+    project: project.data,
     workspaceId: record.workspaceId.trim(),
     webContentsId: record.webContentsId,
   };
@@ -223,13 +225,14 @@ function showBrowserWebviewContextMenu(
 
 function getBrowserPopupWindowOptions(
   mainWindow: BrowserWindow,
+  profileSession: Electron.Session,
 ): Electron.BrowserWindowConstructorOptions {
   return {
     parent: mainWindow,
     show: true,
     autoHideMenuBar: true,
     webPreferences: {
-      partition: PASEO_BROWSER_PROFILE_PARTITION,
+      session: profileSession,
       nodeIntegration: false,
       nodeIntegrationInSubFrames: false,
       nodeIntegrationInWorker: false,
@@ -264,7 +267,10 @@ function installBrowserWindowOpenHandler(input: {
     if (decision.kind === "popup") {
       return {
         action: "allow",
-        overrideBrowserWindowOptions: getBrowserPopupWindowOptions(mainWindow),
+        overrideBrowserWindowOptions: getBrowserPopupWindowOptions(
+          mainWindow,
+          sourceContents.session,
+        ),
       };
     }
 
@@ -399,7 +405,7 @@ ipcMain.handle("paseo:browser:register-attached", (event, rawInput: unknown) => 
   const registered = registerAttachedPaseoBrowser({
     ...input,
     sender: event.sender,
-    profileSession: getPaseoBrowserProfileSession(session),
+    profileSession: session.fromPartition(getProjectBrowserPartition(input.project)),
     findWebContents: (webContentsId) => webContents.fromId(webContentsId) ?? null,
   });
   if (!registered) {
@@ -513,14 +519,16 @@ ipcMain.handle("paseo:browser:open-devtools", (event, browserId: unknown) => {
   return result;
 });
 
-ipcMain.handle("paseo:browser:clear-profile", async (_event, rawLegacyBrowserIds: unknown) => {
-  const profileSessions = getPaseoBrowserProfileSessions(
-    session,
-    readLegacyPaseoBrowserIds(rawLegacyBrowserIds),
+ipcMain.handle("paseo:browser:profile-partition", (_event, rawProject: unknown) =>
+  getProjectBrowserPartition(BrowserProjectSchema.parse(rawProject)),
+);
+
+ipcMain.handle("paseo:browser:clear-profile", async (_event, rawProject: unknown) => {
+  const profileSession = session.fromPartition(
+    getProjectBrowserPartition(BrowserProjectSchema.parse(rawProject)),
   );
-  const profileSession = profileSessions[0];
   await clearPaseoBrowserProfile({
-    profileSessions,
+    profileSessions: [profileSession],
     listGuests: () =>
       listPaseoBrowserProfileGuests({
         profileSession,

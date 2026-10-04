@@ -16,6 +16,7 @@ const {
 const { adaptWebContents } = require("../dist/features/browser-automation/ipc.js");
 
 const ROOT = __dirname;
+const HARNESS_BROWSER_PROJECT = { serverId: "capture-host", projectId: "capture-project" };
 const OUT_DIR = process.env.PASEO_CAPTURE_HARNESS_OUT_DIR || path.join(ROOT, "out");
 const PRODUCTION_BROWSER_KEYBOARD_DIR = path.join(
   ROOT,
@@ -2614,7 +2615,10 @@ async function verifyAccountFirstCredentialFill({ credentials, guest, win, accou
       save: true,
     })})`,
   );
-  const listed = await renderer(win, "window.paseoDesktop.browser.credentials.list()");
+  const listed = await renderer(
+    win,
+    'window.paseoDesktop.browser.credentials.list({ serverId: "capture-host", projectId: "capture-project" })',
+  );
   const otherAccount = listed.credentials.find((entry) => entry.username === "other@example.com");
   if (!otherAccount) {
     fail("second account was not saved for the account-first fill regression");
@@ -2675,7 +2679,7 @@ async function verifyAccountFirstCredentialFill({ credentials, guest, win, accou
   }
   await renderer(
     win,
-    `window.paseoDesktop.browser.credentials.remove(${JSON.stringify(otherAccount.id)})`,
+    `window.paseoDesktop.browser.credentials.remove(${JSON.stringify(HARNESS_BROWSER_PROJECT)}, ${JSON.stringify(otherAccount.id)})`,
   );
   pass("browser credential password-only offers and fills stay bound to the submitted account");
 }
@@ -2719,6 +2723,7 @@ async function verifyCrossWorkspaceCredentialFill({
   });
   await waitForGuestLoad(guest);
   registry.registerWebContents({
+    project: HARNESS_BROWSER_PROJECT,
     browserId,
     hostWebContentsId: win.webContents.id,
     webContentsId: guest.id,
@@ -2801,11 +2806,21 @@ async function verifyPersistedCredential({ account, vaultDirectory }) {
     ...savedScope,
     key: "https://other-workspace.example.com",
   });
+  const differentProject = await reopenedVault.find({
+    ...savedScope,
+    project: { ...HARNESS_BROWSER_PROJECT, projectId: "another-project" },
+  });
+  const foreignRead = await reopenedVault.read(account.id, {
+    ...savedScope,
+    project: { ...HARNESS_BROWSER_PROJECT, projectId: "another-project" },
+  });
+  if (differentProject.length !== 0 || foreignRead !== null)
+    fail("credentials crossed the project boundary");
   if (differentPath.length !== 0 || !isDeepStrictEqual(differentOrigin, [account])) {
     fail("saved credentials did not match solely by relative login path");
   }
   pass(
-    "saved credentials match the same relative login path across origins and reject different paths",
+    "saved credentials share a relative login path within one project and reject other projects and paths",
   );
   if (CREDENTIAL_CIPHER === "electron") {
     const stored = await fsp.readFile(
@@ -2921,7 +2936,10 @@ async function verifyBrowserCredentialEndToEnd({
     "browser credential account-first password retry replaces the pending save through main IPC",
   );
 
-  const listed = await renderer(win, "window.paseoDesktop.browser.credentials.list()");
+  const listed = await renderer(
+    win,
+    'window.paseoDesktop.browser.credentials.list({ serverId: "capture-host", projectId: "capture-project" })',
+  );
   if (
     listed?.available !== true ||
     listed.credentials?.length !== 1 ||
@@ -2989,9 +3007,12 @@ async function verifyBrowserCredentialEndToEnd({
 
   const removed = await renderer(
     win,
-    `window.paseoDesktop.browser.credentials.remove(${JSON.stringify(listed.credentials[0].id)})`,
+    `window.paseoDesktop.browser.credentials.remove(${JSON.stringify(HARNESS_BROWSER_PROJECT)}, ${JSON.stringify(listed.credentials[0].id)})`,
   );
-  const afterRemove = await renderer(win, "window.paseoDesktop.browser.credentials.list()");
+  const afterRemove = await renderer(
+    win,
+    'window.paseoDesktop.browser.credentials.list({ serverId: "capture-host", projectId: "capture-project" })',
+  );
   if (!removed || afterRemove?.credentials?.length !== 0) {
     fail(`browser credential removal failed: ${JSON.stringify({ removed, afterRemove })}`);
   }
@@ -3418,6 +3439,7 @@ async function runAutomationGroup() {
     const browserId = "capture-harness-browser";
     const usesMeta = process.platform === "darwin";
     browserRegistry.registerWebContents({
+      project: HARNESS_BROWSER_PROJECT,
       browserId,
       hostWebContentsId: win.webContents.id,
       webContentsId: guest.id,
@@ -3793,6 +3815,7 @@ async function runBrowserCredentialGroup() {
     const results = await verifyBrowserCredentialPreload({ channels, guest });
     const registry = new PaseoBrowserWebviewRegistry();
     registry.registerWebContents({
+      project: HARNESS_BROWSER_PROJECT,
       browserId: "capture-harness-browser",
       hostWebContentsId: win.webContents.id,
       webContentsId: guest.id,
@@ -3892,11 +3915,25 @@ async function createBrowserProfileHarnessWindow(partition, sourceUrl) {
     "browser profile window loadFile",
   );
   await waitForInactiveReveal(handle, "browser profile window");
-  const [guests, identities] = await withTimeout(
-    Promise.all([guestsPromise, renderer(win, "window.captureHarness.profileIdentities()")]),
-    "browser profile did-attach",
-    BROWSER_PROFILE_TIMEOUT_MS,
-  );
+  let guests;
+  let identities;
+  try {
+    [guests, identities] = await withTimeout(
+      Promise.all([guestsPromise, renderer(win, "window.captureHarness.profileIdentities()")]),
+      "browser profile dom-ready",
+      BROWSER_PROFILE_TIMEOUT_MS,
+    );
+  } catch (error) {
+    console.error(`Browser profile guests attached: ${tracker.attachedGuests.length}`);
+    console.error(
+      await renderer(
+        win,
+        `Array.from(document.querySelectorAll("webview")).map(view => ({id:view.id, partition:view.getAttribute("partition"), src:view.src}))`,
+      ),
+    );
+    await closeHarnessWindow(win);
+    throw error;
+  }
   return { handle, guests, identities };
 }
 
@@ -3977,7 +4014,17 @@ async function runBrowserProfileGroup() {
   if (!["write", "read"].includes(BROWSER_PROFILE_PHASE)) {
     fail(`unknown browser profile phase ${BROWSER_PROFILE_PHASE}`);
   }
-  const partition = "persist:paseo-browser-profile-harness-restart";
+  const {
+    getProjectBrowserPartition,
+    clearPaseoBrowserProfile,
+    listPaseoBrowserProfileGuests,
+  } = require("../dist/features/browser-profile.js");
+  const partition = getProjectBrowserPartition(HARNESS_BROWSER_PROJECT);
+  const otherPartition = getProjectBrowserPartition({
+    ...HARNESS_BROWSER_PROJECT,
+    projectId: "another-project",
+  });
+  const otherSession = session.fromPartition(otherPartition);
   const profileSession = session.fromPartition(partition);
   const fixture = await startBrowserProfileServer();
   const windows = [];
@@ -3985,6 +4032,8 @@ async function runBrowserProfileGroup() {
     if (BROWSER_PROFILE_PHASE === "write") {
       await profileSession.clearStorageData();
       await profileSession.clearCache();
+      await otherSession.clearStorageData();
+      await otherSession.clearCache();
     }
     const profileWindow = await createBrowserProfileHarnessWindow(partition, fixture.origin);
     windows.push(profileWindow.handle);
@@ -3993,12 +4042,37 @@ async function runBrowserProfileGroup() {
 
     const profileValue = await prepareBrowserProfileValue(firstGuest, profileSession);
 
+    const otherWindow = await createBrowserProfileHarnessWindow(otherPartition, fixture.origin);
+    windows.push(otherWindow.handle);
+    const otherGuests = resolveBrowserProfileGuests(otherWindow, otherSession);
+    await Promise.all(otherGuests.map(waitForGuestLoad));
+    const otherValue = `other-${profileValue}`;
+    if (BROWSER_PROFILE_PHASE === "write") {
+      const empty = await readBrowserProfileFixture(otherGuests[0]);
+      if (empty.cookie || empty.localStorage !== null)
+        fail("another project inherited browser data");
+      await otherGuests[0].executeJavaScript(`(() => {
+        const value = ${JSON.stringify(otherValue)};
+        localStorage.setItem("paseo-browser-profile", value);
+        document.cookie = "paseo-browser-profile=" + value + "; Max-Age=86400; SameSite=Lax";
+      })()`);
+      await otherSession.cookies.flushStore();
+    }
+    for (const otherGuest of otherGuests) {
+      assertBrowserProfileFixture(
+        await readBrowserProfileFixture(otherGuest),
+        otherValue,
+        "other project",
+      );
+    }
+    pass("separate projects retain separate cookies and localStorage at the same URL");
+
     const firstState = await readBrowserProfileFixture(firstGuest);
     const secondState = await readBrowserProfileFixture(secondGuest);
     assertBrowserProfileFixture(firstState, profileValue, "browser profile first tab");
     assertBrowserProfileFixture(secondState, profileValue, "browser profile second tab");
 
-    pass("browser profile renderer did-attach identities match their main-process guests");
+    pass("browser profile renderer dom-ready identities match their main-process guests");
     pass("browser profile tabs share cookies, localStorage, and one persistent session");
     if (BROWSER_PROFILE_PHASE === "read") {
       pass("browser profile cookies and localStorage survived an Electron process restart");
@@ -4014,6 +4088,36 @@ async function runBrowserProfileGroup() {
         pass: true,
       });
     }
+    results.push({ group: "browser-profile", check: "project-isolation", pass: true });
+    if (BROWSER_PROFILE_PHASE === "read") {
+      const reloads = [firstGuest, secondGuest].map(
+        (guest) => new Promise((resolve) => guest.once("did-finish-load", resolve)),
+      );
+      await clearPaseoBrowserProfile({
+        profileSessions: [profileSession],
+        listGuests: () =>
+          listPaseoBrowserProfileGuests({
+            profileSession,
+            webContents: [firstGuest, secondGuest, ...otherGuests],
+          }),
+        logReloadError: (_id, error) => {
+          throw error;
+        },
+      });
+      await withTimeout(Promise.all(reloads), "cleared project reloads");
+      for (const guest of [firstGuest, secondGuest]) {
+        const cleared = await readBrowserProfileFixture(guest);
+        if (cleared.cookie || cleared.localStorage !== null) fail("project data was not cleared");
+      }
+      for (const guest of otherGuests)
+        assertBrowserProfileFixture(
+          await readBrowserProfileFixture(guest),
+          otherValue,
+          "other project after clear",
+        );
+      results.push({ group: "browser-profile", check: "project-only-clear", pass: true });
+      pass("clearing one project reloads its tabs and preserves the other project's data");
+    }
     return results;
   } finally {
     for (const handle of windows) {
@@ -4022,6 +4126,8 @@ async function runBrowserProfileGroup() {
     if (BROWSER_PROFILE_PHASE !== "write") {
       await profileSession.clearStorageData();
       await profileSession.clearCache();
+      await otherSession.clearStorageData();
+      await otherSession.clearCache();
     }
     await closeServer(fixture.server);
   }

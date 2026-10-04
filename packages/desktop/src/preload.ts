@@ -1,14 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { BrowserKeyboardPolicy } from "./features/browser-keyboard/index.js";
 import type { DesktopWindowChromeMode } from "./window/chrome.js";
+import type { BrowserProject } from "./features/browser-project.js";
 
 // This preload runs in Electron's sandbox and is tsc-compiled (not bundled), so it MUST
 // NOT emit any runtime module load other than "electron" — a require() of a local or
 // third-party module throws and aborts the preload before exposeInMainWorld runs, leaving
-// window.paseoDesktop undefined (the 0.1.108 regression, #2103). Keep this literal in sync
-// with PASEO_BROWSER_PROFILE_PARTITION in features/browser-profile.ts; preload-sandbox.test.ts
-// guards both the no-local-import rule and this drift. Type-only imports are fine (erased at emit).
-const PASEO_BROWSER_PROFILE_PARTITION = "persist:paseo-browser";
+// window.paseoDesktop undefined (the 0.1.108 regression, #2103). Type-only imports are erased.
 
 type EventHandler = (payload: unknown) => void;
 
@@ -24,6 +22,7 @@ function readWindowChromeMode(): DesktopWindowChromeMode {
 }
 
 interface AttachedBrowserRegistration {
+  project: BrowserProject;
   browserId: string;
   workspaceId: string;
   webContentsId: number;
@@ -116,7 +115,8 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
   browser: {
     setShortcutPolicy: (input: BrowserKeyboardPolicy) =>
       ipcRenderer.invoke("paseo:browser:set-shortcut-policy", input),
-    profilePartition: PASEO_BROWSER_PROFILE_PARTITION,
+    getProfilePartition: (project: BrowserProject) =>
+      ipcRenderer.invoke("paseo:browser:profile-partition", project) as Promise<string>,
     registerAttachedBrowser: (input: AttachedBrowserRegistration) =>
       ipcRenderer.invoke("paseo:browser:register-attached", input),
     unregisterWorkspaceBrowser: (browserId: string) =>
@@ -126,8 +126,8 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
     focus: (browserId: string) => ipcRenderer.invoke("paseo:browser:focus", browserId),
     openDevTools: (browserId: string) =>
       ipcRenderer.invoke("paseo:browser:open-devtools", browserId),
-    clearProfile: (legacyBrowserIds: string[]) =>
-      ipcRenderer.invoke("paseo:browser:clear-profile", legacyBrowserIds),
+    clearProfile: (project: BrowserProject) =>
+      ipcRenderer.invoke("paseo:browser:clear-profile", project),
     executeAutomationCommand: (request: Record<string, unknown>) =>
       ipcRenderer.invoke("paseo:browser:execute-automation-command", request),
     captureElement: (
@@ -143,8 +143,12 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
         ipcRenderer.invoke("paseo:browser-credentials:respond-save", input),
       dismiss: (input: { offerId: string } | { requestId: string }) =>
         ipcRenderer.invoke("paseo:browser-credentials:dismiss", input),
-      list: () => ipcRenderer.invoke("paseo:browser-credentials:list"),
-      remove: (id: string) => ipcRenderer.invoke("paseo:browser-credentials:remove", id),
+      list: (project: BrowserProject) =>
+        ipcRenderer.invoke("paseo:browser-credentials:list", project),
+      remove: (project: BrowserProject, id: string) =>
+        ipcRenderer.invoke("paseo:browser-credentials:remove", project, id),
+      assignProject: (project: BrowserProject, id: string) =>
+        ipcRenderer.invoke("paseo:browser-credentials:assign-project", project, id),
     },
   },
 });

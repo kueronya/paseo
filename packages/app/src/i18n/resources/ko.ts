@@ -2062,18 +2062,26 @@ export const ko: TranslationResources = {
       browserData: {
         title: "브라우저 데이터",
         siteData: "쿠키 및 사이트 데이터",
-        description: "브라우저 탭은 Paseo 전체에서 로그인 및 사이트 데이터를 공유합니다.",
+        description: "이 프로젝트의 브라우저 탭은 쿠키와 사이트 데이터를 공유합니다",
         clear: "브라우저 데이터 지우기",
         clearing: "삭제 중...",
         confirmTitle: "브라우저 데이터를 삭제하시겠습니까?",
-        confirmMessage: "사이트가 로그아웃되고 열려 있는 브라우저 탭이 다시 로드됩니다.",
+        confirmMessage:
+          "이 프로젝트의 사이트에서 로그아웃되고 열려 있는 탭이 새로고침됩니다. 저장된 자격 증명은 유지됩니다.",
         success: "브라우저 데이터가 삭제되었습니다.",
         error: "브라우저 데이터를 삭제할 수 없습니다.",
       },
       browserCredentials: {
+        unassignedTitle: "프로젝트가 지정되지 않은 자격 증명",
+        unassignedDescription:
+          "프로젝트를 분리하기 전에 저장된 자격 증명입니다. 각 계정을 사용할 프로젝트에 지정하세요.",
+        assign: "이 프로젝트에 지정",
+        assigned: "이 프로젝트에 자격 증명을 지정했습니다",
+        assignFailed: "자격 증명을 지정할 수 없습니다",
+
         title: "저장된 브라우저 자격 증명",
         description:
-          "자격 증명은 이 컴퓨터의 작업 공간 간에 공유되며 저장된 상대 경로와 정확히 일치할 때만 제공됩니다.",
+          "자격 증명은 이 컴퓨터에서 같은 프로젝트의 작업 공간 간에만 공유되며 저장된 상대 경로와 정확히 일치할 때 제공됩니다.",
         loading: "저장된 자격 증명 불러오는 중…",
         loadFailed: "저장된 자격 증명을 불러올 수 없습니다.",
         unavailable: "자격 증명 저장소를 사용할 수 없습니다",

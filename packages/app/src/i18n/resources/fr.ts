@@ -2105,19 +2105,26 @@ export const fr: TranslationResources = {
       browserData: {
         title: "Données du navigateur",
         siteData: "Cookies et données des sites",
-        description:
-          "Les onglets du navigateur partagent les connexions et les données des sites dans Paseo.",
+        description: "Les onglets de ce projet partagent les cookies et les données des sites",
         clear: "Effacer les données du navigateur",
         clearing: "Effacement...",
         confirmTitle: "Effacer les données du navigateur ?",
-        confirmMessage: "Vous serez déconnecté des sites et les onglets ouverts seront rechargés.",
+        confirmMessage:
+          "Les sites de ce projet seront déconnectés et ses onglets ouverts seront rechargés. Les identifiants enregistrés seront conservés.",
         success: "Données du navigateur effacées.",
         error: "Impossible d'effacer les données du navigateur.",
       },
       browserCredentials: {
+        unassignedTitle: "Identifiants sans projet",
+        unassignedDescription:
+          "Ces identifiants ont été enregistrés avant la séparation des projets. Associez chaque compte au projet où il doit être utilisé.",
+        assign: "Associer à ce projet",
+        assigned: "Identifiants associés à ce projet",
+        assignFailed: "Impossible d’associer les identifiants",
+
         title: "Identifiants de navigateur enregistrés",
         description:
-          "Les identifiants sont partagés entre les espaces de travail de cet ordinateur et proposés uniquement si le chemin relatif correspond exactement au chemin enregistré.",
+          "Les identifiants sont partagés uniquement entre les espaces de travail de ce projet sur cet ordinateur et proposés si le chemin relatif correspond exactement au chemin enregistré.",
         loading: "Chargement des identifiants enregistrés…",
         loadFailed: "Impossible de charger les identifiants enregistrés.",
         unavailable: "Le stockage des identifiants n’est pas disponible",

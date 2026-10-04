@@ -1,3 +1,5 @@
+import { browserProjectsEqual, type BrowserProject } from "../browser-project.js";
+
 export interface BrowserWorkspaceRegistration {
   browserId: string;
   workspaceId: string;
@@ -6,6 +8,7 @@ export interface BrowserWorkspaceRegistration {
 export interface BrowserWebContentsRegistration {
   browserId: string;
   hostWebContentsId: number;
+  project: BrowserProject;
 }
 
 export class PaseoBrowserWebviewRegistry {
@@ -18,6 +21,7 @@ export class PaseoBrowserWebviewRegistry {
     webContentsId: number;
     browserId: string;
     hostWebContentsId: number;
+    project: BrowserProject;
   }): void {
     const hostBrowserKey = this.hostBrowserKey(input.hostWebContentsId, input.browserId);
     const replacedWebContentsId = this.webContentsIdsByHostAndBrowserId.get(hostBrowserKey);
@@ -25,7 +29,8 @@ export class PaseoBrowserWebviewRegistry {
     if (
       replacedWebContentsId === input.webContentsId &&
       existingRegistration?.browserId === input.browserId &&
-      existingRegistration.hostWebContentsId === input.hostWebContentsId
+      existingRegistration.hostWebContentsId === input.hostWebContentsId &&
+      browserProjectsEqual(existingRegistration.project, input.project)
     ) {
       return;
     }
@@ -39,6 +44,7 @@ export class PaseoBrowserWebviewRegistry {
     this.registrationsByWebContentsId.set(input.webContentsId, {
       browserId: input.browserId,
       hostWebContentsId: input.hostWebContentsId,
+      project: input.project,
     });
     this.webContentsIdsByHostAndBrowserId.set(hostBrowserKey, input.webContentsId);
   }

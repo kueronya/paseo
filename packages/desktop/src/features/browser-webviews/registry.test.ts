@@ -6,6 +6,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
     const registry = new PaseoBrowserWebviewRegistry();
 
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 1,
       browserId: "browser-a",
       hostWebContentsId: 101,
@@ -17,6 +18,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
       browserId: "browser-a",
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 2,
       browserId: "browser-a",
       hostWebContentsId: 101,
@@ -25,6 +27,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
     expect(registry.getBrowserIdForWebContents(1)).toBeNull();
     expect(registry.getBrowserIdForWebContents(2)).toBe("browser-a");
     expect(registry.getRegistrationForWebContents(2)).toEqual({
+      project: { serverId: "host-1", projectId: "project-1" },
       browserId: "browser-a",
       hostWebContentsId: 101,
     });
@@ -37,6 +40,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
     const registry = new PaseoBrowserWebviewRegistry();
 
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 1,
       browserId: "browser-a",
       hostWebContentsId: 101,
@@ -48,6 +52,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
     });
 
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 1,
       browserId: "browser-a",
       hostWebContentsId: 101,
@@ -63,11 +68,13 @@ describe("PaseoBrowserWebviewRegistry", () => {
     const registry = new PaseoBrowserWebviewRegistry();
 
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 1,
       browserId: "browser-a",
       hostWebContentsId: 101,
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 2,
       browserId: "browser-a",
       hostWebContentsId: 101,
@@ -81,11 +88,13 @@ describe("PaseoBrowserWebviewRegistry", () => {
     const registry = new PaseoBrowserWebviewRegistry();
 
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-first-window",
       hostWebContentsId: 101,
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 22,
       browserId: "browser-second-window",
       hostWebContentsId: 202,
@@ -115,11 +124,13 @@ describe("PaseoBrowserWebviewRegistry", () => {
     const registry = new PaseoBrowserWebviewRegistry();
 
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-first-window",
       hostWebContentsId: 101,
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 22,
       browserId: "browser-second-window",
       hostWebContentsId: 202,
@@ -154,6 +165,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
     const registry = new PaseoBrowserWebviewRegistry();
 
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-a",
       hostWebContentsId: 101,
@@ -164,6 +176,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
       browserId: "browser-a",
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 22,
       browserId: "browser-a",
       hostWebContentsId: 202,
@@ -184,11 +197,13 @@ describe("PaseoBrowserWebviewRegistry", () => {
     const registry = new PaseoBrowserWebviewRegistry();
 
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-a",
       hostWebContentsId: 101,
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 22,
       browserId: "browser-a",
       hostWebContentsId: 202,
@@ -199,6 +214,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
     expect(registry.getRegistrationForWebContents(11)).toBeNull();
     expect(registry.getWebContentsIdForBrowserInHostWindow(101, "browser-a")).toBeNull();
     expect(registry.getRegistrationForWebContents(22)).toEqual({
+      project: { serverId: "host-1", projectId: "project-1" },
       browserId: "browser-a",
       hostWebContentsId: 202,
     });
@@ -208,11 +224,13 @@ describe("PaseoBrowserWebviewRegistry", () => {
   it("unregisters a browser only from the requesting host", () => {
     const registry = new PaseoBrowserWebviewRegistry();
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-a",
       hostWebContentsId: 101,
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 22,
       browserId: "browser-a",
       hostWebContentsId: 202,
@@ -230,11 +248,13 @@ describe("PaseoBrowserWebviewRegistry", () => {
     const registry = new PaseoBrowserWebviewRegistry();
 
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-a",
       hostWebContentsId: 101,
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 22,
       browserId: "browser-a",
       hostWebContentsId: 202,
@@ -266,6 +286,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
       browserId: "browser-a",
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-a",
       hostWebContentsId: 101,
@@ -283,6 +304,7 @@ describe("PaseoBrowserWebviewRegistry", () => {
       browserId: "browser-a",
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-a",
       hostWebContentsId: 202,
@@ -301,12 +323,14 @@ describe("PaseoBrowserWebviewRegistry", () => {
       browserId: "browser-a",
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 22,
       browserId: "browser-a",
       hostWebContentsId: 202,
     });
     registry.unregisterWebContents(22);
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-a",
       hostWebContentsId: 101,
@@ -318,11 +342,13 @@ describe("PaseoBrowserWebviewRegistry", () => {
   it("reports when another host still owns the same browser", () => {
     const registry = new PaseoBrowserWebviewRegistry();
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 11,
       browserId: "browser-a",
       hostWebContentsId: 101,
     });
     registry.registerWebContents({
+      project: { serverId: "host-1", projectId: "project-1" },
       webContentsId: 22,
       browserId: "browser-a",
       hostWebContentsId: 202,
