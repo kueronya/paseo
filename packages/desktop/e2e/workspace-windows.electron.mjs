@@ -87,6 +87,54 @@ async function moveNativePointer(inspectorPort, point, button, expectedWindowHan
   nativePointer(native.point, button, native.display, expectedWindowHandle);
 }
 
+async function runRefocusRegression({ page, inspectorPort }) {
+  const windows = await nativeWindows(inspectorPort);
+  const first = windows.find((win) => win.id === "1");
+  // An unrelated native window covers the companions without changing workspaces.
+  const cover = await evaluateMain(
+    inspectorPort,
+    `(async () => {
+      const { BrowserWindow } = process.mainModule.require('electron');
+      const win = new BrowserWindow({ ...${JSON.stringify(first.bounds)}, show: false });
+      await win.loadURL("data:text/html,Companion refocus regression");
+      win.show();
+      win.focus();
+      return { id: win.id, nativeHandle: process.platform === 'win32' ? win.getNativeWindowHandle().readBigUInt64LE().toString() : null };
+    })()`,
+  );
+  try {
+    await expect
+      .poll(() =>
+        evaluateMain(
+          inspectorPort,
+          `process.mainModule.require('electron').BrowserWindow.fromId(${cover.id}).isFocused()`,
+        ),
+      )
+      .toBe(true);
+    const windowIds = new Map(windows.map((win) => [win.nativeHandle, win.id]));
+    windowIds.set(cover.nativeHandle, "cover");
+    const order = () =>
+      nativeWindowOrder()
+        .filter((handle) => windowIds.has(handle))
+        .map((handle) => windowIds.get(handle));
+    if (process.platform === "win32") {
+      await expect.poll(() => order()[0]).toBe("cover");
+    }
+    await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("main"));
+    await expect
+      .poll(async () => (await nativeWindows(inspectorPort)).find((win) => win.focused)?.id)
+      .toBe("main");
+    if (process.platform === "win32") {
+      await expect.poll(order, { timeout: 15000 }).toEqual(["main", "1", "2", "cover"]);
+    }
+  } finally {
+    await evaluateMain(
+      inspectorPort,
+      `process.mainModule.require('electron').BrowserWindow.fromId(${cover.id}).destroy()`,
+    );
+  }
+}
+
 async function beginNativeTabDrag(source, tabName, inspectorPort) {
   // CDP can focus a covered renderer without giving it the physical mouse.
   // Keep both ends of the native drag above unrelated desktop applications.
@@ -355,6 +403,7 @@ async function runWorkspaceWindowsJourney({
   await first.screenshot({ path: path.join(artifactDir, "companion-explorer.png") });
   await explorerToggle(first).click();
   await explorerToggle(second).click();
+  await runRefocusRegression({ page, inspectorPort });
   await runDragFeedback({ page, first, second, browser, inspectorPort, artifactDir });
   await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("main"));
   await page.getByTestId(`sidebar-workspace-row-${serverId}:${workspaceIds[1]}`).click();
@@ -381,6 +430,13 @@ async function runWorkspaceWindowsJourney({
     .toBe("main");
   await first.evaluate(() => window.paseoDesktop.window.getCurrentWindow().close());
   await expect.poll(() => visible("1")).toBe(false);
+  await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("2"));
+  await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("main"));
+  assert.equal(
+    await visible("1"),
+    false,
+    "Refocusing the main window leaves closed companions hidden",
+  );
   await page.evaluate(
     (selection) =>
       window.paseoDesktop.workspaceWindows.open("1", { ...selection, route: location.pathname }),
@@ -447,6 +503,8 @@ async function runWorkspaceWindowsJourney({
     transferBetweenCompanions: true,
     restoredAfterClose: true,
     workspaceSwitch: true,
+    refocusRaisesCompanions: true,
+    refocusKeepsClosedCompanionsHidden: true,
     paneMove: true,
     dragOut: true,
     displayCount: nativeFirst.workAreas.length,

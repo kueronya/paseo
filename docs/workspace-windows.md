@@ -8,8 +8,10 @@ The primary window controls workspace selection. Companions show ordinary panes 
 sidebar. The workspace header's New window button opens an empty companion tied to that workspace.
 Closing a companion hides it; the pane menu can show it again. Activating a workspace raises its
 windows from newest to oldest, with the main window last, so the first window on each screen stays
-above the others. Layout membership changes do not reorder already-visible windows. Raising the
-group uses inactive window APIs; an explicit new window, tab move, or reveal focuses its destination.
+above the others. Refocusing the main window raises its visible companions in the same order,
+keeping keyboard focus in the main window and leaving hidden or minimized companions alone.
+Layout membership changes do not reorder already-visible windows. Raising the group uses inactive
+window APIs; an explicit new window, tab move, or reveal focuses its destination.
 Window placement and stacking remain subject to the desktop compositor, particularly on Wayland.
 
 Build the initial companion route in the app with its canonical route helper. Workspace ids can
@@ -67,8 +69,8 @@ showing closed companion windows are also available from the pane menu.
 Use the existing desktop browser E2E runner with `PASEO_DESKTOP_WORKSPACE_WINDOWS_ONLY=1` for the
 companion journey. It starts an isolated daemon and Electron profile and exercises three windows,
 moving tabs and panes between them, insertion previews, desktop drag feedback and cancellation,
-dragging a tab outside, workspace switching without stealing focus, and reopening a hidden
-companion. Native-input checks need unobstructed desktop windows: CDP focus and screenshots can
+dragging a tab outside, workspace switching without stealing focus, refocusing the main window
+above a covering window, and reopening a hidden companion. Native-input checks need unobstructed desktop windows: CDP focus and screenshots can
 succeed while another application covers the drag source. The runner temporarily raises its test
 windows and checks the Windows hit target before pressing the mouse button. Inspect native window
 visibility too; the debugger can report a hidden renderer's page as visible.
