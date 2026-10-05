@@ -13,6 +13,7 @@ directories:
 files:
   - dist/**/*
   - "!**/*.map"
+  - "!**/*.tsbuildinfo"
   - "!node_modules/@getpaseo/*/src/**"
   - "!node_modules/@getpaseo/**/*.test.*"
   - "!node_modules/@getpaseo/**/*.spec.*"
