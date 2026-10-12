@@ -97,6 +97,7 @@ export function TVDictation({ serverId, client, onTranscript, onClose }: TVDicta
         <View
           style={styles.meter}
           accessible
+          focusable={false}
           accessibilityLabel={`Microphone level ${volumePercent}%`}
         >
           <View style={[styles.level, { width: `${volumePercent}%` }]} />
