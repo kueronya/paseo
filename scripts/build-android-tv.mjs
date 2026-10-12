@@ -8,12 +8,13 @@ const appRoot = path.join(root, "packages/app");
 const androidRoot = path.join(appRoot, "android");
 const flags = new Set(process.argv.slice(2));
 for (const flag of flags) {
-  if (flag !== "--development" && flag !== "--prebuild-only") {
+  if (flag !== "--development" && flag !== "--prebuild-only" && flag !== "--emulator") {
     throw new Error(`Unknown Android TV build option: ${flag}`);
   }
 }
 const development = flags.has("--development");
 const prebuildOnly = flags.has("--prebuild-only");
+const emulator = flags.has("--emulator");
 const npmCli = process.env.npm_execpath;
 if (!npmCli) {
   throw new Error("Run this build with npm run android:tv.");
@@ -78,7 +79,7 @@ if (!prebuildOnly) {
   const buildType = development ? "debug" : "release";
   const gradleArgs = [
     development ? ":app:assembleDebug" : ":app:assembleRelease",
-    "-PreactNativeArchitectures=arm64-v8a",
+    `-PreactNativeArchitectures=${emulator ? "x86" : "arm64-v8a"}`,
     "--no-daemon",
     "--max-workers=1",
     "-Dorg.gradle.parallel=false",
@@ -90,7 +91,10 @@ if (!prebuildOnly) {
   }
   const artifactRoot = path.join(root, "artifacts/android-tv");
   mkdirSync(artifactRoot, { recursive: true });
-  const apkPath = path.join(artifactRoot, development ? "paseo-tv-debug.apk" : "paseo-tv.apk");
+  const apkPath = path.join(
+    artifactRoot,
+    `paseo-tv${emulator ? "-emulator" : ""}${development ? "-debug" : ""}.apk`,
+  );
   copyFileSync(
     path.join(androidRoot, `app/build/outputs/apk/${buildType}/app-${buildType}.apk`),
     apkPath,

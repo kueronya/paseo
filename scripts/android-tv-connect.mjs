@@ -65,13 +65,20 @@ function inspectAdbServer(port) {
   });
 }
 
-function readConfiguration() {
+function readTarget() {
   const target = process.argv[2];
   const address = /^(\d+\.\d+\.\d+\.\d+):(\d+)$/.exec(target ?? "");
-  if (process.argv.length !== 3 || !address || isIP(address[1]) !== 4) {
-    throw new AdbSetupError("Usage: npm run tv:connect -- <Shield IPv4>:5555");
+  const isEmulator = /^emulator-\d+$/.test(target ?? "");
+  if (process.argv.length !== 3 || (!isEmulator && (!address || isIP(address[1]) !== 4))) {
+    throw new AdbSetupError("Usage: npm run tv:connect -- <Shield IPv4>:5555 | emulator-<port>");
   }
-  readPort(address[2], "Shield ADB port");
+  if (address) readPort(address[2], "Shield ADB port");
+  if (isEmulator) readPort(target.slice("emulator-".length), "Emulator port");
+  return { target, isEmulator };
+}
+
+function readConfiguration() {
+  const { target, isEmulator } = readTarget();
   const sdkRoot = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
   const adbName = process.platform === "win32" ? "adb.exe" : "adb";
   const sdkAdb = sdkRoot ? path.join(sdkRoot, "platform-tools", adbName) : null;
@@ -92,11 +99,12 @@ function readConfiguration() {
   }
   const defaultDaemonPort = daemonUrl.protocol === "wss:" ? "443" : "80";
   const daemonPort = readPort(daemonUrl.port || defaultDaemonPort, "Daemon port");
-  return { target, adbExecutable, serverPort, daemonUrl, daemonPort };
+  return { target, isEmulator, adbExecutable, serverPort, daemonUrl, daemonPort };
 }
 
 async function main() {
-  const { target, adbExecutable, serverPort, daemonUrl, daemonPort } = readConfiguration();
+  const { target, isEmulator, adbExecutable, serverPort, daemonUrl, daemonPort } =
+    readConfiguration();
   const adbChildren = new Set();
   let stopped = false;
   let adbProtocol = null;
@@ -155,12 +163,13 @@ async function main() {
       state = await adb(["-s", target, "get-state"]);
     } catch (error) {
       if (error instanceof AdbSetupError) throw error;
+      if (isEmulator) throw new AdbSetupError(`Start Android TV emulator ${target} first.`);
       await adb(["connect", target]);
       state = await adb(["-s", target, "get-state"]);
     }
     if (!stopped && state !== "device") {
       throw new Error(
-        `Shield ${target} is ${state || "unavailable"}. Check Network debugging and its IP address.`,
+        `TV device ${target} is ${state || "unavailable"}. Check the emulator or Shield connection.`,
       );
     }
   }
@@ -173,9 +182,9 @@ async function main() {
     );
   }
   adbProtocol = Number(versionMatch[1]);
-  await adb(["connect", target]);
+  if (!isEmulator) await adb(["connect", target]);
   await ensureDevice();
-  report(`Shield ${target} connected using ${adbExecutable} (ADB server port ${serverPort}).`);
+  report(`TV device ${target} connected using ${adbExecutable} (ADB server port ${serverPort}).`);
 
   const client = createPaseoClient({
     url: daemonUrl.href,
@@ -246,7 +255,7 @@ async function main() {
       await adb(["-s", target, "reverse", "--no-rebind", endpoint, endpoint]);
       createdPorts.add(port);
       reportedConflicts.delete(port);
-      report(`Shield http://localhost:${port} -> PC localhost:${port}`);
+      report(`TV http://localhost:${port} -> PC localhost:${port}`);
     }
   }
 

@@ -130,6 +130,14 @@ Set `ANDROID_HOME` or `PASEO_ADB` to use the current ADB binary. `PASEO_ADB_SERV
 
 Verify launcher startup, remote focus, picker scrolling, Back from the preview, voice cancellation and transcription, approval choices, reconnect and a real service preview on the target Shield. Configuration tests alone cannot prove Bluetooth microphone capture or native WebView focus.
 
+### TV emulator on Windows
+
+Use the Android 11 TV `system-images;android-30;android-tv;x86` image for a matching OS. Build its separate x86 APK with `npm.cmd run android:tv -- --emulator`; the output is `artifacts/android-tv/paseo-tv-emulator.apk`. Keep the arm64 APK for the physical Shield. `tv:connect` also accepts emulator serials, for example `npm.cmd run tv:connect -- emulator-5580`, and forwards the same host and service ports.
+
+Match both `adb shell wm size` and `adb shell wm density` from the Shield. A 4K panel can still use a 1920×1080 app viewport at 320 dpi. The emulator's desktop window size only scales the view; keep the virtual display settings fixed during layout checks. Use the physical Shield for Bluetooth microphone and hardware-specific checks.
+
+Set `ANDROID_AVD_HOME` to a drive with room for the virtual disk. Keep `ANDROID_USER_HOME` and `ANDROID_EMULATOR_HOME` together, and unset an inherited legacy `ANDROID_SDK_HOME` in the launcher process: a conflicting value makes `avdmanager` report that it cannot locate the SDK for the AVD INI file. On Windows, verify `emulator -accel-check` before changing virtualization settings.
+
 ## Running on an emulator against a worktree daemon
 
 `npm run android` builds and installs the dev client, but two connections have to reach your Mac from inside the emulator — Metro (the JS bundle) and the Paseo daemon — and **the emulator does not share the host's loopback**: `localhost` inside the emulator is the emulator itself. Reach the host at `10.0.2.2` (the standard AVD's host alias) for both:
