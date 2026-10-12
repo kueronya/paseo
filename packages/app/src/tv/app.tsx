@@ -49,7 +49,7 @@ import type { StreamItem } from "@/types/stream";
 import { TVButton, TVTextInput } from "./controls";
 import { TVFocusContainer } from "./focus-container";
 import { TVClientActivity, useTVTimeline } from "./use-timeline";
-import { recognizeTVVoiceInput } from "./voice-input";
+import { TVDictation } from "./dictation";
 import { TVPermission, useTVPermission } from "./permission";
 import type { ActiveConnection } from "@/runtime/host-runtime";
 import type { WorkspaceScriptPayload } from "@getpaseo/protocol/messages";
@@ -663,7 +663,8 @@ function TVChat({
   const scrollRef = useRef<ScrollView>(null);
   const scrollPosition = useRef(0);
   const followLatest = useRef(true);
-  const [busy, setBusy] = useState<"voice" | "send" | "stop" | "older" | null>(null);
+  const [busy, setBusy] = useState<"send" | "stop" | "older" | null>(null);
+  const [dictating, setDictating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -683,12 +684,12 @@ function TVChat({
       if (mounted.current) setBusy(null);
     }
   }, []);
-  const speak = useCallback(() => {
-    void run("voice", async () => {
-      const result = await recognizeTVVoiceInput();
-      if (result) setPrompt((current) => (current ? `${current} ${result.trim()}` : result.trim()));
-    });
-  }, [run, setPrompt]);
+  const speak = useCallback(() => setDictating(true), []);
+  const closeDictation = useCallback(() => setDictating(false), []);
+  const acceptTranscript = useCallback(
+    (text: string) => setPrompt((current) => (current ? `${current} ${text}` : text)),
+    [setPrompt],
+  );
   const send = useCallback(() => {
     void run("send", async () => {
       if (!client || !connected) throw new Error("Host is offline.");
@@ -768,7 +769,7 @@ function TVChat({
       </Text>
       <View style={styles.row}>
         <TVButton disabled={!connected || busy !== null} onPress={speak}>
-          {busy === "voice" ? "Listening…" : "Speak prompt"}
+          Speak prompt
         </TVButton>
         <TVButton disabled={!connected || busy !== null || !prompt.trim()} onPress={send}>
           {busy === "send" ? "Sending…" : "Send"}
@@ -783,6 +784,14 @@ function TVChat({
           Stop
         </TVButton>
       </View>
+      {dictating ? (
+        <TVDictation
+          serverId={agent.serverId}
+          client={client}
+          onTranscript={acceptTranscript}
+          onClose={closeDictation}
+        />
+      ) : null}
       {prompt ? (
         <ScrollView style={styles.prompt}>
           <Text style={styles.messageText}>{prompt}</Text>

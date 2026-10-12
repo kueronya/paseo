@@ -36,7 +36,7 @@ import {
   type QuestionOption,
 } from "@/components/question-form-card-core";
 import { TVButton } from "./controls";
-import { recognizeTVVoiceInput } from "./voice-input";
+import { TVDictation } from "./dictation";
 
 const styles = StyleSheet.create((theme) => ({
   root: { flex: 1, gap: theme.spacing[3] },
@@ -102,6 +102,9 @@ export function TVPermission({
   connected: boolean;
 }) {
   const [busy, setBusy] = useState(false);
+  const [voiceAnswer, setVoiceAnswer] = useState<{ index: number; multiSelect: boolean } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   const scrollRef = useRef<ScrollView>(null);
@@ -150,21 +153,19 @@ export function TVPermission({
     },
     [agentId, busy, client, connected, request.id, serverId],
   );
-  const speakAnswer = useCallback(async (index: number, multiSelect: boolean) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const text = await recognizeTVVoiceInput();
-      if (text && mounted.current) {
-        setOtherTexts((current) => ({ ...current, [index]: text }));
-        if (!multiSelect) setSelections((current) => ({ ...current, [index]: new Set<number>() }));
-      }
-    } catch (failure) {
-      if (mounted.current) setError(failure instanceof Error ? failure.message : String(failure));
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
+  const speakAnswer = useCallback((index: number, multiSelect: boolean) => {
+    setVoiceAnswer({ index, multiSelect });
   }, []);
+  const closeDictation = useCallback(() => setVoiceAnswer(null), []);
+  const acceptTranscript = useCallback(
+    (text: string) => {
+      if (!voiceAnswer) return;
+      const { index, multiSelect } = voiceAnswer;
+      setOtherTexts((current) => ({ ...current, [index]: text }));
+      if (!multiSelect) setSelections((current) => ({ ...current, [index]: new Set<number>() }));
+    },
+    [voiceAnswer],
+  );
   const actions = request.actions?.length
     ? request.actions
     : [
@@ -206,6 +207,14 @@ export function TVPermission({
 
   return (
     <View style={styles.root}>
+      {voiceAnswer ? (
+        <TVDictation
+          serverId={serverId}
+          client={client}
+          onTranscript={acceptTranscript}
+          onClose={closeDictation}
+        />
+      ) : null}
       <Text style={styles.title}>
         {request.title ?? request.name ?? "Agent needs your decision"}
       </Text>
@@ -301,7 +310,7 @@ function TVQuestion({
   otherText?: string;
   setSelections: Dispatch<SetStateAction<QuestionSelections>>;
   setOtherTexts: Dispatch<SetStateAction<QuestionOtherTexts>>;
-  speakAnswer(index: number, multiSelect: boolean): Promise<void>;
+  speakAnswer(index: number, multiSelect: boolean): void;
 }) {
   const toggle = useCallback(
     (optionIndex: number) => {

@@ -105,7 +105,7 @@ rm -rf android
 
 Build from the personal `custom-build` branch. The Shield variants use a separate package, URI scheme, landscape launcher and TV root. They do not use the upstream Expo account or Firebase files. The TV root reuses Paseo's host, directory and timeline owners; keep its navigation independent of the phone route tree.
 
-The TV screen exposes project, workspace, chat and running service selectors, a chat/preview split, voice drafts and approval choices. Use the D-pad and Select for controls. Select **Speak prompt**, dictate through Android's system recognizer, review the text, then select **Send**. The Shield's physical microphone key opens Assistant; do not assume it is an app microphone shortcut. Select **Enter preview** to move focus into a preview and **Back** to return to Paseo controls.
+The TV screen exposes project, workspace, chat and running service selectors, a chat/preview split, voice drafts and approval choices. Use the D-pad and Select for controls. Select **Speak prompt**, allow microphone access on first use, speak, then select **Finish**. Review the draft before selecting **Send**. Dictation uses the same native audio engine and host transcription as Paseo's regular composer. The Shield's physical microphone key opens Assistant; use the on-screen control. Select **Enter preview** to move focus into a preview and **Back** to return to Paseo controls.
 
 Build a bundled arm64 APK from repo root:
 
