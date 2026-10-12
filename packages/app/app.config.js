@@ -3,6 +3,7 @@ const path = require("node:path");
 const pkg = require("./package.json");
 const withAndroidAsyncStorageSize = require("./plugins/with-android-async-storage-size");
 const withAndroidProfileable = require("./plugins/with-android-profileable");
+const withAndroidTv = require("./plugins/with-android-tv");
 const withFdroidAutolinking = require("./plugins/with-fdroid-autolinking");
 const withPasteInput = require("./plugins/with-paste-input");
 const withAndroidScroll = require("./modules/paseo-scroll/app.plugin");
@@ -10,8 +11,10 @@ const { getNativeReleaseVersion } = require("./native-release-version");
 const appVariant = process.env.APP_VARIANT ?? "production";
 const isFdroidBuild = process.env.PASEO_FDROID_BUILD === "1";
 const isProfileBuild = process.env.PASEO_PROFILE_BUILD === "1";
+const isTvBuild = appVariant === "shield" || appVariant === "shield-development";
+const omitCameraAndNotifications = isFdroidBuild || isTvBuild;
 
-const buildProfile = isFdroidBuild
+const buildProfile = omitCameraAndNotifications
   ? {
       androidPermissions: [
         "RECORD_AUDIO",
@@ -19,7 +22,7 @@ const buildProfile = isFdroidBuild
         "android.permission.MODIFY_AUDIO_SETTINGS",
       ],
       cameraPlugins: [],
-      fdroidPlugins: [withFdroidAutolinking],
+      fdroidPlugins: isFdroidBuild ? [withFdroidAutolinking] : [],
       notificationPlugins: [],
     }
   : {
@@ -90,19 +93,41 @@ const variants = {
       fallbackRelativePath: "./.secrets/GoogleService-Info.debug.plist",
     }),
   },
+  shield: {
+    name: "Paseo TV",
+    packageId: "sh.paseo.tv",
+  },
+  "shield-development": {
+    name: "Paseo TV Debug",
+    packageId: "sh.paseo.tv.debug",
+  },
 };
 
 const variant = variants[appVariant] ?? variants.production;
 const nativeReleaseVersion = getNativeReleaseVersion(pkg.version);
+const orientation = isTvBuild ? "landscape" : "portrait";
+const scheme = isTvBuild ? variant.packageId : "paseo";
+const cloudConfig = isTvBuild
+  ? {}
+  : {
+      owner: "getpaseo",
+    };
+const easConfig = isTvBuild
+  ? {}
+  : {
+      eas: {
+        projectId: "0e7f65ce-0367-46c8-a238-2b65963d235a",
+      },
+    };
 
 export default {
   expo: {
     name: variant.name,
     slug: "voice-mobile",
     version: nativeReleaseVersion.appVersion,
-    orientation: "portrait",
+    orientation,
     icon: "./assets/images/icon.png",
-    scheme: "paseo",
+    scheme,
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
     ios: {
@@ -128,6 +153,7 @@ export default {
       // Allow HTTP connections for local network hosts (required for release builds)
       usesCleartextTraffic: true,
       permissions: buildProfile.androidPermissions,
+      ...(isTvBuild ? { blockedPermissions: ["android.permission.CAMERA"] } : {}),
       package: variant.packageId,
       versionCode: nativeReleaseVersion.androidVersionCode,
       ...(variant.googleServicesFile ? { googleServicesFile: variant.googleServicesFile } : {}),
@@ -179,6 +205,7 @@ export default {
       ],
       ...buildProfile.fdroidPlugins,
       ...(isProfileBuild ? [withAndroidProfileable] : []),
+      ...(isTvBuild ? [withAndroidTv] : []),
     ],
     experiments: {
       typedRoutes: true,
@@ -188,11 +215,10 @@ export default {
     extra: {
       fdroidBuild: isFdroidBuild,
       profileBuild: isProfileBuild,
+      tvBuild: isTvBuild,
       router: {},
-      eas: {
-        projectId: "0e7f65ce-0367-46c8-a238-2b65963d235a",
-      },
+      ...easConfig,
     },
-    owner: "getpaseo",
+    ...cloudConfig,
   },
 };
