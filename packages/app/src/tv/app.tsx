@@ -912,7 +912,6 @@ function TVPreview({
   useEffect(() => {
     if (active) {
       setHasEntered(true);
-      webRef.current?.requestFocus();
     }
   }, [active]);
   return (

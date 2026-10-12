@@ -14,6 +14,16 @@ class PaseoTVFocusView(context: Context, appContext: AppContext) : ExpoView(cont
     // WebView exposes its own focusable descendants. RN's wrapper focusable prop
     // cannot keep D-pad navigation outside the page while preview mode is off.
     descendantFocusability = if (active) FOCUS_AFTER_DESCENDANTS else FOCUS_BLOCK_DESCENDANTS
-    if (!active) findFocus()?.clearFocus()
+    if (active) {
+      // Wait for Fabric's child/prop updates; a JS WebView focus command can run
+      // before this parent's descendant block has been removed.
+      post {
+        if (isAttachedToWindow && descendantFocusability == FOCUS_AFTER_DESCENDANTS) {
+          getChildAt(0)?.requestFocus()
+        }
+      }
+    } else {
+      findFocus()?.clearFocus()
+    }
   }
 }
