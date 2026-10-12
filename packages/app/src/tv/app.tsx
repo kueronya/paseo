@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  memo,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -18,6 +19,7 @@ import {
   View,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
+  type LayoutChangeEvent,
 } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { WebView, type WebViewProps } from "react-native-webview";
@@ -46,15 +48,19 @@ import { dispatchComposerAgentMessage } from "@/composer/actions";
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
 import { planTimelineOlderFetch } from "@/timeline/timeline-sync-plan";
 import type { StreamItem } from "@/types/stream";
-import { TVButton, TVTextInput } from "./controls";
+import { TVButton, TVMenu, TVMenuAction, TVTextInput } from "./controls";
+import { TVMarkdown } from "./markdown";
+import type { EditingTextInputHandle } from "@/components/ui/text-input";
 import { TVFocusContainer } from "./focus-container";
 import { TVClientActivity, useTVTimeline } from "./use-timeline";
 import { TVDictation } from "./dictation";
 import { TVPermission, useTVPermission } from "./permission";
 import type { ActiveConnection } from "@/runtime/host-runtime";
+import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { WorkspaceScriptPayload } from "@getpaseo/protocol/messages";
 
 const EMPTY_ITEMS: StreamItem[] = [];
+const HISTORY_ANCHOR = { minIndexForVisible: 0 };
 
 const styles = StyleSheet.create((theme) => ({
   root: {
@@ -63,6 +69,7 @@ const styles = StyleSheet.create((theme) => ({
     padding: theme.spacing[4],
     gap: theme.spacing[3],
   },
+  workspace: { paddingVertical: theme.spacing[2], gap: theme.spacing[2] },
   row: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
   heading: {
     color: theme.colors.foreground,
@@ -77,18 +84,21 @@ const styles = StyleSheet.create((theme) => ({
   chat: { flex: 1, backgroundColor: theme.colors.surface1, borderRadius: theme.borderRadius.lg },
   messages: { padding: theme.spacing[4], gap: theme.spacing[4] },
   message: { gap: theme.spacing[1] },
+  userMessage: {
+    alignSelf: "flex-end",
+    maxWidth: "95%",
+    padding: theme.spacing[3],
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.surface2,
+  },
   messageLabel: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.base },
   messageText: {
     color: theme.colors.foreground,
-    fontSize: theme.fontSize.xl,
-    lineHeight: Math.round(theme.fontSize.xl * 1.45),
+    fontSize: theme.fontSize.content,
+    lineHeight: Math.round(theme.fontSize.content * 1.45),
   },
-  prompt: {
-    backgroundColor: theme.colors.surface2,
-    padding: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
-    maxHeight: 130,
-  },
+  prompt: { flex: 1, minWidth: 0, minHeight: 48, maxHeight: 112 },
+  composer: { flexDirection: "row", alignItems: "flex-end", gap: theme.spacing[2] },
   preview: {
     flex: 1,
     backgroundColor: theme.colors.surface1,
@@ -98,7 +108,6 @@ const styles = StyleSheet.create((theme) => ({
     borderColor: "transparent",
   },
   previewActive: { borderColor: theme.colors.foreground },
-  url: { color: theme.colors.foregroundMuted, fontSize: theme.fontSize.sm },
   picker: { flex: 1, gap: theme.spacing[3] },
   pickerContent: { gap: theme.spacing[2], paddingVertical: theme.spacing[2] },
   setup: { width: "100%", maxWidth: 640, alignSelf: "center", gap: theme.spacing[3] },
@@ -513,7 +522,7 @@ function TVWorkspaceView({
   const { project, workspace, agent, runtime, isLoading, refetch, workspaceKey } = directory;
   const connectionMessage = getConnectionMessage(runtime, isLoading);
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, styles.workspace]}>
       {project ? (
         <TVClientActivity serverId={project.serverId} agentId={agent?.id ?? null} />
       ) : null}
@@ -528,11 +537,13 @@ function TVWorkspaceView({
         <TVButton style={styles.grow} onPress={chooseChats}>
           Chat: {agent?.title ?? agent?.provider ?? "Choose"}
         </TVButton>
-      </View>
-      <View style={styles.row}>
-        <Text style={[styles.hint, styles.grow]}>{connectionMessage}</Text>
-        <TVButton onPress={refetch}>Refresh</TVButton>
-        <TVButton onPress={chooseHosts}>Hosts</TVButton>
+        <TVMenu>
+          <Text style={styles.hint}>{connectionMessage}</Text>
+          <TVMenuAction preferred onSelect={chooseHosts}>
+            Hosts
+          </TVMenuAction>
+          <TVMenuAction onSelect={refetch}>Refresh</TVMenuAction>
+        </TVMenu>
       </View>
       {bootError ? <Text style={styles.error}>{bootError}</Text> : null}
       <View style={styles.split}>
@@ -559,9 +570,6 @@ function TVWorkspaceView({
           onChoose={choosePreview}
         />
       </View>
-      <Text style={styles.hint}>
-        D-pad to move · OK to select · Back to leave a picker or preview · Speak, review, then Send
-      </Text>
     </View>
   );
 }
@@ -661,10 +669,29 @@ function TVChat({
     (state) => state.sessions[agent.serverId]?.agentTimelineHasOlder.get(agent.id) === true,
   );
   const scrollRef = useRef<ScrollView>(null);
+  const draftRef = useRef<EditingTextInputHandle>(null);
+  useEffect(() => {
+    if (draftRef.current && draftRef.current.getText() !== prompt)
+      draftRef.current.replaceText(prompt);
+  }, [prompt]);
   const scrollPosition = useRef(0);
+  const viewportHeight = useRef(240);
   const followLatest = useRef(true);
   const [busy, setBusy] = useState<"send" | "stop" | "older" | null>(null);
   const [dictating, setDictating] = useState(false);
+  const [showActivity, setShowActivity] = useState(false);
+  const toggleActivity = useCallback(() => setShowActivity((value) => !value), []);
+  const items = useMemo(
+    () =>
+      [...tail, ...head].filter(
+        (item) =>
+          showActivity ||
+          item.kind === "user_message" ||
+          item.kind === "assistant_message" ||
+          item.kind === "notification",
+      ),
+    [head, tail, showActivity],
+  );
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -719,7 +746,6 @@ function TVChat({
         agent.id,
         planTimelineOlderFetch({ epoch: timeline.range.epoch, seq: timeline.range.startSeq }),
       );
-      scrollRef.current?.scrollTo({ y: 0, animated: false });
     });
   }, [agent.id, agent.serverId, run]);
   const clearPrompt = useCallback(() => setPrompt(""), [setPrompt]);
@@ -735,18 +761,24 @@ function TVChat({
       animated: true,
     });
   }, []);
-  const pageUp = useCallback(() => page(-240), [page]);
-  const pageDown = useCallback(() => page(240), [page]);
+  const pageUp = useCallback(() => page(-viewportHeight.current * 0.85), [page]);
+  const pageDown = useCallback(() => page(viewportHeight.current * 0.85), [page]);
   const latest = useCallback(() => {
     followLatest.current = true;
     scrollRef.current?.scrollToEnd({ animated: false });
   }, []);
   const retry = useCallback(() => owner?.retryVisibleAgentTimeline(agent.id), [agent.id, owner]);
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollPosition.current = event.nativeEvent.contentOffset.y;
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    scrollPosition.current = contentOffset.y;
+    viewportHeight.current = layoutMeasurement.height;
+    followLatest.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 32;
   }, []);
   const handleContentSizeChange = useCallback(() => {
     if (followLatest.current) scrollRef.current?.scrollToEnd({ animated: false });
+  }, []);
+  const handleHistoryLayout = useCallback((event: LayoutChangeEvent) => {
+    viewportHeight.current = event.nativeEvent.layout.height;
   }, []);
   const timelineMessage = getTimelineMessage(connected, owner?.getAgentTimelineError(agent.id));
 
@@ -764,25 +796,28 @@ function TVChat({
 
   return (
     <>
-      <Text style={styles.heading}>
-        {agent.title ?? agent.provider} · {agent.status}
-      </Text>
       <View style={styles.row}>
-        <TVButton disabled={!connected || busy !== null} onPress={speak}>
-          Speak prompt
+        <Text numberOfLines={1} style={[styles.hint, styles.grow]}>
+          {agent.status}
+        </Text>
+        <TVButton accessibilityLabel="Page up" onPress={pageUp}>
+          ↑
         </TVButton>
-        <TVButton disabled={!connected || busy !== null || !prompt.trim()} onPress={send}>
-          {busy === "send" ? "Sending…" : "Send"}
+        <TVButton accessibilityLabel="Page down" onPress={pageDown}>
+          ↓
         </TVButton>
-        <TVButton disabled={busy !== null || !prompt} onPress={clearPrompt}>
-          Clear
-        </TVButton>
-        <TVButton
-          disabled={!connected || busy !== null || agent.turn.phase !== "open"}
-          onPress={stop}
-        >
-          Stop
-        </TVButton>
+        <TVButton onPress={latest}>Latest</TVButton>
+        <TVMenu label="⋯" accessibilityLabel="Chat options">
+          <TVMenuAction preferred onSelect={toggleActivity}>
+            {showActivity ? "Hide activity" : "Show activity"}
+          </TVMenuAction>
+          <TVMenuAction disabled={!hasOlder || !connected || busy !== null} onSelect={older}>
+            Load older messages
+          </TVMenuAction>
+          <TVMenuAction disabled={busy !== null || !prompt} onSelect={clearPrompt}>
+            Clear draft
+          </TVMenuAction>
+        </TVMenu>
       </View>
       {dictating ? (
         <TVDictation
@@ -792,11 +827,6 @@ function TVChat({
           onClose={closeDictation}
         />
       ) : null}
-      {prompt ? (
-        <ScrollView style={styles.prompt}>
-          <Text style={styles.messageText}>{prompt}</Text>
-        </ScrollView>
-      ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {status !== "ready" ? (
         <View style={styles.row}>
@@ -804,25 +834,54 @@ function TVChat({
           {status === "error" ? <TVButton onPress={retry}>Retry</TVButton> : null}
         </View>
       ) : null}
-      <ScrollView
-        ref={scrollRef}
-        style={styles.chat}
-        contentContainerStyle={styles.messages}
-        onScroll={handleScroll}
-        scrollEventThrottle={100}
-        onContentSizeChange={handleContentSizeChange}
-      >
-        {[...tail, ...head].map((item) => (
-          <TVMessage key={item.id} item={item} />
-        ))}
-      </ScrollView>
-      <View style={styles.row}>
-        <TVButton disabled={!hasOlder || !connected || busy !== null} onPress={older}>
-          Older
+      <TVFocusContainer active={false} style={styles.chat}>
+        <ScrollView
+          ref={scrollRef}
+          style={styles.grow}
+          contentContainerStyle={styles.messages}
+          onScroll={handleScroll}
+          scrollEventThrottle={100}
+          maintainVisibleContentPosition={HISTORY_ANCHOR}
+          onLayout={handleHistoryLayout}
+          onContentSizeChange={handleContentSizeChange}
+        >
+          {items.map((item) => (
+            <TVMessage
+              key={item.id}
+              item={item}
+              client={client}
+              serverId={agent.serverId}
+              workspaceRoot={agent.cwd}
+            />
+          ))}
+        </ScrollView>
+      </TVFocusContainer>
+      <View style={styles.composer}>
+        <TVButton
+          accessibilityLabel="Speak prompt"
+          disabled={!connected || busy !== null}
+          onPress={speak}
+        >
+          Speak
         </TVButton>
-        <TVButton onPress={pageUp}>Page up</TVButton>
-        <TVButton onPress={pageDown}>Page down</TVButton>
-        <TVButton onPress={latest}>Latest</TVButton>
+        <TVTextInput
+          style={styles.prompt}
+          accessibilityLabel="Message draft"
+          placeholder="Message…"
+          multiline
+          ref={draftRef}
+          initialValue={prompt}
+          onChangeText={setPrompt}
+          editable={busy !== "send"}
+        />
+        <TVButton disabled={!connected || busy !== null || !prompt.trim()} onPress={send}>
+          {busy === "send" ? "Sending…" : "Send"}
+        </TVButton>
+        {agent.turn.phase === "open" ? (
+          <TVButton disabled={!connected || busy !== null} onPress={stop}>
+            Stop
+          </TVButton>
+        ) : null}
       </View>
     </>
   );
@@ -833,7 +892,17 @@ function getTimelineMessage(connected: boolean, error: string | null | undefined
   return error ?? "Updating messages…";
 }
 
-function TVMessage({ item }: { item: StreamItem }) {
+const TVMessage = memo(function TVMessage({
+  item,
+  client,
+  serverId,
+  workspaceRoot,
+}: {
+  item: StreamItem;
+  client: DaemonClient | null;
+  serverId: string;
+  workspaceRoot: string;
+}) {
   let label: string;
   let text: string;
   switch (item.kind) {
@@ -872,12 +941,22 @@ function TVMessage({ item }: { item: StreamItem }) {
   }
   if (!text.trim()) return null;
   return (
-    <View style={styles.message}>
+    <View style={[styles.message, item.kind === "user_message" ? styles.userMessage : null]}>
       <Text style={styles.messageLabel}>{label}</Text>
-      <Text style={styles.messageText}>{text}</Text>
+      {item.kind === "assistant_message" ? (
+        <TVMarkdown
+          text={text}
+          client={client}
+          serverId={serverId}
+          workspaceRoot={workspaceRoot}
+          occurrenceKey={item.id}
+        />
+      ) : (
+        <Text style={styles.messageText}>{text}</Text>
+      )}
     </View>
   );
-}
+});
 
 function TVPreview({
   url,
@@ -925,9 +1004,10 @@ function TVPreview({
   }, [active]);
   return (
     <View style={styles.pane}>
-      <Text style={styles.heading}>Service preview</Text>
       <View style={styles.row}>
-        <TVButton onPress={onChoose}>URL</TVButton>
+        <TVButton style={styles.grow} accessibilityLabel="Choose service URL" onPress={onChoose}>
+          {loading ? "Loading…" : (url?.replace(/^https?:\/\//i, "") ?? "Choose service")}
+        </TVButton>
         <TVButton disabled={!url} onPress={reload}>
           Reload
         </TVButton>
@@ -940,12 +1020,6 @@ function TVPreview({
           {active ? "Leave preview" : "Enter preview"}
         </TVButton>
       </View>
-      {url ? (
-        <Text numberOfLines={1} style={styles.url}>
-          {url}
-          {loading ? " · Loading…" : ""}
-        </Text>
-      ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <TVFocusContainer
         active={active}
@@ -976,9 +1050,6 @@ function TVPreview({
           </View>
         )}
       </TVFocusContainer>
-      {active ? (
-        <Text style={styles.hint}>D-pad and OK interact with the page. Back returns to Paseo.</Text>
-      ) : null}
     </View>
   );
 }

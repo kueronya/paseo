@@ -2,12 +2,18 @@ import { useCallback, useMemo, useState, type PropsWithChildren, type Ref } from
 import {
   Pressable,
   Text,
+  View,
   type PressableProps,
   type PressableStateCallbackType,
-  type View,
 } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { EditingTextInput, type EditingTextInputProps } from "@/components/ui/text-input";
+import {
+  EditingTextInput,
+  type EditingTextInputHandle,
+  type EditingTextInputProps,
+} from "@/components/ui/text-input";
+import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
+import { useMenuContext } from "@/components/ui/menu";
 
 const styles = StyleSheet.create((theme) => ({
   button: {
@@ -25,6 +31,8 @@ const styles = StyleSheet.create((theme) => ({
   focused: { borderColor: theme.colors.foreground },
   disabled: { opacity: theme.opacity[50] },
   label: { color: theme.colors.foreground, fontSize: theme.fontSize.lg, flexShrink: 1 },
+  menu: { padding: theme.spacing[2], gap: theme.spacing[2] },
+  menuAction: { alignItems: "flex-start" },
   input: {
     minHeight: 52,
     paddingHorizontal: theme.spacing[4],
@@ -104,8 +112,9 @@ export function TVTextInput({
   onBlur,
   style,
   editable = true,
+  ref,
   ...props
-}: EditingTextInputProps) {
+}: EditingTextInputProps & { ref?: Ref<EditingTextInputHandle> }) {
   const [focused, setFocused] = useState(false);
   const handleFocus = useCallback<NonNullable<EditingTextInputProps["onFocus"]>>(
     (event) => {
@@ -124,11 +133,69 @@ export function TVTextInput({
   return (
     <EditingTextInput
       {...props}
+      ref={ref}
       editable={editable}
       focusable={editable}
       onFocus={handleFocus}
       onBlur={handleBlur}
       style={[styles.input, style, focused && editable ? styles.focused : null]}
     />
+  );
+}
+
+export function TVMenu({
+  label = "More",
+  accessibilityLabel = label,
+  children,
+}: PropsWithChildren<{ label?: string; accessibilityLabel?: string }>) {
+  return (
+    <DropdownMenu>
+      <TVMenuTrigger label={label} accessibilityLabel={accessibilityLabel} />
+      <DropdownMenuContent align="end" width={320}>
+        <View style={styles.menu}>{children}</View>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function TVMenuTrigger({
+  label,
+  accessibilityLabel,
+}: {
+  label: string;
+  accessibilityLabel: string;
+}) {
+  const { open, setOpen, triggerRef } = useMenuContext("TVMenuTrigger");
+  const toggle = useCallback(() => setOpen(!open), [open, setOpen]);
+  return (
+    <TVButton
+      ref={triggerRef}
+      collapsable={false}
+      accessibilityLabel={accessibilityLabel}
+      selected={open}
+      onPress={toggle}
+    >
+      {label}
+    </TVButton>
+  );
+}
+
+export function TVMenuAction({
+  children,
+  onSelect,
+  disabled,
+  preferred = false,
+}: PropsWithChildren<{ onSelect(): void; disabled?: boolean; preferred?: boolean }>) {
+  const { selectItem } = useMenuContext("TVMenuAction");
+  const select = useCallback(() => selectItem(onSelect, true), [onSelect, selectItem]);
+  return (
+    <TVButton
+      style={styles.menuAction}
+      disabled={disabled}
+      hasTVPreferredFocus={preferred}
+      onPress={select}
+    >
+      {children}
+    </TVButton>
   );
 }
