@@ -50,7 +50,7 @@ import { planTimelineOlderFetch } from "@/timeline/timeline-sync-plan";
 import type { StreamItem } from "@/types/stream";
 import { TVButton, TVMenu, TVMenuAction, TVTextInput } from "./controls";
 import { TVMarkdown } from "./markdown";
-import type { EditingTextInputHandle } from "@/components/ui/text-input";
+import { TVDraft } from "./draft";
 import { TVFocusContainer } from "./focus-container";
 import { TVClientActivity, useTVTimeline } from "./use-timeline";
 import { TVDictation } from "./dictation";
@@ -97,7 +97,6 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.content,
     lineHeight: Math.round(theme.fontSize.content * 1.45),
   },
-  prompt: { flex: 1, minWidth: 0, minHeight: 48, maxHeight: 112 },
   composer: { flexDirection: "row", alignItems: "flex-end", gap: theme.spacing[2] },
   preview: {
     flex: 1,
@@ -669,11 +668,6 @@ function TVChat({
     (state) => state.sessions[agent.serverId]?.agentTimelineHasOlder.get(agent.id) === true,
   );
   const scrollRef = useRef<ScrollView>(null);
-  const draftRef = useRef<EditingTextInputHandle>(null);
-  useEffect(() => {
-    if (draftRef.current && draftRef.current.getText() !== prompt)
-      draftRef.current.replaceText(prompt);
-  }, [prompt]);
   const scrollPosition = useRef(0);
   const viewportHeight = useRef(240);
   const followLatest = useRef(true);
@@ -864,16 +858,7 @@ function TVChat({
         >
           Speak
         </TVButton>
-        <TVTextInput
-          style={styles.prompt}
-          accessibilityLabel="Message draft"
-          placeholder="Message…"
-          multiline
-          ref={draftRef}
-          initialValue={prompt}
-          onChangeText={setPrompt}
-          editable={busy !== "send"}
-        />
+        <TVDraft prompt={prompt} onChangeText={setPrompt} disabled={busy === "send"} />
         <TVButton disabled={!connected || busy !== null || !prompt.trim()} onPress={send}>
           {busy === "send" ? "Sending…" : "Send"}
         </TVButton>

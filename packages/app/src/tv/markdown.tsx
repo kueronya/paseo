@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Image, Text, View } from "react-native";
+import { Image, Text } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import type { RenderRules } from "react-native-markdown-display";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
@@ -58,16 +58,14 @@ function TVMessageImage({
   if (image.status === "failed") return <Text style={styles.hint}>{image.message}</Text>;
   if (!binding) return <Text style={styles.hint}>Loading image…</Text>;
   return (
-    <View>
-      <Image
-        ref={binding.onRef}
-        accessibilityLabel={alt}
-        source={imageSource}
-        resizeMode="contain"
-        style={styles.image}
-        onLoad={binding.onLoad}
-        onError={binding.onError}
-      />
-    </View>
+    <Image
+      ref={binding.onRef}
+      accessibilityLabel={alt}
+      source={imageSource}
+      resizeMode="contain"
+      style={styles.image}
+      onLoad={binding.onLoad}
+      onError={binding.onError}
+    />
   );
 }
