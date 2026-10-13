@@ -105,7 +105,7 @@ rm -rf android
 
 Build from the personal `custom-build` branch. The Shield variants use a separate package, URI scheme, landscape launcher and TV root. They do not use the upstream Expo account or Firebase files. The TV root reuses Paseo's host, directory and timeline owners; keep its navigation independent of the phone route tree.
 
-The TV screen exposes project, workspace, chat and running service selectors, a chat/preview split, voice drafts and approval choices. Use the D-pad and Select for controls. **More** contains host selection and refresh. Page arrows scroll the chat; **Latest** returns to the newest message. Chat options reveal tool activity and older messages.
+The TV screen exposes project, workspace, chat and running service selectors, a chat/preview split, voice drafts and approval choices. Use the D-pad and Select for controls. **Chat → New chat** lets you choose an agent and model for the current workspace. Other settings use the agent's default preset; the chat opens empty and waits for your first message. **More** contains host selection and refresh. Page arrows scroll the chat; **Latest** returns to the newest message. Chat options reveal tool activity and older messages.
 
 Select **Speak**, allow microphone access on first use, speak, then select **Finish**. Select the draft to edit it in the larger editor; closing the keyboard keeps your changes and returns to the draft control. Review the draft before selecting **Send**. Dictation uses the same native audio engine and host transcription as Paseo's regular composer. The Shield's physical microphone key opens Assistant; use the on-screen control. Select **Enter preview** to move focus into a preview and **Back** to return to Paseo controls.
 

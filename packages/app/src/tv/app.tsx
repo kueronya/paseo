@@ -51,13 +51,15 @@ import type { StreamItem } from "@/types/stream";
 import { TVButton, TVMenu, TVMenuAction, TVTextInput } from "./controls";
 import { TVMarkdown } from "./markdown";
 import { TVDraft } from "./draft";
+import { TVNewChat, type TVNewChatTarget } from "./new-chat";
+import { normalizeAgentSnapshot } from "@/utils/agent-snapshots";
 import { TVFocusContainer } from "./focus-container";
 import { TVClientActivity, useTVTimeline } from "./use-timeline";
 import { TVDictation } from "./dictation";
 import { TVPermission, useTVPermission } from "./permission";
 import type { ActiveConnection } from "@/runtime/host-runtime";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
-import type { WorkspaceScriptPayload } from "@getpaseo/protocol/messages";
+import type { AgentSnapshotPayload, WorkspaceScriptPayload } from "@getpaseo/protocol/messages";
 
 const EMPTY_ITEMS: StreamItem[] = [];
 const HISTORY_ANCHOR = { minIndexForVisible: 0 };
@@ -151,6 +153,7 @@ function TVScreen() {
   const [agentId, setAgentId] = useState<string | null>(null);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [setupVisible, setSetupVisible] = useState(false);
+  const [newChatTarget, setNewChatTarget] = useState<TVNewChatTarget | null>(null);
   const [previewActive, setPreviewActive] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [previewSelection, setPreviewSelection] = useState<{
@@ -165,6 +168,7 @@ function TVScreen() {
     projectEntries,
     project,
     workspaceSummary,
+    workspace,
     workspaceAgents,
     agent,
     workspaceKey,
@@ -243,6 +247,29 @@ function TVScreen() {
   }, []);
   const closeSetup = useCallback(() => setSetupVisible(false), []);
   const closePicker = useCallback(() => setPicker(null), []);
+  const closeNewChat = useCallback(() => setNewChatTarget(null), []);
+  const openNewChat = useCallback(() => {
+    if (!project || !workspace) return;
+    setPreviewActive(false);
+    setNewChatTarget({
+      serverId: project.serverId,
+      workspaceId: workspace.id,
+      workspaceTitle: workspace.title ?? workspace.name,
+      cwd: workspace.workspaceDirectory,
+    });
+  }, [project, workspace]);
+  const chatCreated = useCallback(
+    (created: AgentSnapshotPayload) => {
+      if (!newChatTarget) return;
+      getHostRuntimeStore().acceptAgentSnapshot(
+        newChatTarget.serverId,
+        normalizeAgentSnapshot(created, newChatTarget.serverId),
+      );
+      setAgentId(created.id);
+      setNewChatTarget(null);
+    },
+    [newChatTarget],
+  );
   const activatePreview = useCallback(() => setPreviewActive(true), []);
   const exitPreview = useCallback(() => setPreviewActive(false), []);
   const chooseProjects = useCallback(
@@ -274,15 +301,15 @@ function TVScreen() {
   );
   const chooseChats = useCallback(
     () =>
-      choose(
-        "Chat",
-        workspaceAgents.map((entry) => ({
+      choose("Chat", [
+        ...(workspace ? [{ id: "new-chat", label: "+ New chat", select: openNewChat }] : []),
+        ...workspaceAgents.map((entry) => ({
           id: entry.id,
           label: `${entry.title ?? entry.provider} · ${entry.status}`,
           select: () => setAgentId(entry.id),
         })),
-      ),
-    [choose, workspaceAgents],
+      ]),
+    [choose, openNewChat, workspace, workspaceAgents],
   );
   const chooseHosts = useCallback(() => {
     const options = hosts.map((host) => ({
@@ -329,12 +356,16 @@ function TVScreen() {
         chooseProjects={chooseProjects}
         chooseWorkspaces={chooseWorkspaces}
         chooseChats={chooseChats}
+        openNewChat={openNewChat}
         chooseHosts={chooseHosts}
         activatePreview={activatePreview}
         exitPreview={exitPreview}
         choosePreview={choosePreview}
       />
       <TVPicker picker={picker} onClose={closePicker} />
+      {newChatTarget ? (
+        <TVNewChat target={newChatTarget} onCreated={chatCreated} onClose={closeNewChat} />
+      ) : null}
     </>
   );
 }
@@ -499,6 +530,7 @@ function TVWorkspaceView({
   chooseProjects,
   chooseWorkspaces,
   chooseChats,
+  openNewChat,
   chooseHosts,
   activatePreview,
   exitPreview,
@@ -513,6 +545,7 @@ function TVWorkspaceView({
   chooseProjects(): void;
   chooseWorkspaces(): void;
   chooseChats(): void;
+  openNewChat(): void;
   chooseHosts(): void;
   activatePreview(): void;
   exitPreview(): void;
@@ -555,9 +588,14 @@ function TVWorkspaceView({
               setPrompt={setPrompt}
             />
           ) : (
-            <Text style={styles.messageText}>
-              Choose a workspace with a chat. Create new chats in Paseo on your computer or phone.
-            </Text>
+            <View style={styles.messages}>
+              <Text style={styles.messageText}>
+                {workspace
+                  ? "No chats in this workspace yet."
+                  : "Choose a workspace to get started."}
+              </Text>
+              {workspace ? <TVButton onPress={openNewChat}>New chat</TVButton> : null}
+            </View>
           )}
         </View>
         <TVPreview
