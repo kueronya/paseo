@@ -5,8 +5,10 @@ import { useMutation } from "@tanstack/react-query";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { materializeAgentProfile, useAgentProfiles, type AgentProfile } from "@/agent-profiles";
+import { formatThinkingOptionLabel } from "@/agent-controls/labels";
 import {
   buildSelectableProviderSelectorProviders,
+  getProviderModelRows,
   type ProviderSelectionModelRow,
   type ProviderSelectorProvider,
 } from "@/provider-selection/provider-selection";
@@ -210,6 +212,7 @@ export function TVNewChatForm({
               <TVProfileChoice
                 key={profile.id}
                 profile={profile}
+                provider={provider}
                 preferred={index === 0}
                 disabled={isPending || !connected}
                 onSelect={selectProfile}
@@ -286,11 +289,13 @@ function TVModelChoices({
 
 function TVProfileChoice({
   profile,
+  provider,
   preferred,
   disabled,
   onSelect,
 }: {
   profile: AgentProfile;
+  provider: ProviderSelectorProvider;
   preferred: boolean;
   disabled: boolean;
   onSelect(profile: AgentProfile): Promise<void>;
@@ -298,8 +303,22 @@ function TVProfileChoice({
   const select = useCallback(() => {
     void onSelect(profile);
   }, [onSelect, profile]);
+  const modelId = profile.model?.trim() ?? "";
+  const model = getProviderModelRows(provider).find((row) => row.modelId === modelId);
+  const modelLabel = model?.modelLabel ?? (modelId || "Default model");
+  const reasoningId = profile.thinkingOptionId?.trim() ?? "";
+  const reasoningLabel = reasoningId ? formatThinkingOptionLabel({ id: reasoningId }) : "Default";
+  const description = `${modelLabel} · Reasoning: ${reasoningLabel}`;
   return (
-    <TVButton hasTVPreferredFocus={preferred} disabled={disabled} onPress={select} labelLines={2}>
+    <TVButton
+      hasTVPreferredFocus={preferred}
+      disabled={disabled}
+      onPress={select}
+      labelLines={2}
+      accessibilityLabel={profile.name}
+      accessibilityHint={description}
+      description={description}
+    >
       {profile.name}
     </TVButton>
   );

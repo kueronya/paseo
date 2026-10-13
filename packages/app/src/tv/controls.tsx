@@ -31,6 +31,12 @@ const styles = StyleSheet.create((theme) => ({
   focused: { borderColor: theme.colors.foreground },
   disabled: { opacity: theme.opacity[50] },
   label: { color: theme.colors.foreground, fontSize: theme.fontSize.lg, flexShrink: 1 },
+  description: {
+    color: theme.colors.foregroundMuted,
+    fontSize: theme.fontSize.base,
+    marginTop: theme.spacing[1],
+    textAlign: "center",
+  },
   menu: { padding: theme.spacing[2], gap: theme.spacing[2] },
   menuAction: { alignItems: "flex-start" },
   input: {
@@ -51,13 +57,19 @@ export function TVButton({
   selected = false,
   disabled: disabledProp = false,
   labelLines = 1,
+  description,
   onFocus,
   onBlur,
   style,
   ref,
   ...props
 }: PropsWithChildren<
-  PressableProps & { selected?: boolean; labelLines?: number; ref?: Ref<View> }
+  PressableProps & {
+    selected?: boolean;
+    labelLines?: number;
+    description?: string;
+    ref?: Ref<View>;
+  }
 >) {
   const disabled = disabledProp === true;
   const [focused, setFocused] = useState(false);
@@ -103,6 +115,11 @@ export function TVButton({
       <Text numberOfLines={labelLines} style={styles.label}>
         {children}
       </Text>
+      {description ? (
+        <Text numberOfLines={2} style={styles.description}>
+          {description}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }

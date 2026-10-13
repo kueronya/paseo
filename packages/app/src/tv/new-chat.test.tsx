@@ -88,7 +88,7 @@ function render(create: (selection: TVChatSelection) => Promise<void>) {
 }
 async function click(label: string) {
   const button = Array.from(container.querySelectorAll<HTMLElement>('[role="button"]')).find(
-    (item) => item.textContent === label,
+    (item) => (item.getAttribute("aria-label") ?? item.textContent) === label,
   );
   if (!button) throw new Error(`Missing button: ${label}`);
   await act(async () => {
@@ -118,6 +118,9 @@ it("offers the selected agent's profiles and preserves their complete launch set
   await click("Codex");
   expect(container.textContent).toContain("Agent profiles");
   expect(container.textContent).not.toContain("Other agent profile");
+  expect(container.querySelector('[aria-label="Careful planning"]')?.textContent).toContain(
+    "Other model · Reasoning: High",
+  );
   await click("Careful planning");
   expect(requests).toHaveLength(1);
   expect(requests[0]).toMatchObject({
