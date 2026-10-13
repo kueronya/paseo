@@ -5,6 +5,26 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TVNewChatForm, type TVChatSelection } from "./new-chat";
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
+import type { AgentProfile } from "@/agent-profiles";
+
+// The TV uses the real profile reader/materializer, but has no native profile editor.
+vi.mock("@/agent-profiles/agent-profile-editor", () => ({ useAgentProfileEditor: vi.fn() }));
+vi.mock("@/agent-profiles/settings/agent-profiles-section", () => ({
+  AgentProfilesSection: vi.fn(),
+}));
+
+const profiles: AgentProfile[] = [
+  {
+    id: "planner",
+    name: "Careful planning",
+    provider: "codex",
+    model: "other",
+    modeId: "plan",
+    thinkingOptionId: "high",
+    featureValues: { web_search: false, service_tier: "fast" },
+  },
+  { id: "other-agent", name: "Other agent profile", provider: "claude" },
+];
 
 const providers: ProviderSelectorProvider[] = [
   {
@@ -55,7 +75,13 @@ function render(create: (selection: TVChatSelection) => Promise<void>) {
   act(() =>
     root.render(
       <QueryClientProvider client={queryClient}>
-        <TVNewChatForm providers={providers} connected onCreate={create} onClose={close} />
+        <TVNewChatForm
+          providers={providers}
+          profiles={profiles}
+          connected
+          onCreate={create}
+          onClose={close}
+        />
       </QueryClientProvider>,
     ),
   );
@@ -84,6 +110,25 @@ it("chooses the agent and model before creating a chat", async () => {
   expect(requests[0]).toMatchObject({ provider: "codex", modelId: "other" });
 });
 
+it("offers the selected agent's profiles and preserves their complete launch settings", async () => {
+  const requests: TVChatSelection[] = [];
+  render(async (selection) => {
+    requests.push(selection);
+  });
+  await click("Codex");
+  expect(container.textContent).toContain("Agent profiles");
+  expect(container.textContent).not.toContain("Other agent profile");
+  await click("Careful planning");
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({
+    provider: "codex",
+    modelId: "other",
+    modeId: "plan",
+    thinkingOptionId: "high",
+    featureValues: { web_search: false, service_tier: "fast" },
+  });
+});
+
 it("keeps a creation failure visible and retries the same chat request", async () => {
   const requests: TVChatSelection[] = [];
   render(async (selection) => {
@@ -93,10 +138,44 @@ it("keeps a creation failure visible and retries the same chat request", async (
   await click("Codex");
   await click("Other model");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("Agent failed to start");
-  expect(container.textContent).toContain("Select the model to retry");
+  expect(container.textContent).toContain("Select the same model or agent profile to retry");
   await click("Other model");
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual(requests[0]);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("retries a failed agent profile with the same settings and request id", async () => {
+  const requests: TVChatSelection[] = [];
+  render(async (selection) => {
+    requests.push(selection);
+    if (requests.length === 1) throw new Error("Agent failed to start");
+  });
+  await click("Codex");
+  await click("Careful planning");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Agent failed to start");
+  await click("Careful planning");
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual(requests[0]);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("uses default settings when a regular model is chosen after a failed agent profile", async () => {
+  const requests: TVChatSelection[] = [];
+  render(async (selection) => {
+    requests.push(selection);
+    if (requests.length === 1) throw new Error("Agent failed to start");
+  });
+  await click("Codex");
+  await click("Careful planning");
+  await click("Other model");
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toEqual({
+    provider: "codex",
+    modelId: "other",
+    idempotencyKey: expect.any(String),
+  });
+  expect(requests[1]?.idempotencyKey).not.toBe(requests[0]?.idempotencyKey);
   expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 

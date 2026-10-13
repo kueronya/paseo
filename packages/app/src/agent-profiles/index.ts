@@ -2,8 +2,8 @@
  * Agent profiles: named bundles of composer settings (provider, model, mode,
  * thinking option, feature values, notes) stored host-wide in daemon config.
  *
- * Four capabilities leave this module — managing the list in settings, reading
- * it, pinning it to the model picker, and drawing a profile's glyph. Everything
+ * Exports cover managing the list in settings, reading and materializing it,
+ * pinning it to the model picker, and drawing a profile's glyph. Everything
  * else (the form model, the catalog and feature probes, the materialization
  * rules, the icon registry, the row and modal chrome) is internal; import from
  * `@/agent-profiles`, never a path inside it.
@@ -14,7 +14,10 @@
  * here.
  */
 export type { AgentProfile } from "@getpaseo/protocol/messages";
-export type { MaterializedAgentProfile } from "./internal/materialize-profile";
+export {
+  materializeAgentProfile,
+  type MaterializedAgentProfile,
+} from "./internal/materialize-profile";
 export type { AgentProfileSeed } from "./internal/profile-form-model";
 export { useAgentProfileEditor, type AgentProfileEditorControls } from "./agent-profile-editor";
 export { useAgentProfiles } from "./internal/use-agent-profiles";
