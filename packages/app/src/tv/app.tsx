@@ -154,6 +154,7 @@ function TVScreen() {
   const [picker, setPicker] = useState<Picker | null>(null);
   const [setupVisible, setSetupVisible] = useState(false);
   const [newChatTarget, setNewChatTarget] = useState<TVNewChatTarget | null>(null);
+  const [speakFocusKey, setSpeakFocusKey] = useState<string | null>(null);
   const [previewActive, setPreviewActive] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [previewSelection, setPreviewSelection] = useState<{
@@ -237,6 +238,7 @@ function TVScreen() {
   }, [hosts.length, picker, previewActive, setupVisible]);
 
   const choose = useCallback((title: string, options: PickerOption[]) => {
+    setSpeakFocusKey(null);
     setPreviewActive(false);
     setPicker({ title, options });
   }, []);
@@ -266,10 +268,12 @@ function TVScreen() {
         normalizeAgentSnapshot(created, newChatTarget.serverId),
       );
       setAgentId(created.id);
+      setSpeakFocusKey(`${newChatTarget.serverId}:${created.id}`);
       setNewChatTarget(null);
     },
     [newChatTarget],
   );
+  const consumeSpeakFocus = useCallback(() => setSpeakFocusKey(null), []);
   const activatePreview = useCallback(() => setPreviewActive(true), []);
   const exitPreview = useCallback(() => setPreviewActive(false), []);
   const chooseProjects = useCallback(
@@ -350,6 +354,8 @@ function TVScreen() {
         directory={directory}
         prompt={prompts[draftKey] ?? ""}
         setPrompt={setPrompt}
+        focusSpeak={speakFocusKey !== null && speakFocusKey === draftKey}
+        onSpeakFocused={consumeSpeakFocus}
         previewUrl={previewUrl}
         previewActive={previewActive}
         bootError={bootError}
@@ -524,6 +530,8 @@ function TVWorkspaceView({
   directory,
   prompt,
   setPrompt,
+  focusSpeak,
+  onSpeakFocused,
   previewUrl,
   previewActive,
   bootError,
@@ -539,6 +547,8 @@ function TVWorkspaceView({
   directory: ReturnType<typeof useTVDirectory>;
   prompt: string;
   setPrompt: Dispatch<SetStateAction<string>>;
+  focusSpeak: boolean;
+  onSpeakFocused(): void;
   previewUrl: string | null;
   previewActive: boolean;
   bootError: string | null;
@@ -586,6 +596,8 @@ function TVWorkspaceView({
               agent={agent}
               prompt={prompt}
               setPrompt={setPrompt}
+              focusSpeak={focusSpeak}
+              onSpeakFocused={onSpeakFocused}
             />
           ) : (
             <View style={styles.messages}>
@@ -689,10 +701,14 @@ function TVChat({
   agent,
   prompt,
   setPrompt,
+  focusSpeak,
+  onSpeakFocused,
 }: {
   agent: AggregatedAgent;
   prompt: string;
   setPrompt: Dispatch<SetStateAction<string>>;
+  focusSpeak: boolean;
+  onSpeakFocused(): void;
 }) {
   const { client, connected, owner, status } = useTVTimeline(agent.serverId, agent.id);
   const permission = useTVPermission(agent.serverId, agent.id, client);
@@ -891,6 +907,8 @@ function TVChat({
       <View style={styles.composer}>
         <TVButton
           accessibilityLabel="Speak prompt"
+          hasTVPreferredFocus={focusSpeak && connected && busy === null}
+          onFocus={onSpeakFocused}
           disabled={!connected || busy !== null}
           onPress={speak}
         >
