@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { getDesktopHost } from "@/desktop/host";
 import { useWorkspaceLayoutStore, collectAllTabs } from "@/stores/workspace-layout-store";
-import { findPaneById } from "@/stores/workspace-layout-actions";
+import { findPaneById, findPaneContainingTab } from "@/stores/workspace-layout-actions";
 import { getPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
 import { removeResidentBrowserWebview } from "@/desktop/browser/resident-webviews";
 import { useBrowserStore } from "@/desktop/browser/store";
@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import {
   windowIdsInLayout,
   windowForTab,
+  windowForPane,
   isWindowDropTargetAvailable,
   hasWindowTabs,
 } from "./layout";
@@ -412,7 +413,9 @@ export function focusWindowForTab(workspaceKey: string, tabId: string): void {
   const bridge = getDesktopHost()?.workspaceWindows;
   const layout = useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
   if (!bridge || !layout) return;
-  const windowId = windowForTab(layout, tabId);
+  const pane = findPaneContainingTab(layout.root, tabId);
+  if (!pane) return;
+  const windowId = windowForPane(pane);
   if (windowId !== bridge.windowId)
     void bridge
       .focus(windowId)

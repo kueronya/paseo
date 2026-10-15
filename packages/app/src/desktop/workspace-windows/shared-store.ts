@@ -37,11 +37,15 @@ export function sharedDesktopStore<T extends object>(
     let depth = 0;
     let accepted: SharedWindowState = { revision: -1, value: "" };
 
-    function receive(state: SharedWindowState): void {
-      if (state.revision <= accepted.revision) return;
-      const data = schema.parse(JSON.parse(state.value));
-      accepted = state;
-      set((current) => ({ ...current, ...replaceEqualDeep(current, data) }));
+    function receive(state: SharedWindowState, rollback?: T): void {
+      if (state.revision <= accepted.revision && !rollback) return;
+      const next = state.revision > accepted.revision ? state : accepted;
+      const data = schema.parse(JSON.parse(next.value));
+      accepted = next;
+      set((current) => {
+        const base = rollback ?? current;
+        return { ...base, ...replaceEqualDeep(base, data) };
+      }, true);
     }
 
     function transact<R>(action: () => R): R {
@@ -49,6 +53,7 @@ export function sharedDesktopStore<T extends object>(
       receive(bridge.readState(name, serialize(select(get()))));
       for (;;) {
         const revision = accepted.revision;
+        const beforeAttempt = get();
         let result: R;
         depth += 1;
         try {
@@ -63,7 +68,8 @@ export function sharedDesktopStore<T extends object>(
           accepted = next;
           return result;
         }
-        receive(next);
+        // Replay starts before speculative local edits too, such as consuming a compact sheet.
+        receive(next, beforeAttempt);
       }
     }
 
