@@ -1,5 +1,14 @@
 import { readdirSync } from "node:fs";
 import { extname, join } from "node:path";
+import type { ProcessEnvRecord } from "../server/paseo-env.js";
+
+const RESOLUTION_TTL_MS = 60_000;
+const MAX_CACHED_RESOLUTIONS = 64;
+
+interface CachedWindowsExecutable {
+  path: string;
+  expiresAt: number;
+}
 
 interface WindowsFindExecutableOptions {
   enumeratePathCandidates: (name: string) => Promise<string[]>;
@@ -7,6 +16,7 @@ interface WindowsFindExecutableOptions {
   exists: (path: string) => boolean;
   localAppData?: string;
   probeTimeoutMs: number;
+  env?: ProcessEnvRecord;
 }
 
 interface WindowsExecutableExistsOptions {
@@ -89,7 +99,61 @@ function exists(executablePath: string, options: WindowsExecutableExistsOptions)
   return null;
 }
 
+export function createWindowsExecutableResolver(now: () => number = Date.now) {
+  const cache = new Map<string, CachedWindowsExecutable>();
+  const pending = new Map<string, Promise<string | null>>();
+
+  async function resolveCached(
+    input: string,
+    options: WindowsFindExecutableOptions,
+    key: string,
+  ): Promise<string | null> {
+    const cached = cache.get(key);
+    const reusable = cached && cached.expiresAt > now() && options.exists(cached.path);
+    if (reusable && (await options.probeExecutable(cached.path, options.probeTimeoutMs))) {
+      return cached.path;
+    }
+    cache.delete(key);
+
+    const path = await find(input, options);
+    // Refresh successful lookups periodically so new higher-priority installations are found.
+    // Missing commands are never cached: installing a provider must make it available immediately.
+    if (path) {
+      if (cache.size >= MAX_CACHED_RESOLUTIONS) {
+        const oldest = cache.keys().next();
+        if (!oldest.done) cache.delete(oldest.value);
+      }
+      cache.set(key, { path, expiresAt: now() + RESOLUTION_TTL_MS });
+    }
+    return path;
+  }
+
+  return async function resolve(
+    input: string,
+    options: WindowsFindExecutableOptions,
+  ): Promise<string | null> {
+    if (hasPathSeparator(input)) return find(input, options);
+    const key = JSON.stringify([
+      input,
+      options.env?.PATH ?? process.env.PATH,
+      options.env?.PATHEXT ?? process.env.PATHEXT,
+      options.localAppData ?? process.env.LOCALAPPDATA,
+      process.cwd(),
+      options.probeTimeoutMs,
+    ]);
+    const active = pending.get(key);
+    if (active) return active;
+    const resolution = resolveCached(input, options, key);
+    pending.set(key, resolution);
+    try {
+      return await resolution;
+    } finally {
+      pending.delete(key);
+    }
+  };
+}
+
 export const windowsExecutableResolution = {
   exists,
-  find,
+  find: createWindowsExecutableResolver(),
 };

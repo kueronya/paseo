@@ -167,6 +167,7 @@ export async function findExecutable(
         probeExecutable(command, { probeTimeoutMs: timeout, env }),
       exists: existsSync,
       probeTimeoutMs,
+      env,
     });
   }
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { executableExists, findExecutable } from "./executable-resolution.js";
-import { windowsExecutableResolution } from "./windows.js";
+import { createWindowsExecutableResolver, windowsExecutableResolution } from "./windows.js";
 import { isPlatform } from "../test-utils/platform.js";
 
 const originalEnv = {
@@ -174,6 +174,124 @@ describe("findExecutable", () => {
       }),
     ).resolves.toBeNull();
     expect(probeExecutable).not.toHaveBeenCalled();
+  });
+});
+
+describe("Windows executable lookup reuse", () => {
+  function createLookup(now: () => number = Date.now) {
+    const candidates = ["C:\\tools\\codex.cmd"];
+    const broken = new Set<string>();
+    const probes: string[] = [];
+    let searches = 0;
+    const options = {
+      enumeratePathCandidates: async () => {
+        searches += 1;
+        return [...candidates];
+      },
+      probeExecutable: async (candidate: string) => {
+        probes.push(candidate);
+        return !broken.has(candidate);
+      },
+      exists: (candidate: string) => candidates.includes(candidate),
+      localAppData: makeTempDir(),
+      probeTimeoutMs: 100,
+      env: { PATH: "C:\\tools", PATHEXT: ".EXE;.CMD" },
+    };
+    return {
+      find: createWindowsExecutableResolver(now),
+      options,
+      candidates,
+      broken,
+      probes,
+      get searches() {
+        return searches;
+      },
+    };
+  }
+
+  test("shares discovery across concurrent and repeated lookups", async () => {
+    const lookup = createLookup();
+    const command = "C:\\tools\\codex.cmd";
+    const find = () => lookup.find("codex", lookup.options);
+
+    await expect(Promise.all([find(), find()])).resolves.toEqual([command, command]);
+    expect(lookup.searches).toBe(1);
+    expect(lookup.probes).toEqual([command]);
+    await expect(find()).resolves.toBe(command);
+    expect(lookup.searches).toBe(1);
+    expect(lookup.probes).toEqual([command, command]);
+  });
+
+  test("finds a fallback when the cached executable is removed", async () => {
+    const lookup = createLookup();
+    await lookup.find("codex", lookup.options);
+    const replacement = "C:\\other\\codex.exe";
+    lookup.candidates.splice(0, 1, replacement);
+
+    await expect(lookup.find("codex", lookup.options)).resolves.toBe(replacement);
+    expect(lookup.searches).toBe(2);
+  });
+
+  test("finds a fallback when the cached executable no longer runs", async () => {
+    const lookup = createLookup();
+    await lookup.find("codex", lookup.options);
+    lookup.broken.add("C:\\tools\\codex.cmd");
+    const replacement = "C:\\other\\codex.exe";
+    lookup.candidates.push(replacement);
+
+    await expect(lookup.find("codex", lookup.options)).resolves.toBe(replacement);
+    expect(lookup.searches).toBe(2);
+  });
+
+  test("discovers a command installed after a missing lookup", async () => {
+    const lookup = createLookup();
+    lookup.candidates.length = 0;
+    await expect(lookup.find("codex", lookup.options)).resolves.toBeNull();
+    const command = "C:\\tools\\codex.cmd";
+    lookup.candidates.push(command);
+
+    await expect(lookup.find("codex", lookup.options)).resolves.toBe(command);
+    expect(lookup.searches).toBe(2);
+  });
+
+  test.each([
+    { PATH: "C:\\other", PATHEXT: ".EXE;.CMD" },
+    { PATH: "C:\\tools", PATHEXT: ".CMD" },
+  ])("resolves against changed search settings: $PATH $PATHEXT", async (env) => {
+    const lookup = createLookup();
+    await lookup.find("codex", lookup.options);
+    const replacement = "C:\\other\\codex.cmd";
+    lookup.candidates.unshift(replacement);
+    lookup.options.env = env;
+
+    await expect(lookup.find("codex", lookup.options)).resolves.toBe(replacement);
+    expect(lookup.searches).toBe(2);
+  });
+
+  test("periodically discovers new higher-priority installations", async () => {
+    let time = 0;
+    const lookup = createLookup(() => time);
+    const original = await lookup.find("codex", lookup.options);
+    const replacement = "C:\\new\\codex.exe";
+    lookup.candidates.unshift(replacement);
+    await expect(lookup.find("codex", lookup.options)).resolves.toBe(original);
+    expect(lookup.searches).toBe(1);
+
+    time = 60_000;
+    await expect(lookup.find("codex", lookup.options)).resolves.toBe(replacement);
+    expect(lookup.searches).toBe(2);
+  });
+
+  test("retries discovery after a failed search", async () => {
+    const lookup = createLookup();
+    const enumerate = lookup.options.enumeratePathCandidates;
+    lookup.options.enumeratePathCandidates = async () => {
+      throw new Error("lookup failed");
+    };
+    await expect(lookup.find("codex", lookup.options)).rejects.toThrow("lookup failed");
+    lookup.options.enumeratePathCandidates = enumerate;
+
+    await expect(lookup.find("codex", lookup.options)).resolves.toBe("C:\\tools\\codex.cmd");
   });
 });
 
