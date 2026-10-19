@@ -3004,6 +3004,20 @@ export const WorkspaceScriptListRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const WorkspaceServicePendingLinksRequestSchema = z.object({
+  type: z.literal("workspace.service.get_pending_links.request"),
+  requestId: z.string(),
+});
+
+export const WorkspaceServiceUpdateLinkRequestSchema = z.object({
+  type: z.literal("workspace.service.update_link.request"),
+  workspaceId: z.string(),
+  key: z.string(),
+  token: z.string(),
+  action: z.enum(["claim", "complete", "release"]),
+  requestId: z.string(),
+});
+
 export const WorkspaceScriptStartRequestSchema = z.object({
   type: z.literal("workspace.script.start.request"),
   workspaceId: z.string(),
@@ -3385,6 +3399,8 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   RenameTerminalRequestSchema,
   StartWorkspaceScriptRequestSchema,
   WorkspaceScriptListRequestSchema,
+  WorkspaceServicePendingLinksRequestSchema,
+  WorkspaceServiceUpdateLinkRequestSchema,
   WorkspaceScriptStartRequestSchema,
   WorkspaceScriptStopRequestSchema,
   SubscribeTerminalRequestSchema,
@@ -3746,6 +3762,7 @@ export const ServerInfoStatusPayloadSchema = z
         stableProjectIdentity: z.boolean().optional(),
         // COMPAT(workspaceScriptManagement): added in v0.1.105, remove gate after 2027-01-10.
         workspaceScriptManagement: z.boolean().optional(),
+        workspaceServiceAutomation: z.boolean().optional(),
         // COMPAT(projectCustomIcon): added in v0.2.0, remove after 2027-01-20.
         projectCustomIcon: z.boolean().optional(),
         // COMPAT(fsEntryOps): added in v0.3.0, remove gate after 2027-02-08.
@@ -4578,6 +4595,28 @@ const WorkspaceScriptOperationPayloadSchema = z.object({
 export const WorkspaceScriptListResponseMessageSchema = z.object({
   type: z.literal("workspace.script.list.response"),
   payload: WorkspaceScriptOperationPayloadSchema,
+});
+
+export const WorkspaceServicePendingLinksResponseSchema = z.object({
+  type: z.literal("workspace.service.get_pending_links.response"),
+  payload: z.object({
+    requestId: z.string(),
+    links: z.array(
+      z.object({
+        workspaceId: z.string(),
+        key: z.string(),
+        label: z.string(),
+        path: z.string(),
+        script: WorkspaceScriptPayloadSchema,
+      }),
+    ),
+    error: z.string().nullable(),
+  }),
+});
+
+export const WorkspaceServiceUpdateLinkResponseSchema = z.object({
+  type: z.literal("workspace.service.update_link.response"),
+  payload: z.object({ requestId: z.string(), accepted: z.boolean(), error: z.string().nullable() }),
 });
 
 export const WorkspaceScriptStartResponseMessageSchema = z.object({
@@ -6949,6 +6988,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   ProjectGithubCloneResponseSchema,
   StartWorkspaceScriptResponseMessageSchema,
   WorkspaceScriptListResponseMessageSchema,
+  WorkspaceServicePendingLinksResponseSchema,
+  WorkspaceServiceUpdateLinkResponseSchema,
   WorkspaceScriptStartResponseMessageSchema,
   WorkspaceScriptStopResponseMessageSchema,
   LegacyListAvailableEditorsResponseMessageSchema,

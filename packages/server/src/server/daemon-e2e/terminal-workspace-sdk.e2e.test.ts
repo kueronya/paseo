@@ -63,6 +63,66 @@ test("SDK and workspace handles preserve ownership and actual process directorie
   expect((await sdk.terminals.list({ workspaceId: first })).entries).toEqual([a.current()]);
 });
 
+test("automatically starts configured services and delivers links after their independent conditions", async () => {
+  await writeFile(
+    path.join(cwd, "service.cjs"),
+    "require('node:http').createServer((_req, res) => res.end('ready')).listen(Number(process.env.PASEO_PORT), '127.0.0.1');",
+  );
+  await writeFile(
+    path.join(cwd, "paseo.json"),
+    JSON.stringify({
+      scripts: {
+        web: {
+          type: "service",
+          command: "node service.cjs",
+          startOn: "workspace-ready",
+          links: [
+            { label: "Website", path: "/", openOn: "workspace-ready" },
+            { label: "Admin", path: "/admin", openOn: "first-agent-completed" },
+          ],
+        },
+      },
+    }),
+  );
+  const workspaceId = await createWorkspace("Automatic services");
+  expect(client.getLastServerInfoMessage()?.features?.workspaceServiceAutomation).toBe(true);
+  await expect
+    .poll(
+      async () =>
+        (await client.listWorkspaceScripts(workspaceId)).scripts?.map((script) => ({
+          lifecycle: script.lifecycle,
+          health: script.health,
+        })),
+      { timeout: 20_000 },
+    )
+    .toEqual([{ lifecycle: "running", health: "healthy" }]);
+  const pending = await client.getPendingServiceLinks();
+  expect(pending.error).toBeNull();
+  expect(pending.links.map((link) => link.path)).toEqual(["/"]);
+  const agent = await client.createAgent({ provider: "claude", cwd, workspaceId });
+  await client.sendMessage(agent.id, "Complete the initial workspace task");
+  await expect
+    .poll(async () => (await client.getPendingServiceLinks()).links.map((link) => link.path))
+    .toEqual(["/", "/admin"]);
+  const claim = { workspaceId, key: pending.links[0].key, token: "desktop-client" };
+  expect(await client.updateServiceLink({ ...claim, action: "claim" })).toMatchObject({
+    accepted: true,
+    error: null,
+  });
+  expect(await client.updateServiceLink({ ...claim, action: "complete" })).toMatchObject({
+    accepted: true,
+    error: null,
+  });
+  expect((await client.getPendingServiceLinks()).links.map((link) => link.path)).toEqual([
+    "/admin",
+  ]);
+  const running = await client.listWorkspaceScripts(workspaceId);
+  const terminals = await sdk.terminals.list({ workspaceId });
+  expect(terminals.entries.map((terminal) => terminal.id)).toEqual([
+    running.scripts?.[0].terminalId,
+  ]);
+}, 30_000);
+
 test("SDK creates a command terminal and sends literal input and key tokens", async () => {
   const workspaceId = await createWorkspace("Input");
   const terminal = await sdk.terminals.create({

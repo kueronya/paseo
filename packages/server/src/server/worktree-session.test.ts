@@ -522,6 +522,7 @@ describe("create-agent worktree setup boundary", () => {
   test("agent setup continuation starts setup for the created agent timeline", async () => {
     const { tempDir, repoDir } = createGitRepo();
     const paseoHome = path.join(tempDir, ".paseo");
+    const automationStatuses: string[] = [];
     const appendedItems: Array<{ name: string; status: string }> = [];
     const liveItems: Array<{ name: string; status: string }> = [];
     const workspaceSetupEvents: SessionOutboundMessage[] = [];
@@ -530,6 +531,9 @@ describe("create-agent worktree setup boundary", () => {
       const result = await createPaseoWorktreeWorkflow(
         {
           paseoHome,
+          onWorkspaceSetupStatus: async (_workspaceId, status) => {
+            automationStatuses.push(status);
+          },
           createPaseoWorktree: createPaseoWorktreeForTest({ paseoHome }),
           warmWorkspaceGitData: async () => {},
           autoNameWorkspaceBranchForFirstAgent: () => {},
@@ -586,6 +590,7 @@ describe("create-agent worktree setup boundary", () => {
           status: "completed",
         });
       });
+      await vi.waitFor(() => expect(automationStatuses).toEqual(["running", "completed"]));
       expect(liveItems).toEqual([]);
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
@@ -750,6 +755,7 @@ describe("runWorktreeSetupInBackground", () => {
       paseoHome,
     });
     const worktreePath = createdWorktree.worktreePath;
+    const automationStatuses: string[] = [];
     const emitted: SessionOutboundMessage[] = [];
     const snapshots = new Map<string, unknown>();
     const logger = createLogger();
@@ -759,6 +765,9 @@ describe("runWorktreeSetupInBackground", () => {
     await runWorktreeSetupInBackground(
       {
         paseoHome,
+        onWorkspaceSetupStatus: async (_workspaceId, status) => {
+          automationStatuses.push(status);
+        },
         emitWorkspaceUpdateForWorkspaceId,
         cacheWorkspaceSetupSnapshot: (workspaceId, snapshot) =>
           snapshots.set(workspaceId, snapshot),
@@ -780,6 +789,7 @@ describe("runWorktreeSetupInBackground", () => {
       },
     );
 
+    expect(automationStatuses).toEqual(["running", "completed"]);
     const progressMessages = emitted.filter(
       (message): message is Extract<SessionOutboundMessage, { type: "workspace_setup_progress" }> =>
         message.type === "workspace_setup_progress",
@@ -846,6 +856,7 @@ describe("runWorktreeSetupInBackground", () => {
       paseoHome,
     });
     const worktreePath = createdWorktree.worktreePath;
+    const automationStatuses: string[] = [];
     const emitted: SessionOutboundMessage[] = [];
     const snapshots = new Map<string, unknown>();
     const logger = createLogger();
@@ -855,6 +866,9 @@ describe("runWorktreeSetupInBackground", () => {
     await runWorktreeSetupInBackground(
       {
         paseoHome,
+        onWorkspaceSetupStatus: async (_workspaceId, status) => {
+          automationStatuses.push(status);
+        },
         emitWorkspaceUpdateForWorkspaceId,
         cacheWorkspaceSetupSnapshot: (snapshotWorkspaceId, snapshot) =>
           snapshots.set(snapshotWorkspaceId, snapshot),
@@ -876,6 +890,7 @@ describe("runWorktreeSetupInBackground", () => {
       },
     );
 
+    expect(automationStatuses).toEqual(["running", "failed"]);
     const progressMessages = emitted.filter(
       (message): message is Extract<SessionOutboundMessage, { type: "workspace_setup_progress" }> =>
         message.type === "workspace_setup_progress",

@@ -2,6 +2,24 @@ import { describe, expect, it } from "vitest";
 import { PaseoConfigRawSchema, PaseoConfigSchema } from "@getpaseo/protocol/paseo-config-schema";
 
 describe("paseo config schema", () => {
+  it("preserves independent service and link automation triggers", () => {
+    const config = {
+      scripts: {
+        payload: {
+          type: "service",
+          command: "npm run dev",
+          startOn: "workspace-ready",
+          links: [{ label: "Admin", path: "/admin", openOn: "first-agent-completed" }],
+        },
+      },
+    };
+    expect(PaseoConfigSchema.parse(config)).toEqual(config);
+    expect(
+      PaseoConfigRawSchema.safeParse({
+        scripts: { dev: { command: "npm run dev", startOn: "unknown" } },
+      }).success,
+    ).toBe(false);
+  });
   it("parses an empty config without metadata generation", () => {
     const parsed = PaseoConfigSchema.parse({});
 
@@ -53,6 +71,30 @@ describe("paseo config schema", () => {
       { label: "GraphQL", path: "/api/graphql" },
     ]);
   });
+
+  it.each(["\u0000", "\t", "\n", "\r", "\u001f", "\u007f"])(
+    "drops service links containing control character %j without dropping valid siblings",
+    (control) => {
+      const parsed = PaseoConfigSchema.parse({
+        scripts: {
+          dev: {
+            type: "service",
+            command: "npm run dev",
+            links: [
+              { label: "Admin", path: "/admin" },
+              { label: "Unsafe", path: `/${control}//evil.example` },
+              { label: "GraphQL", path: "/api/graphql?studio=1#query" },
+            ],
+          },
+        },
+      });
+
+      expect(parsed.scripts?.dev.links).toEqual([
+        { label: "Admin", path: "/admin" },
+        { label: "GraphQL", path: "/api/graphql?studio=1#query" },
+      ]);
+    },
+  );
 
   it("parses service port allocation", () => {
     expect(

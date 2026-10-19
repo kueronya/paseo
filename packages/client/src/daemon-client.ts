@@ -2741,6 +2741,32 @@ export class DaemonClient {
     });
   }
 
+  async getPendingServiceLinks(): Promise<
+    Extract<
+      SessionOutboundMessage,
+      { type: "workspace.service.get_pending_links.response" }
+    >["payload"]
+  > {
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "workspace.service.get_pending_links.request" },
+      responseType: "workspace.service.get_pending_links.response",
+    });
+  }
+
+  async updateServiceLink(input: {
+    workspaceId: string;
+    key: string;
+    token: string;
+    action: "claim" | "complete" | "release";
+  }): Promise<
+    Extract<SessionOutboundMessage, { type: "workspace.service.update_link.response" }>["payload"]
+  > {
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "workspace.service.update_link.request", ...input },
+      responseType: "workspace.service.update_link.response",
+    });
+  }
+
   async startWorkspaceScriptWithStatus(
     workspaceId: string,
     scriptName: string,

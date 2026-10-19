@@ -14,6 +14,7 @@ import type { CreationSnapshot, AgentCreateRequest } from "@getpaseo/protocol/me
 import type { MessageReceipts } from "./message-receipts/index.js";
 import equal from "fast-deep-equal";
 import { WorkspaceSetupObservation } from "./workspace-setup-observation.js";
+import type { WorkspaceServiceAutomation } from "./workspace-service-automation.js";
 import { SessionDelivery, type OwnedSubscription } from "./session/owned-subscriptions/index.js";
 import { v4 as uuidv4 } from "uuid";
 import { lstat, mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
@@ -455,6 +456,7 @@ export interface SessionOptions {
   onLifecycleIntent?: (intent: SessionLifecycleIntent) => void;
   onWorkspaceRecovered?: (workspace: PersistedWorkspaceRecord) => Promise<void>;
   publishScriptStatusUpdate?: (message: ScriptStatusUpdateMessage) => void;
+  workspaceServiceAutomation?: WorkspaceServiceAutomation;
   logger: pino.Logger;
   downloadTokenStore: DownloadTokenStore;
   pushNotifications: PushNotifications;
@@ -800,6 +802,7 @@ export class Session {
   private readonly daemonSession: DaemonSession;
   private readonly hubExecutionController: HubExecutionController | null;
   private readonly workspaceScripts: WorkspaceScriptsService;
+  private readonly workspaceServiceAutomation: WorkspaceServiceAutomation | undefined;
   private readonly messageReceipts: Pick<MessageReceipts, "send">;
   private readonly createAgentLifecycleDispatch: CreateAgentLifecycleDispatch;
   private readonly creationService: Pick<CreationService, "create" | "subscribe">;
@@ -818,6 +821,7 @@ export class Session {
       onLifecycleIntent,
       onWorkspaceRecovered,
       publishScriptStatusUpdate,
+      workspaceServiceAutomation,
       logger,
       downloadTokenStore,
       pushNotifications,
@@ -1171,6 +1175,7 @@ export class Session {
     this.getDaemonTcpHost = getDaemonTcpHost ?? null;
     this.serviceProxyPublicBaseUrl = serviceProxyPublicBaseUrl ?? null;
     this.resolveScriptHealth = resolveScriptHealth ?? null;
+    this.workspaceServiceAutomation = workspaceServiceAutomation;
     this.workspaceScripts = createWorkspaceScriptsService({
       serviceProxy: this.serviceProxy,
       scriptRuntimeStore: this.scriptRuntimeStore,
@@ -3113,6 +3118,10 @@ export class Session {
         return this.handleStartWorkspaceScriptRequest(msg);
       case "workspace.script.list.request":
         return this.handleWorkspaceScriptListRequest(msg);
+      case "workspace.service.get_pending_links.request":
+        return this.handlePendingServiceLinks(msg);
+      case "workspace.service.update_link.request":
+        return this.handleUpdateServiceLink(msg);
       case "workspace.script.start.request":
         return this.handleWorkspaceScriptStartRequest(msg);
       case "workspace.script.stop.request":
@@ -7296,6 +7305,53 @@ export class Session {
     }
   }
 
+  private async handlePendingServiceLinks(
+    request: Extract<
+      SessionInboundMessage,
+      { type: "workspace.service.get_pending_links.request" }
+    >,
+  ): Promise<void> {
+    try {
+      if (!this.workspaceServiceAutomation) throw new Error("Service automation is unavailable");
+      const links = await this.workspaceServiceAutomation.pendingLinks();
+      this.emit({
+        type: "workspace.service.get_pending_links.response",
+        payload: { requestId: request.requestId, links, error: null },
+      });
+    } catch (error) {
+      this.emit({
+        type: "workspace.service.get_pending_links.response",
+        payload: {
+          requestId: request.requestId,
+          links: [],
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+    }
+  }
+
+  private async handleUpdateServiceLink(
+    request: Extract<SessionInboundMessage, { type: "workspace.service.update_link.request" }>,
+  ): Promise<void> {
+    try {
+      if (!this.workspaceServiceAutomation) throw new Error("Service automation is unavailable");
+      const accepted = await this.workspaceServiceAutomation.updateLink(request);
+      this.emit({
+        type: "workspace.service.update_link.response",
+        payload: { requestId: request.requestId, accepted, error: null },
+      });
+    } catch (error) {
+      this.emit({
+        type: "workspace.service.update_link.response",
+        payload: {
+          requestId: request.requestId,
+          accepted: false,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+    }
+  }
+
   private async handleWorkspaceScriptStartRequest(
     request: WorkspaceScriptStartRequest,
   ): Promise<void> {
@@ -7416,6 +7472,8 @@ export class Session {
           }),
         startWorkspaceSetup: (workspaceId, operation) =>
           this.workspaceSetupRuntime.start(workspaceId, operation),
+        onWorkspaceSetupStatus: (workspaceId, status) =>
+          this.workspaceServiceAutomation?.setupStatus(workspaceId, status) ?? Promise.resolve(),
         assertWorkspaceAutomationAllowed: (workspaceId) =>
           assertWorkspaceAutomationAllowedForWorkspace(this.workspaceRegistry, workspaceId),
         emitWorkspaceUpdateForWorkspaceId: (workspaceId) =>
@@ -7463,6 +7521,8 @@ export class Session {
           clearWorkspaceAutomationBlock(this.workspaceRegistry, workspaceId),
         startWorkspaceSetup: (workspaceId, operation) =>
           this.workspaceSetupRuntime.start(workspaceId, operation),
+        onWorkspaceSetupStatus: (workspaceId, status) =>
+          this.workspaceServiceAutomation?.setupStatus(workspaceId, status) ?? Promise.resolve(),
         paseoHome: this.paseoHome,
         worktreesRoot: this.worktreesRoot,
         emitWorkspaceUpdateForWorkspaceId: (workspaceId) =>

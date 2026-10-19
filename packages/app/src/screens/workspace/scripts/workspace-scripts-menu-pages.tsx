@@ -12,9 +12,11 @@ import {
 import type { WorkspaceDescriptor } from "@/stores/session-store";
 import type { Theme } from "@/styles/theme";
 import { openServiceUrl } from "@/utils/open-service-url";
-import type {
-  WorkspaceScriptLinkKind,
-  WorkspaceScriptLinkTarget,
+import {
+  resolveWorkspaceScriptQuickLinks,
+  type WorkspaceScriptQuickLinkTarget,
+  type WorkspaceScriptLinkKind,
+  type WorkspaceScriptLinkTarget,
 } from "@/utils/workspace-script-links";
 import { ExitCodeBadge, routeLabelKey, ScriptIcon } from "./script-marks";
 import { scriptToneColorMapping, summarizeScripts, type ScriptsSummary } from "./script-status";
@@ -271,6 +273,9 @@ function RunningScriptPage({
   const { t } = useTranslation();
   const { scriptName } = script;
   const { selected, targets } = actions.resolveLinks(script);
+  const quickLinks = selected
+    ? resolveWorkspaceScriptQuickLinks({ baseUrl: selected.url, links: script.links })
+    : [];
   const { stop, restart, copyUrl, selectRoute } = actions;
 
   const handleOpenService = useCallback(() => {
@@ -297,6 +302,15 @@ function RunningScriptPage({
           {t("workspace.scripts.actions.openService")}
         </DropdownMenuItem>
       ) : null}
+      {quickLinks.map((link, index) => (
+        <ServiceQuickLinkItem
+          key={link.key}
+          link={link}
+          index={index}
+          scriptName={scriptName}
+          onOpenUrlInBrowserTab={onOpenUrlInBrowserTab}
+        />
+      ))}
       {liveTerminalId ? (
         <DropdownMenuItem
           leading={VIEW_TERMINAL_ICON}
@@ -348,6 +362,32 @@ function RunningScriptPage({
         </>
       ) : null}
     </>
+  );
+}
+
+function ServiceQuickLinkItem({
+  link,
+  index,
+  scriptName,
+  onOpenUrlInBrowserTab,
+}: {
+  link: WorkspaceScriptQuickLinkTarget;
+  index: number;
+  scriptName: string;
+  onOpenUrlInBrowserTab: (url: string) => void;
+}): ReactElement {
+  const open = useCallback(() => {
+    void openServiceUrl(link.url, { openInApp: onOpenUrlInBrowserTab });
+  }, [link.url, onOpenUrlInBrowserTab]);
+  return (
+    <DropdownMenuItem
+      leading={OPEN_SERVICE_ICON}
+      description={link.path}
+      onSelect={open}
+      testID={`workspace-script-${scriptName}-link-${index}`}
+    >
+      {link.label}
+    </DropdownMenuItem>
   );
 }
 

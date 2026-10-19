@@ -137,6 +137,7 @@ import { attachAgentStoragePersistence } from "./persistence-hooks.js";
 import { createAgentMcpServer } from "./agent/mcp-server.js";
 import {
   createPaseoToolCatalog,
+  createPaseoAgentToolManifest,
   type PaseoToolHostDependencies,
 } from "./agent/tools/paseo-tools.js";
 import type { PaseoToolRuntimeContext } from "./agent/tools/types.js";
@@ -191,6 +192,8 @@ import { createServiceProxySubsystem, type ServiceProxySubsystem } from "./servi
 import { releaseWorkspaceServicePortPlan } from "./workspace-service-port-registry.js";
 import { ScriptHealthMonitor } from "./script-health-monitor.js";
 import { createScriptStatusEmitter } from "./script-status-projection.js";
+import { WorkspaceServiceAutomation } from "./workspace-service-automation.js";
+import { readPaseoConfigForProjection } from "./script-status-projection.js";
 import { WorkspaceScriptRuntimeStore } from "./workspace-script-runtime-store.js";
 import { createWorkspaceScriptsService } from "./session/workspace-scripts/workspace-scripts-service.js";
 import { assertWorkspaceAutomationAllowedForWorkspace } from "./workspace-automation-gate.js";
@@ -1138,6 +1141,66 @@ export async function createPaseoDaemon(
     emitWorkspaceUpdatesForWorkspaceIds: emitWorkspaceUpdatesExternal,
   });
 
+  const workspaceScripts = createWorkspaceScriptsService({
+    serviceProxy,
+    scriptRuntimeStore,
+    terminalManager,
+    workspaceRegistry,
+    projectRegistry,
+    workspaceGitService,
+    getDaemonTcpPort: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.port : null),
+    getDaemonTcpHost: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.host : null),
+    serviceProxyPublicBaseUrl,
+    resolveScriptHealth: (hostname) => scriptHealthMonitor.getHealthForHostname(hostname),
+    logger,
+    emit: (message) => wsServer?.broadcast(wrapSessionMessage(message)),
+    publishStatusUpdate: (message) => wsServer?.publishScriptStatusUpdate(message),
+    spawnWorkspaceScript,
+    assertAutomationAllowed: (workspaceId) =>
+      assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),
+    globalServicePorts: loadPersistedConfig(config.paseoHome).worktrees?.servicePorts,
+  });
+
+  const workspaceServiceAutomation = new WorkspaceServiceAutomation({
+    registry: workspaceRegistry,
+    readConfig: (cwd) => readPaseoConfigForProjection(cwd, logger),
+    listScripts: (workspaceId) => workspaceScripts.list(workspaceId),
+    launch: (input) => workspaceScripts.launch(input),
+    logger,
+  });
+  let serviceAutomationStarted = false;
+  const unsubscribeServiceWorkspaceAutomation = workspaceRegistry.subscribeToMutations(
+    async (mutation) => {
+      if (!serviceAutomationStarted) return;
+      const workspace = mutation.workspace;
+      if (
+        mutation.kind === "upsert" &&
+        workspace &&
+        !workspace.archivedAt &&
+        workspace.kind !== "worktree" &&
+        !workspace.serviceAutomation
+      ) {
+        await workspaceServiceAutomation.setupStatus(workspace.workspaceId, "completed");
+      }
+    },
+  );
+  const unsubscribeServiceAgentAutomation = agentManager.subscribe(
+    (event) => {
+      if (event.type !== "agent_state" && event.type !== "agent_stream") return;
+      if (event.type === "agent_stream" && event.event.type !== "turn_completed") return;
+      const completed = event.type === "agent_stream";
+      const agent =
+        event.type === "agent_state" ? event.agent : agentManager.getAgent(event.agentId);
+      if (agent)
+        void workspaceServiceAutomation
+          .observeAgent(agent, completed)
+          .catch((error) =>
+            logger.warn({ err: error, agentId: agent.id }, "Failed to update service automation"),
+          );
+    },
+    { replayState: false },
+  );
+
   const createPaseoWorktreeForTools = async (
     input: Parameters<typeof createPaseoWorktreeWorkflow>[1],
     serviceOptions?: Parameters<typeof createPaseoWorktreeWorkflow>[2],
@@ -1170,6 +1233,8 @@ export async function createPaseoDaemon(
         emitWorkspaceUpdateForWorkspaceId: async (workspaceId) => {
           await emitWorkspaceUpdatesExternal([workspaceId]);
         },
+        onWorkspaceSetupStatus: (workspaceId, status) =>
+          workspaceServiceAutomation.setupStatus(workspaceId, status),
         cacheWorkspaceSetupSnapshot: () => {},
         startWorkspaceSetup: (workspaceId, operation) =>
           workspaceSetupRuntime.start(workspaceId, operation),
@@ -1417,25 +1482,7 @@ export async function createPaseoDaemon(
       await emitWorkspaceUpdatesExternal([workspace.workspaceId]);
       return workspace;
     },
-    workspaceScripts: createWorkspaceScriptsService({
-      serviceProxy,
-      scriptRuntimeStore,
-      terminalManager,
-      workspaceRegistry,
-      projectRegistry,
-      workspaceGitService,
-      getDaemonTcpPort: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.port : null),
-      getDaemonTcpHost: () => (boundListenTarget?.type === "tcp" ? boundListenTarget.host : null),
-      serviceProxyPublicBaseUrl,
-      resolveScriptHealth: (hostname) => scriptHealthMonitor.getHealthForHostname(hostname),
-      logger,
-      emit: (message) => wsServer?.broadcast(wrapSessionMessage(message)),
-      publishStatusUpdate: (message) => wsServer?.publishScriptStatusUpdate(message),
-      spawnWorkspaceScript,
-      assertAutomationAllowed: (workspaceId) =>
-        assertWorkspaceAutomationAllowedForWorkspace(workspaceRegistry, workspaceId),
-      globalServicePorts: loadPersistedConfig(config.paseoHome).worktrees?.servicePorts,
-    }),
+    workspaceScripts,
     markWorkspaceArchiving: markWorkspaceArchivingExternal,
     clearWorkspaceArchiving: clearWorkspaceArchivingExternal,
     ensureWorkspaceForCreate: createAgentCommandDependencies.ensureWorkspaceForCreate,
@@ -1457,7 +1504,9 @@ export async function createPaseoDaemon(
   const createAgentToolCatalog = (runtime: PaseoToolRuntimeContext) =>
     createPaseoToolCatalog(createAgentToolHostDependencies(runtime));
   const setAgentProviderToolsEnabled = (enabled: boolean) => {
-    agentProviderRuntime.setPaseoToolCatalog(enabled ? createAgentToolCatalog({}) : null);
+    agentProviderRuntime.setPaseoToolCatalog(
+      enabled ? createPaseoAgentToolManifest(createAgentToolHostDependencies({})) : null,
+    );
   };
   agentManager.setPaseoToolCatalogFactory(createAgentToolCatalog);
   agentManager.setPaseoToolsEnabled(config.mcpInjectIntoAgents !== false);
@@ -1748,6 +1797,7 @@ export async function createPaseoDaemon(
               pluginRuntime,
               orchestrationSkills,
               workspaceLabelService,
+              workspaceServiceAutomation,
             );
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();
@@ -1794,6 +1844,8 @@ export async function createPaseoDaemon(
       // model loading doesn't block the server from accepting connections.
       speechService.start();
       scriptHealthMonitor.start();
+      serviceAutomationStarted = true;
+      await workspaceServiceAutomation.restore();
     } catch (error) {
       localCredential = null;
       await deleteLocalCredential(config.paseoHome);
@@ -1819,6 +1871,8 @@ export async function createPaseoDaemon(
     unsubscribePluginProviders();
     await hubRelationships.stop();
     workspaceReconciliation.dispose();
+    unsubscribeServiceWorkspaceAutomation();
+    unsubscribeServiceAgentAutomation();
     scriptHealthMonitor.stop();
     // Freeze both ingress and registration before taking the agent closure snapshot.
     wsServer?.prepareForShutdown();

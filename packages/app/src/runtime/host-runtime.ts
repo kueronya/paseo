@@ -66,6 +66,7 @@ import {
   mountServerDataPushRouter,
 } from "@/data/push-router";
 import { mountBrowserAutomationDaemonClientHandler } from "@/desktop/browser/automation/handler";
+import { mountServiceLinkAutomation } from "./mount-service-link-automation";
 import { schedulesQueryBaseKey } from "@/schedules/aggregated-schedules";
 import { dispatchComposerAgentMessage, sendQueuedComposerMessageNow } from "@/composer/actions";
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
@@ -607,19 +608,28 @@ function createDefaultDeps(): HostRuntimeControllerDeps {
         trace: nativePerformanceTrace,
       }),
     getClientId: () => getOrCreateClientId(),
-    mountClientHandlers: ({ client, host }) => {
+    mountClientHandlers: ({ client, host, connection }) => {
+      const unmountServiceLinks = mountServiceLinkAutomation({
+        client,
+        serverId: host.serverId,
+        activeConnection: toActiveConnection(connection),
+      });
       const unmountServerData = mountServerDataPushRouter({
         client,
         queryClient,
         serverId: host.serverId,
       });
       if (!browserAutomationCapabilities) {
-        return unmountServerData;
+        return () => {
+          unmountServiceLinks();
+          unmountServerData();
+        };
       }
       const unmountBrowserAutomation = mountBrowserAutomationDaemonClientHandler(client, {
         serverId: host.serverId,
       });
       return () => {
+        unmountServiceLinks();
         unmountBrowserAutomation();
         unmountServerData();
       };

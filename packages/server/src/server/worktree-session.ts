@@ -102,6 +102,10 @@ interface BuildAgentSessionConfigDependencies {
 }
 
 interface CreatePaseoWorktreeInBackgroundDependencies {
+  onWorkspaceSetupStatus?: (
+    workspaceId: string,
+    status: "running" | "completed" | "failed" | "blocked",
+  ) => Promise<void>;
   paseoHome?: string;
   worktreesRoot?: string;
   emitWorkspaceUpdateForWorkspaceId: (workspaceId: string) => Promise<void>;
@@ -737,6 +741,9 @@ export async function createPaseoWorktreeWorkflow(
         kind: "agent",
         startAfterAgentCreate: ({ agentId }) => {
           void runAsyncWorktreeBootstrap({
+            onSetupStatus: (status) =>
+              dependencies.onWorkspaceSetupStatus?.(workspace.workspaceId, status) ??
+              Promise.resolve(),
             agentId,
             workspaceId: workspace.workspaceId,
             worktree: createdWorktree.worktree,
@@ -864,6 +871,8 @@ export async function runWorktreeSetupInBackground(
   const progressAccumulator = createWorktreeSetupProgressAccumulator();
   const workspaceId = options.workspaceId;
 
+  await dependencies.onWorkspaceSetupStatus?.(workspaceId, "running");
+
   const emitSetupProgress = (status: "running" | "completed" | "failed", error: string | null) => {
     const snapshot: WorkspaceSetupSnapshot = {
       status,
@@ -936,6 +945,7 @@ export async function runWorktreeSetupInBackground(
         setupResults = error.results;
       }
       const message = error instanceof Error ? error.message : String(error);
+      await dependencies.onWorkspaceSetupStatus?.(workspaceId, "failed");
       emitSetupProgress("failed", message);
 
       dependencies.sessionLogger.error(
@@ -950,6 +960,7 @@ export async function runWorktreeSetupInBackground(
       );
       return;
     }
+    await dependencies.onWorkspaceSetupStatus?.(workspaceId, "completed");
   } finally {
     await dependencies.emitWorkspaceUpdateForWorkspaceId(options.workspaceId);
   }

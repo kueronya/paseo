@@ -35,11 +35,15 @@ export function normalizeLifecycleCommands(commands: unknown): string[] {
 
 export const PaseoLifecycleCommandRawSchema = z.union([z.string(), z.array(z.string())]);
 
+export const PaseoServiceTriggerSchema = z.enum(["workspace-ready", "first-agent-completed"]);
+export type PaseoServiceTrigger = z.infer<typeof PaseoServiceTriggerSchema>;
+
 export const PaseoServiceLinkSchema = z.object({
   label: z.string().regex(/\S/, "Expected a non-empty label"),
   path: z
     .string()
     .regex(/^\/(?!\/)[^\r\n\\]*$/, "Expected an absolute service path starting with one slash"),
+  openOn: PaseoServiceTriggerSchema.optional(),
 });
 export type PaseoServiceLink = z.infer<typeof PaseoServiceLinkSchema>;
 
@@ -49,7 +53,10 @@ function normalizeServiceLinks(links: unknown): PaseoServiceLink[] {
   const validLinks: PaseoServiceLink[] = [];
   for (const link of links) {
     const parsed = PaseoServiceLinkSchema.safeParse(link);
-    if (parsed.success) validLinks.push(parsed.data);
+    if (!parsed.success) continue;
+    // URL parsing strips tabs and newlines. Keep this stricter check outside the wire schema.
+    if (/\p{Cc}/u.test(parsed.data.path)) continue;
+    validLinks.push(parsed.data);
   }
   return validLinks;
 }
@@ -60,6 +67,7 @@ export const PaseoScriptEntryRawSchema = z
     command: z.unknown().optional(),
     port: z.unknown().optional(),
     links: z.unknown().optional(),
+    startOn: PaseoServiceTriggerSchema.optional(),
   })
   .passthrough();
 
