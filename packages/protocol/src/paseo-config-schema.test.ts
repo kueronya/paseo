@@ -2,6 +2,24 @@ import { describe, expect, it } from "vitest";
 import { PaseoConfigRawSchema, PaseoConfigSchema } from "@getpaseo/protocol/paseo-config-schema";
 
 describe("paseo config schema", () => {
+  it("preserves independent service and link automation triggers", () => {
+    const config = {
+      scripts: {
+        payload: {
+          type: "service",
+          command: "npm run dev",
+          startOn: "workspace-ready",
+          links: [{ label: "Admin", path: "/admin", openOn: "first-agent-completed" }],
+        },
+      },
+    };
+    expect(PaseoConfigSchema.parse(config)).toEqual(config);
+    expect(
+      PaseoConfigRawSchema.safeParse({
+        scripts: { dev: { command: "npm run dev", startOn: "unknown" } },
+      }).success,
+    ).toBe(false);
+  });
   it("parses an empty config without metadata generation", () => {
     const parsed = PaseoConfigSchema.parse({});
 

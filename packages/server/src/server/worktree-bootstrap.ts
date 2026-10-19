@@ -41,6 +41,7 @@ export interface WorktreeBootstrapTerminalResult {
 }
 
 export interface RunAsyncWorktreeBootstrapOptions {
+  onSetupStatus?: (status: "running" | "completed" | "failed") => Promise<void>;
   agentId: string;
   // Workspace the bootstrapped terminals belong to. Stamping it lets
   // workspaceId-scoped archive tear these terminals down.
@@ -615,8 +616,11 @@ export async function runAsyncWorktreeBootstrap(
   options: RunAsyncWorktreeBootstrapOptions,
 ): Promise<void> {
   if (options.shouldBootstrap === false) {
+    await options.onSetupStatus?.("completed");
     return;
   }
+
+  await options.onSetupStatus?.("running");
 
   const setupCallId = uuidv4();
   let setupResults: WorktreeSetupCommandResult[] = [];
@@ -704,9 +708,11 @@ export async function runAsyncWorktreeBootstrap(
         errorMessage: message,
       }),
     );
+    await options.onSetupStatus?.("failed");
     return;
   }
 
+  await options.onSetupStatus?.("completed");
   await runWorktreeTerminalBootstrap(options, runtimeEnv);
 }
 

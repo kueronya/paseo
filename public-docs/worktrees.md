@@ -170,10 +170,44 @@ Add quick links for pages you open often:
 }
 ```
 
-Without `links`, the Scripts menu keeps its existing action for opening the service root. Adding
-`links` replaces that action with the configured list, so include a `/` entry when you want the root
-to remain available. Every path opens under the route selected for the service, so paths must start
-with one `/`; they cannot be absolute URLs.
+Links open under the route selected for the service. Paths must start with one `/`; they cannot be
+absolute URLs.
+
+### Automatic startup and links
+
+Set `startOn` on a service and `openOn` on each link independently:
+
+```json
+{
+  "scripts": {
+    "payload": {
+      "type": "service",
+      "command": "npm run dev -- --port $PASEO_PORT",
+      "startOn": "workspace-ready",
+      "links": [
+        { "label": "Website", "path": "/", "openOn": "first-agent-completed" },
+        { "label": "Payload Admin", "path": "/admin", "openOn": "first-agent-completed" }
+      ]
+    }
+  }
+}
+```
+
+Both options accept `workspace-ready` or `first-agent-completed`. Omit an option to keep that action
+manual. `workspace-ready` means setup has succeeded; ordinary directory workspaces are ready when
+created. `first-agent-completed` waits for the first root agent in the workspace to finish a
+successful turn. Subagents, internal helpers, failed turns, and interrupted turns do not satisfy it.
+Both conditions wait for setup success, including when the agent finishes during setup.
+
+Paseo reuses running services. An automatic start runs once per daemon lifetime, so manually
+stopping a service keeps it stopped until you start it again or restart the daemon. Ready workspaces
+resume their configured services after a daemon restart. Failed or blocked setup prevents startup.
+
+Automatic links wait for a healthy service and a connected desktop app. The desktop uses your
+service route and browser preferences, reuses matching workspace tabs, and adds new tabs in the
+background. Pending links survive disconnects and daemon restarts. Each service path opens once per
+workspace; renaming a link does not open it again. Opening a link does not start its service, so use
+`startOn` as well when you want both actions automated.
 
 ### Dynamic port allocation
 

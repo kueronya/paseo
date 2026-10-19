@@ -104,6 +104,17 @@ const PersistedWorkspaceRecordSchema = z.object({
   untrustedSource: UntrustedWorkspaceSourceSchema.optional(),
   // Public discovery visibility. Contents retain their ordinary lifecycle.
   background: z.boolean().optional().default(false),
+  serviceAutomation: z
+    .object({
+      ready: z.boolean(),
+      firstAgentId: z.string().optional(),
+      firstAgentCompleted: z.boolean().optional(),
+      openedLinks: z.array(z.string()),
+      claims: z
+        .record(z.string(), z.object({ token: z.string(), expiresAt: z.number() }))
+        .optional(),
+    })
+    .optional(),
 });
 
 export type PersistedProjectRecord = z.infer<typeof PersistedProjectRecordSchema>;

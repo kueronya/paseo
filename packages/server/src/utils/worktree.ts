@@ -31,6 +31,7 @@ import {
   PaseoConfigSchema,
   type PaseoConfig,
   type PaseoServiceLink,
+  type PaseoServiceTrigger,
 } from "@getpaseo/protocol/paseo-config-schema";
 import {
   createPaseoWorktreeChangeRequestHint,
@@ -130,6 +131,7 @@ export interface ServiceScriptConfig {
   command: string;
   port?: number; // explicit port override, otherwise auto-assigned
   links: PaseoServiceLink[];
+  startOn?: PaseoServiceTrigger;
 }
 
 export type ScriptConfig = PlainScriptConfig | ServiceScriptConfig;
@@ -358,10 +360,15 @@ export function getScriptConfigs(config: PaseoConfig | null): Map<string, Script
         ? {
             type: "service",
             command,
-            links: (entry.links ?? []).map((link) => ({
-              label: link.label.trim(),
-              path: link.path.trim(),
-            })),
+            ...(entry.startOn ? { startOn: entry.startOn } : {}),
+            links: (entry.links ?? []).map((link) => {
+              const normalized: PaseoServiceLink = {
+                label: link.label.trim(),
+                path: link.path.trim(),
+              };
+              if (link.openOn) normalized.openOn = link.openOn;
+              return normalized;
+            }),
           }
         : { command };
 
