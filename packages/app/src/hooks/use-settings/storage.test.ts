@@ -25,6 +25,7 @@ import {
   SIDEBAR_ROW_ITEMS,
 } from "@/components/sidebar/display-preferences/row-items";
 import { DEFAULT_CONTENT_MAX_WIDTH, THEME_OPTIONS } from "@/styles/theme";
+import { DEFAULT_WORKSPACE_TAB_COLORS } from "@/workspace-tabs/colors";
 
 const LEGACY_SETTINGS_KEY = "@paseo:settings";
 
@@ -44,6 +45,46 @@ function makeDeps(
 }
 
 describe("loadAppSettingsFromStorage", () => {
+  it("preserves tab colors through disabling and reloading settings", async () => {
+    const deps = makeDeps();
+    const queryClient = new QueryClient();
+    const tabColors = {
+      ...DEFAULT_WORKSPACE_TAB_COLORS,
+      browser: "pink",
+      terminal: "none",
+    } as const;
+
+    await saveAppSettings({ queryClient, deps, updates: { tabColorsEnabled: true, tabColors } });
+    const enabled = await loadAppSettingsFromStorage(deps);
+    expect(enabled.tabColorsEnabled).toBe(true);
+    expect(enabled.tabColors).toEqual(tabColors);
+
+    await saveAppSettings({ queryClient, deps, updates: { tabColorsEnabled: false } });
+    const disabled = await loadAppSettingsFromStorage(deps);
+    expect(disabled.tabColorsEnabled).toBe(false);
+    expect(disabled.tabColors).toEqual(tabColors);
+  });
+
+  it("defaults missing and invalid tab colors independently", async () => {
+    const deps = makeDeps({
+      storage: createInMemoryKeyValueStorage({
+        [APP_SETTINGS_KEY]: JSON.stringify({
+          tabColorsEnabled: true,
+          tabColors: { browser: "pink", terminal: "invalid", agent: null, file: "none" },
+          theme: "dark",
+        }),
+      }),
+    });
+    const settings = await loadAppSettingsFromStorage(deps);
+    expect(settings.tabColorsEnabled).toBe(true);
+    expect(settings.tabColors).toEqual({
+      ...DEFAULT_WORKSPACE_TAB_COLORS,
+      browser: "pink",
+      file: "none",
+    });
+    expect(settings.theme).toBe("dark");
+  });
+
   it("persists file panel associations, including panels absent from this host", async () => {
     const deps = makeDeps();
     const queryClient = new QueryClient();

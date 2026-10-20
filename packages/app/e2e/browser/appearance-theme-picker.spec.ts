@@ -3,6 +3,8 @@ import { gotoAppShell } from "../support/helpers/app";
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
 import { openSettingsSection } from "../support/helpers/settings";
+import { clickNewChat, gotoWorkspace } from "../support/helpers/launcher";
+import { ensureExplorerSidebar } from "../support/helpers/workspace-tabs";
 
 test("shows Pure black in the appearance picker", async ({ page }, testInfo) => {
   await page.goto("/settings");
@@ -93,4 +95,95 @@ test("applies the interface font size to settings text", async ({ page }) => {
   await expect(interfaceSizeInput).toHaveValue("12");
   await expect(contentSizeInput).toHaveValue("21");
   await expect(sectionTitle).toHaveCSS("font-size", "10px");
+});
+
+for (const theme of ["light", "dark"]) {
+  test(`configures and persists tab colors in ${theme}`, async ({ page }, testInfo) => {
+    test.setTimeout(90_000);
+    const workspace = await seedWorkspace({ repoPrefix: `tab-colors-${theme}-` });
+    try {
+      await page.addInitScript((selectedTheme) => {
+        if (!localStorage.getItem("@paseo:app-settings")) {
+          localStorage.setItem("@paseo:app-settings", JSON.stringify({ theme: selectedTheme }));
+        }
+      }, theme);
+      await page.goto("/settings");
+      await openSettingsSection(page, "appearance");
+      const toggle = page.getByRole("switch", { name: "Color-code tabs", exact: true });
+      await expect(toggle).not.toBeChecked();
+      await toggle.click();
+      await expect(toggle).toBeChecked();
+      await expect(page.getByTestId("tab-color-terminal")).toContainText("Amber");
+      await expect(page.getByTestId("tab-color-browser")).toContainText("Sky");
+      await page.getByTestId("tab-color-draft").click();
+      await page.getByRole("menuitem", { name: "Pink", exact: true }).click();
+      await expect(page.getByTestId("tab-color-draft")).toContainText("Pink");
+
+      await gotoWorkspace(page, workspace.workspaceId);
+      await clickNewChat(page);
+      const draftColor = page.locator('[data-testid^="workspace-tab-color-draft_"]').first();
+      await expect(draftColor).toHaveCSS("background-color", "rgb(176, 92, 128)");
+      await ensureExplorerSidebar(page);
+      await expect(page.getByTestId("workspace-tab-color-files").first()).toHaveCSS(
+        "background-color",
+        "rgb(56, 128, 104)",
+      );
+      await expect(page.getByTestId("workspace-tab-color-changes_tree").first()).toHaveCSS(
+        "background-color",
+        "rgb(164, 103, 58)",
+      );
+      await page.screenshot({
+        path: testInfo.outputPath(`tab-colors-${theme}.png`),
+        fullPage: true,
+      });
+
+      await page.goto("/settings/appearance");
+      await expect(toggle).toBeChecked();
+      await expect(page.getByTestId("tab-color-draft")).toContainText("Pink");
+      await toggle.click();
+      await gotoWorkspace(page, workspace.workspaceId);
+      await expect(page.locator('[data-testid^="workspace-tab-color-"]')).toHaveCount(0);
+
+      await page.goto("/settings/appearance");
+      await toggle.click();
+      await expect(page.getByTestId("tab-color-draft")).toContainText("Pink");
+      await page.getByTestId("tab-color-draft").click();
+      await page.getByRole("menuitem", { name: "None", exact: true }).click();
+      await gotoWorkspace(page, workspace.workspaceId);
+      await expect(draftColor).toHaveCount(0);
+
+      await page.goto("/settings/appearance");
+      await page.getByRole("button", { name: "Reset colors", exact: true }).click();
+      await expect(page.getByTestId("tab-color-draft")).toContainText("Violet");
+      await gotoWorkspace(page, workspace.workspaceId);
+      await expect(draftColor).toHaveCSS("background-color", "rgb(122, 106, 168)");
+    } finally {
+      await workspace.cleanup();
+    }
+  });
+}
+
+test("shows tab color save failures and allows retrying", async ({ page }) => {
+  await page.goto("/settings/appearance");
+  const toggle = page.getByRole("switch", { name: "Color-code tabs", exact: true });
+  await expect(toggle).toBeVisible();
+  await page.evaluate(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "@paseo:app-settings")
+        throw new DOMException("Storage full", "QuotaExceededError");
+      return setItem.call(this, key, value);
+    };
+  });
+  await toggle.click();
+  await expect(page.getByRole("alert")).toHaveText("Could not save tab colors. Try again.");
+  await expect(toggle).toBeEnabled();
+  // A fresh document restores the real Storage implementation for the retry.
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await page.reload();
+  await expect(toggle).toBeChecked();
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
