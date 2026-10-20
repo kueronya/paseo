@@ -86,6 +86,9 @@ import {
   useHorizontalScrollBoundary,
 } from "@/components/ui/horizontal-scroll-boundary";
 import { useSessionStore } from "@/stores/session-store";
+import { useAppSettings } from "@/hooks/use-settings";
+import type { WorkspaceTabColor } from "@/workspace-tabs/colors";
+import { WorkspaceTabColorDecoration } from "@/workspace-tabs/color-decoration";
 
 const DROPDOWN_WIDTH = 220;
 const DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH = 36;
@@ -721,6 +724,7 @@ function TabHandleContent({
 function TabChip({
   serverId,
   tab,
+  tabColor,
   isActive,
   isDragging,
   isFocused,
@@ -740,6 +744,7 @@ function TabChip({
 }: {
   serverId: string;
   tab: WorkspaceTabDescriptor;
+  tabColor: WorkspaceTabColor;
   isActive: boolean;
   isDragging: boolean;
   isFocused: boolean;
@@ -865,6 +870,7 @@ function TabChip({
               accessibilityState={tabAccessibilityState}
               aria-selected={isActive}
             >
+              <WorkspaceTabColorDecoration color={tabColor} variant="tint" />
               <TabHandleContent
                 presentation={presentation}
                 isHighlighted={isHighlighted}
@@ -947,6 +953,11 @@ function TabChip({
           )}
         </ContextMenuContent>
       </ContextMenu>
+      <WorkspaceTabColorDecoration
+        color={tabColor}
+        variant="line"
+        testID={`workspace-tab-color-${testIdentity}`}
+      />
     </View>
   );
 }
@@ -1046,6 +1057,7 @@ function ResolvedWorkspaceDesktopTabsRow({
   onExitFocusMode,
 }: ResolvedWorkspaceDesktopTabsRowProps) {
   const { t } = useTranslation();
+  const { settings } = useAppSettings();
   const newTabKeys = useShortcutKeys("workspace-tab-new");
   const [tabsContainerWidth, setTabsContainerWidth] = useState<number>(0);
   const [exitFocusModeWidth, setExitFocusModeWidth] = useState<number>(0);
@@ -1275,6 +1287,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       return (
         <ResolvedDesktopTabChip
           key={`${item.tab.key}:${item.tab.kind}`}
+          tabColor={settings.tabColorsEnabled ? settings.tabColors[item.tab.kind] : "none"}
           serverId={normalizedServerId}
           item={item}
           isFocused={isFocused}
@@ -1324,6 +1337,8 @@ function ResolvedWorkspaceDesktopTabsRow({
       tabMenuLabels,
       tabDropPreviewIndex,
       displayedTabs.length,
+      settings.tabColorsEnabled,
+      settings.tabColors,
     ],
   );
 
@@ -1430,6 +1445,7 @@ function ResolvedWorkspaceDesktopTabsRow({
 function ResolvedDesktopTabChip({
   serverId,
   item,
+  tabColor,
   isFocused,
   isDragging,
   index,
@@ -1456,6 +1472,7 @@ function ResolvedDesktopTabChip({
 }: {
   serverId: string;
   item: ResolvedWorkspaceDesktopTabRowItem;
+  tabColor: WorkspaceTabColor;
   isFocused: boolean;
   isDragging: boolean;
   index: number;
@@ -1537,6 +1554,7 @@ function ResolvedDesktopTabChip({
       <TabChip
         serverId={serverId}
         tab={item.tab}
+        tabColor={tabColor}
         isActive={item.isActive}
         isDragging={isDragging}
         isFocused={isFocused}
