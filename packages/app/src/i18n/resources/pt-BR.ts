@@ -22,6 +22,27 @@ export const ptBR: TranslationResources = {
     moveAndReload: "Mover e recarregar",
     dontAskAgain: "Não perguntar novamente",
   },
+  sidebarTabs: {
+    title: "Abas do espaço de trabalho",
+    description:
+      "Escolha quais tipos de abas aparecem abaixo dos espaços de trabalho. Em layouts amplos, essas abas passam da barra de abas para a barra lateral. Recolha um espaço de trabalho para ocultar suas abas.",
+    expand: "Expandir abas do espaço de trabalho",
+    collapse: "Recolher abas do espaço de trabalho",
+    closeFailed: "Não foi possível fechar a aba",
+    saveFailed: "Não foi possível salvar as preferências da barra lateral",
+    types: {
+      agents: "Agentes",
+      terminals: "Terminais",
+      browsers: "Navegadores",
+      files: "Arquivos",
+      diffs: "Diferenças",
+      pullRequests: "Pull requests",
+      explorer: "Visualizações do explorador",
+      setup: "Configuração",
+      plugins: "Painéis de plugins",
+    },
+  },
+
   paneFind: {
     connectionFailure:
       "Não foi possível pesquisar nesta conversa. Verifique a conexão com o host e tente novamente.",

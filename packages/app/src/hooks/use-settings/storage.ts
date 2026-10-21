@@ -19,6 +19,7 @@ import {
   type SidebarRowItems,
 } from "@/components/sidebar/display-preferences/row-items";
 import { isNative } from "@/constants/platform";
+import { SIDEBAR_TAB_TYPES, type SidebarTabType } from "@/components/sidebar/workspace-tabs/model";
 import {
   DEFAULT_WORKSPACE_TAB_COLORS,
   WorkspaceTabColorsSchema,
@@ -101,6 +102,7 @@ export interface AppSettings {
   workspaceTitleSource: WorkspaceTitleSource;
   sidebarWorkspaceTrailing: SidebarWorkspaceTrailing;
   sidebarRowItems: SidebarRowItems;
+  sidebarTabTypes: SidebarTabType[];
   sidebarChecksDisplay: SidebarChecksDisplay;
   /** Top-level sidebar rows in display order; empty means the default order, all visible. */
   sidebarNavItems: SidebarNavPreference[];
@@ -164,6 +166,7 @@ export const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   workspaceTitleSource: "title",
   sidebarWorkspaceTrailing: "timestamp",
   sidebarRowItems: DEFAULT_SIDEBAR_ROW_ITEMS,
+  sidebarTabTypes: [],
   sidebarChecksDisplay: DEFAULT_SIDEBAR_CHECKS_DISPLAY,
   sidebarNavItems: [],
   sidebarFooterItems: [],
@@ -260,6 +263,7 @@ const StoredAppSettingsSchema = z
     workspaceTitleSource: z.enum(["title", "branch"]).catch("title"),
     sidebarWorkspaceTrailing: z.enum(["diff", "timestamp", "none"]).catch("timestamp"),
     sidebarRowItems: SidebarRowItemsSchema,
+    sidebarTabTypes: z.array(z.enum(SIDEBAR_TAB_TYPES)).catch([]),
     sidebarChecksDisplay: z
       .enum(["iconAndText", "icon", "none"])
       .optional()

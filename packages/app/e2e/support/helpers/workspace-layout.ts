@@ -6,6 +6,69 @@ import {
   type WorkspaceTab,
 } from "../../../src/workspace-tabs/model";
 import { getServerId } from "./server-id";
+import type { BrowserRecord } from "../../../src/desktop/browser/store/state";
+
+interface WorkspaceBrowserTabsSeed {
+  page: Page;
+  workspaceId: string;
+  browsers: BrowserRecord[];
+}
+
+/** Restore browser tabs through the same persisted state the app hydrates at startup. */
+export async function seedWorkspaceBrowserTabs({
+  page,
+  workspaceId,
+  browsers,
+}: WorkspaceBrowserTabsSeed): Promise<void> {
+  if (browsers.length === 0) throw new Error("Browser fixture: at least one browser is required");
+  const workspaceKey = buildWorkspaceTabPersistenceKey({ serverId: getServerId(), workspaceId });
+  const raw = await page.evaluate(() => localStorage.getItem("workspace-layout-state"));
+  if (!raw || !workspaceKey) throw new Error("Browser fixture: workspace layout was not persisted");
+  const stored = z
+    .object({ state: WorkspaceLayoutPersistedStateSchema, version: z.number().optional() })
+    .parse(JSON.parse(raw));
+  const tabs: WorkspaceTab[] = browsers.map((browser) => ({
+    tabId: `browser_${browser.browserId}`,
+    target: { kind: "browser", browserId: browser.browserId },
+    createdAt: browser.createdAt,
+  }));
+  stored.state = WorkspaceLayoutPersistedStateSchema.parse({
+    ...stored.state,
+    layoutByWorkspace: {
+      ...stored.state.layoutByWorkspace,
+      [workspaceKey]: {
+        root: {
+          kind: "pane",
+          pane: {
+            id: "main",
+            tabIds: tabs.map((tab) => tab.tabId),
+            tabs,
+            focusedTabId: tabs[0].tabId,
+          },
+        },
+        focusedPaneId: "main",
+      },
+    },
+  });
+  await page.evaluate(
+    ({ layout, browserRecords }) => {
+      localStorage.setItem("workspace-layout-state", JSON.stringify(layout));
+      const browsersById = Object.fromEntries(
+        browserRecords.map((browser) => [browser.browserId, browser]),
+      );
+      localStorage.setItem(
+        "workspace-browser-store",
+        JSON.stringify({ state: { browsersById }, version: 0 }),
+      );
+      const settings = JSON.parse(localStorage.getItem("@paseo:app-settings") ?? "{}");
+      localStorage.setItem(
+        "@paseo:app-settings",
+        JSON.stringify({ ...settings, sidebarTabTypes: ["browsers"] }),
+      );
+    },
+    { layout: stored, browserRecords: browsers },
+  );
+}
 
 /** Seed the reported hidden Explorer-only layout with 2,250 saved agent draft tabs. */
 export async function seedCorruptedWorkspaceLayout(page: Page, workspaceId: string): Promise<void> {

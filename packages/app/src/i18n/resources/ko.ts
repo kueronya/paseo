@@ -22,6 +22,27 @@ export const ko: TranslationResources = {
     moveAndReload: "이동 및 새로고침",
     dontAskAgain: "다시 묻지 않기",
   },
+  sidebarTabs: {
+    title: "워크스페이스 탭",
+    description:
+      "워크스페이스 아래에 표시할 탭 유형을 선택하세요. 넓은 레이아웃에서는 선택한 탭이 탭 막대에서 사이드바로 이동합니다. 워크스페이스를 접으면 탭이 숨겨집니다.",
+    expand: "워크스페이스 탭 펼치기",
+    collapse: "워크스페이스 탭 접기",
+    closeFailed: "탭을 닫을 수 없습니다",
+    saveFailed: "사이드바 설정을 저장할 수 없습니다",
+    types: {
+      agents: "에이전트",
+      terminals: "터미널",
+      browsers: "브라우저",
+      files: "파일",
+      diffs: "변경 사항 비교",
+      pullRequests: "풀 리퀘스트",
+      explorer: "탐색기 보기",
+      setup: "설정",
+      plugins: "플러그인 패널",
+    },
+  },
+
   paneFind: {
     connectionFailure: "이 채팅을 검색할 수 없습니다. 호스트 연결을 확인하고 다시 시도하세요.",
     historyChangedFailure: "검색 중에 채팅이 변경되었습니다. 다시 검색하세요.",

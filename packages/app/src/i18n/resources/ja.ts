@@ -22,6 +22,27 @@ export const ja: TranslationResources = {
     moveAndReload: "移動して再読み込み",
     dontAskAgain: "次回から確認しない",
   },
+  sidebarTabs: {
+    title: "ワークスペースのタブ",
+    description:
+      "ワークスペースの下に表示するタブの種類を選択します。横幅の広いレイアウトでは、選択したタブがタブバーからサイドバーに移動します。ワークスペースを折りたたむとタブが非表示になります。",
+    expand: "ワークスペースのタブを展開",
+    collapse: "ワークスペースのタブを折りたたむ",
+    closeFailed: "タブを閉じられませんでした",
+    saveFailed: "サイドバーの設定を保存できませんでした",
+    types: {
+      agents: "エージェント",
+      terminals: "ターミナル",
+      browsers: "ブラウザー",
+      files: "ファイル",
+      diffs: "差分",
+      pullRequests: "プルリクエスト",
+      explorer: "エクスプローラー",
+      setup: "セットアップ",
+      plugins: "プラグインパネル",
+    },
+  },
+
   paneFind: {
     connectionFailure:
       "このチャットを検索できませんでした。ホストへの接続を確認して再試行してください。",

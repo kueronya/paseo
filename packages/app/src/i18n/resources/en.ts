@@ -19,6 +19,27 @@ export const en = {
     moveAndReload: "Move and reload",
     dontAskAgain: "Don't ask again",
   },
+  sidebarTabs: {
+    title: "Workspace tabs",
+    description:
+      "Choose which tab types appear beneath workspaces. On wide layouts, these tabs move from the tab bar to the sidebar. Collapse a workspace to hide its tabs.",
+    expand: "Expand workspace tabs",
+    collapse: "Collapse workspace tabs",
+    closeFailed: "Could not close tab",
+    saveFailed: "Could not save sidebar preferences",
+    types: {
+      agents: "Agents",
+      terminals: "Terminals",
+      browsers: "Browsers",
+      files: "Files",
+      diffs: "Diffs",
+      pullRequests: "Pull requests",
+      explorer: "Explorer views",
+      setup: "Setup",
+      plugins: "Plugin panels",
+    },
+  },
+
   paneFind: {
     connectionFailure: "Could not search this chat. Check the host connection and retry.",
     historyChangedFailure: "The chat changed while searching. Search again.",

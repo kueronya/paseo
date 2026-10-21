@@ -1,4 +1,10 @@
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useAppSettings } from "@/hooks/use-settings";
+import { usePanelStore } from "@/stores/panel-store";
+import {
+  isSidebarTabKind,
+  mergeReorderedStripTabs,
+} from "@/components/sidebar/workspace-tabs/model";
 import React, {
   useCallback,
   useEffect,
@@ -87,7 +93,6 @@ import {
 } from "@/components/ui/horizontal-scroll-boundary";
 import { useSessionStore } from "@/stores/session-store";
 import { useWindowMoveMenu } from "@/desktop/workspace-windows/menu";
-import { useAppSettings } from "@/hooks/use-settings";
 import type { WorkspaceTabColor } from "@/workspace-tabs/colors";
 import { WorkspaceTabColorDecoration } from "@/workspace-tabs/color-decoration";
 
@@ -1072,6 +1077,15 @@ function ResolvedWorkspaceDesktopTabsRow({
 }: ResolvedWorkspaceDesktopTabsRowProps) {
   const { t } = useTranslation();
   const { settings } = useAppSettings();
+  const { sidebarTabTypes } = settings;
+  const isCompact = useIsCompactFormFactor();
+  const sidebarOpen = usePanelStore(
+    (state) => state.desktop.agentListOpen && !state.desktop.focusModeEnabled,
+  );
+  const stripTabs = useMemo(() => {
+    if (isCompact || !sidebarOpen) return tabs;
+    return tabs.filter(({ tab }) => !isSidebarTabKind(tab.kind, sidebarTabTypes));
+  }, [isCompact, sidebarOpen, tabs, sidebarTabTypes]);
   const newTabKeys = useShortcutKeys("workspace-tab-new");
   const [tabsContainerWidth, setTabsContainerWidth] = useState<number>(0);
   const [exitFocusModeWidth, setExitFocusModeWidth] = useState<number>(0);
@@ -1146,14 +1160,14 @@ function ResolvedWorkspaceDesktopTabsRow({
   );
   const tabLabels = useMemo(
     () =>
-      tabs.map((tab) => {
+      stripTabs.map((tab) => {
         const label =
           tab.presentation.titleState === "loading"
             ? getFallbackTabLabel(tab.tab, fallbackTabLabels)
             : tab.presentation.label;
         return { key: tab.tab.key, label, modified: tab.presentation.modified };
       }),
-    [fallbackTabLabels, tabs],
+    [fallbackTabLabels, stripTabs],
   );
   const tabLabelSignature = useMemo(() => workspaceTabLabelSignature(tabLabels), [tabLabels]);
   const currentTabLabelKeys = useMemo(() => new Set(tabLabels.map(({ key }) => key)), [tabLabels]);
@@ -1188,12 +1202,12 @@ function ResolvedWorkspaceDesktopTabsRow({
       }
       return {
         signature: tabLabelSignature,
-        tabs,
+        tabs: stripTabs,
         labels: tabLabels,
         labelWidths,
       };
     });
-  }, [labelMeasurements, tabLabelSignature, tabLabels, tabs, tabsContainerWidth]);
+  }, [labelMeasurements, tabLabelSignature, tabLabels, stripTabs, tabsContainerWidth]);
 
   useLayoutEffect(() => {
     publishMeasuredTrack();
@@ -1223,13 +1237,20 @@ function ResolvedWorkspaceDesktopTabsRow({
       return EMPTY_RESOLVED_TAB_ROWS;
     }
     const currentTabs = new Map(
-      tabs.map((tab, index) => [tab.tab.key, { tab, label: tabLabels[index]?.label }]),
+      stripTabs.map((tab, index) => [tab.tab.key, { tab, label: tabLabels[index]?.label }]),
     );
-    return trackSnapshot.tabs.map((snapshotTab, index) => {
+    return trackSnapshot.tabs.flatMap((snapshotTab, index) => {
       const current = currentTabs.get(snapshotTab.tab.key);
-      return current?.label === trackSnapshot.labels[index]?.label ? current.tab : snapshotTab;
+      if (!current) return [];
+      return [current.label === trackSnapshot.labels[index]?.label ? current.tab : snapshotTab];
     });
-  }, [tabLabels, tabs, trackSnapshot]);
+  }, [tabLabels, stripTabs, trackSnapshot]);
+
+  const stripDropPreviewIndex = useMemo(() => {
+    if (tabDropPreviewIndex === null) return null;
+    const visibleIds = new Set(stripTabs.map(({ tab }) => tab.tabId));
+    return tabs.slice(0, tabDropPreviewIndex).filter(({ tab }) => visibleIds.has(tab.tabId)).length;
+  }, [stripTabs, tabs, tabDropPreviewIndex]);
 
   const { layout } = useWorkspaceTabLayout({
     tabLabelWidths: trackSnapshot?.labelWidths ?? [],
@@ -1239,9 +1260,11 @@ function ResolvedWorkspaceDesktopTabsRow({
 
   const handleDragEnd = useCallback(
     (nextTabs: ResolvedWorkspaceDesktopTabRowItem[]) => {
-      onReorderTabs(nextTabs.map((tab) => tab.tab));
+      const all = tabs.map((item) => item.tab);
+      const reordered = nextTabs.map((item) => item.tab);
+      onReorderTabs(mergeReorderedStripTabs(all, reordered));
     },
-    [onReorderTabs],
+    [onReorderTabs, tabs],
   );
 
   const getTabDragData = useMemo(() => {
@@ -1292,10 +1315,10 @@ function ResolvedWorkspaceDesktopTabsRow({
       const layoutItem = layout.items[index] ?? null;
       const resolvedTabWidth = layoutItem?.width ?? 150;
       const showLabel = layoutItem?.showLabel ?? true;
-      const showDropIndicatorBefore = activeDragTabId !== null && tabDropPreviewIndex === index;
+      const showDropIndicatorBefore = activeDragTabId !== null && stripDropPreviewIndex === index;
       const showDropIndicatorAfter =
         activeDragTabId !== null &&
-        tabDropPreviewIndex === displayedTabs.length &&
+        stripDropPreviewIndex === displayedTabs.length &&
         index === displayedTabs.length - 1;
 
       return (
@@ -1349,7 +1372,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       onRenameTab,
       setHoveredCloseTabKey,
       tabMenuLabels,
-      tabDropPreviewIndex,
+      stripDropPreviewIndex,
       displayedTabs.length,
       settings.tabColorsEnabled,
       settings.tabColors,

@@ -31,6 +31,11 @@ import { resolveSidebarWorkspacePrimaryLabel } from "@/components/sidebar/sideba
 import { DensityIcon } from "@/components/ui/density-icon";
 import { TrailingActionScrim } from "@/components/ui/trailing-action-scrim";
 import { useWorkspaceLabelDefinitions } from "@/workspace-labels";
+import {
+  SidebarWorkspaceDisclosure,
+  SidebarWorkspaceDisclosureSlot,
+  SidebarWorkspaceTabs,
+} from "@/components/sidebar/workspace-tabs";
 
 const needsInputColorMapping = (theme: Theme) => ({
   color: theme.colors.surface0,
@@ -41,10 +46,12 @@ const ThemedCircleAlert = withUnistyles(CircleAlert);
 
 export function SidebarWorkspaceRowFrame({
   workspace,
+  selected,
   isDragging = false,
   children,
 }: {
   workspace: SidebarWorkspaceEntry;
+  selected: boolean;
   isDragging?: boolean;
   children: (input: {
     isHovered: boolean;
@@ -69,19 +76,27 @@ export function SidebarWorkspaceRowFrame({
   );
 
   return (
-    <WorkspaceHoverCard
-      workspace={workspace}
-      prHint={workspace.prHint}
-      isDragging={isDragging}
-      disabled={contextMenuOpen}
-    >
-      {children({
-        isHovered: isHovered && !contextMenuOpen && !isDragging,
-        contextMenuOpen,
-        onContextMenuOpenChange: handleContextMenuOpenChange,
-        hoverHandlers,
-      })}
-    </WorkspaceHoverCard>
+    <View>
+      <WorkspaceHoverCard
+        workspace={workspace}
+        prHint={workspace.prHint}
+        isDragging={isDragging}
+        disabled={contextMenuOpen}
+      >
+        {children({
+          isHovered: isHovered && !contextMenuOpen && !isDragging,
+          contextMenuOpen,
+          onContextMenuOpenChange: handleContextMenuOpenChange,
+          hoverHandlers,
+        })}
+      </WorkspaceHoverCard>
+      <SidebarWorkspaceDisclosure workspaceKey={workspace.workspaceKey} />
+      <SidebarWorkspaceTabs
+        serverId={workspace.serverId}
+        workspaceId={workspace.workspaceId}
+        selected={selected}
+      />
+    </View>
   );
 }
 
@@ -136,6 +151,7 @@ export const SidebarWorkspaceRowContent = memo(function SidebarWorkspaceRowConte
   return (
     <View style={styles.workspaceRowContent}>
       <View style={styles.workspaceRowMain}>
+        <SidebarWorkspaceDisclosureSlot workspaceKey={workspace.workspaceKey} />
         {leadingProjectName ? (
           <ProjectStatusIndicator
             iconDataUri={leadingProjectIconDataUri}
