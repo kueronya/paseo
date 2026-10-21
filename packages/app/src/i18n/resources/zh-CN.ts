@@ -2,6 +2,27 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
+  sidebarTabs: {
+    title: "工作区标签页",
+    description:
+      "选择在工作区下方显示的标签页类型。在宽屏布局中，这些标签页将从标签栏移至侧边栏。折叠工作区可隐藏其标签页。",
+    expand: "展开工作区标签页",
+    collapse: "折叠工作区标签页",
+    closeFailed: "无法关闭标签页",
+    saveFailed: "无法保存侧边栏偏好设置",
+    types: {
+      agents: "智能体",
+      terminals: "终端",
+      browsers: "浏览器",
+      files: "文件",
+      diffs: "差异",
+      pullRequests: "拉取请求",
+      explorer: "资源管理器视图",
+      setup: "设置",
+      plugins: "插件面板",
+    },
+  },
+
   paneFind: {
     connectionFailure: "无法搜索此聊天。请检查主机连接后重试。",
     historyChangedFailure: "搜索期间聊天已更改。请重新搜索。",

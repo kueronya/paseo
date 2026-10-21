@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Image } from "react-native";
 import { Globe } from "lucide-react-native";
 import invariant from "tiny-invariant";
@@ -24,11 +24,21 @@ function getBrowserLabel(input: { title: string; url: string }): string {
 
 function createBrowserTabIcon(faviconUrl: string | null) {
   return function BrowserTabIcon({ size, color }: PanelIconProps) {
+    const [faviconFailed, setFaviconFailed] = useState(false);
+    const handleFaviconError = useCallback(() => setFaviconFailed(true), []);
     const source = useMemo(() => (faviconUrl ? { uri: faviconUrl } : undefined), []);
     const imageStyle = useMemo(() => ({ width: size, height: size, borderRadius: 3 }), [size]);
+    const showFavicon = Boolean(faviconUrl) && !faviconFailed;
 
-    if (faviconUrl) {
-      return <Image accessibilityIgnoresInvertColors source={source} style={imageStyle} />;
+    if (showFavicon) {
+      return (
+        <Image
+          accessibilityIgnoresInvertColors
+          source={source}
+          style={imageStyle}
+          onError={handleFaviconError}
+        />
+      );
     }
 
     return <Globe size={size} color={color} />;
@@ -41,7 +51,9 @@ function useBrowserPanelDescriptor(target: {
 }): PanelDescriptor {
   const browser = useBrowserStore((state) => state.browsersById[target.browserId] ?? null);
   const url = browser?.url ?? "https://example.com";
-  const icon = createBrowserTabIcon(browser?.faviconUrl ?? null);
+  const faviconUrl = browser?.faviconUrl ?? null;
+  // Keep status updates from remounting a failed favicon and dropping its globe fallback.
+  const icon = useMemo(() => createBrowserTabIcon(faviconUrl), [faviconUrl]);
   const label = getBrowserLabel({ title: browser?.title ?? "", url });
 
   return {

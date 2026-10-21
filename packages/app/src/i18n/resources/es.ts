@@ -2,6 +2,27 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const es: TranslationResources = {
+  sidebarTabs: {
+    title: "Pestañas del espacio de trabajo",
+    description:
+      "Elige qué tipos de pestañas aparecen bajo los espacios de trabajo. En diseños amplios, estas pestañas pasan de la barra de pestañas a la barra lateral. Contrae un espacio de trabajo para ocultarlas.",
+    expand: "Expandir pestañas del espacio de trabajo",
+    collapse: "Contraer pestañas del espacio de trabajo",
+    closeFailed: "No se pudo cerrar la pestaña",
+    saveFailed: "No se pudieron guardar las preferencias de la barra lateral",
+    types: {
+      agents: "Agentes",
+      terminals: "Terminales",
+      browsers: "Navegadores",
+      files: "Archivos",
+      diffs: "Diferencias",
+      pullRequests: "Solicitudes de extracción",
+      explorer: "Vistas del explorador",
+      setup: "Configuración",
+      plugins: "Paneles de plugins",
+    },
+  },
+
   paneFind: {
     connectionFailure:
       "No se pudo buscar en este chat. Comprueba la conexión con el host y vuelve a intentarlo.",

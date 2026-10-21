@@ -30,6 +30,9 @@ import { pluginIconComponent } from "@/plugins/icons";
 import { useSidebarNavItems } from "@/sidebar-nav/use-sidebar-nav-items";
 import { settingsStyles } from "@/styles/settings";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
+import { useAppSettings } from "@/hooks/use-settings";
+import { useToast } from "@/contexts/toast-context";
+import { SIDEBAR_TAB_TYPES, type SidebarTabType } from "@/components/sidebar/workspace-tabs/model";
 
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 
@@ -185,9 +188,76 @@ function SidebarItemsCard({ section }: { section: SidebarSection }): ReactElemen
 export function SidebarNavSection(): ReactElement {
   return (
     <>
+      <SidebarTabsSection />
       <SidebarItemsCard section="header" />
       <SidebarItemsCard section="footer" />
     </>
+  );
+}
+
+function SidebarTabsSection(): ReactElement {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const {
+    settings: { sidebarTabTypes },
+    updateSettings,
+  } = useAppSettings();
+  const setVisible = useCallback(
+    (type: SidebarTabType, visible: boolean) => {
+      void updateSettings((current) => ({
+        sidebarTabTypes: visible
+          ? [...new Set([...current.sidebarTabTypes, type])]
+          : current.sidebarTabTypes.filter((entry) => entry !== type),
+      })).catch((error: unknown) =>
+        toast.error(error instanceof Error ? error.message : t("sidebarTabs.saveFailed")),
+      );
+    },
+    [updateSettings, toast, t],
+  );
+  return (
+    <SettingsSection
+      title={t("sidebarTabs.title")}
+      info={t("sidebarTabs.description")}
+      testID="sidebar-tabs-section"
+    >
+      <View style={settingsStyles.card}>
+        {SIDEBAR_TAB_TYPES.map((type, index) => (
+          <SidebarTabTypeRow
+            key={type}
+            type={type}
+            first={index === 0}
+            visible={sidebarTabTypes.includes(type)}
+            onSetVisible={setVisible}
+          />
+        ))}
+      </View>
+    </SettingsSection>
+  );
+}
+
+interface SidebarTabTypeRowProps {
+  type: SidebarTabType;
+  first: boolean;
+  visible: boolean;
+  onSetVisible: (type: SidebarTabType, visible: boolean) => void;
+}
+
+function SidebarTabTypeRow({ type, first, visible, onSetVisible }: SidebarTabTypeRowProps) {
+  const { t } = useTranslation();
+  const onValueChange = useCallback(
+    (value: boolean) => onSetVisible(type, value),
+    [type, onSetVisible],
+  );
+  return (
+    <View style={[settingsStyles.row, !first && settingsStyles.rowBorder]}>
+      <Text style={settingsStyles.rowTitle}>{t(`sidebarTabs.types.${type}`)}</Text>
+      <Switch
+        value={visible}
+        onValueChange={onValueChange}
+        accessibilityLabel={t(`sidebarTabs.types.${type}`)}
+        testID={`sidebar-tabs-toggle-${type}`}
+      />
+    </View>
   );
 }
 

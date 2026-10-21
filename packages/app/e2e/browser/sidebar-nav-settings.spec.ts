@@ -1,4 +1,16 @@
 import { expect, test } from "../support/fixtures";
+import { seedWorkspace } from "../support/helpers/seed-client";
+import { gotoWorkspace, pressNewTabShortcut } from "../support/helpers/launcher";
+import { createAgentTabFromMenu } from "../support/helpers/workspace-tabs";
+import { getServerId } from "../support/helpers/server-id";
+import { seedWorkspaceBrowserTabs } from "../support/helpers/workspace-layout";
+import { createBrowserRecord } from "../../src/desktop/browser/store/state";
+import {
+  selectSidebarStatusGrouping,
+  closeSidebarDisplayPreferences,
+  expectMobileAgentSidebarHidden,
+  expectMobileAgentSidebarVisible,
+} from "../support/helpers/sidebar";
 import { openAddProjectFlow, addProjectFlow } from "../support/helpers/add-project-flow";
 import { installUsageReportsFixture } from "../support/helpers/usage-reports";
 import {
@@ -30,6 +42,134 @@ import {
   setFooterItemVisible,
   setSidebarNavItemVisible,
 } from "../support/helpers/sidebar-nav-settings";
+
+test("browser sidebar tabs show icons when a site favicon is missing or broken", async ({
+  page,
+}, testInfo) => {
+  const workspace = await seedWorkspace({ repoPrefix: "sidebar-browser-icon-" });
+  const noIcon = createBrowserRecord({
+    browserId: "11111111-1111-4111-8111-111111111111",
+    initialUrl: "https://example.com",
+    now: 1,
+  });
+  const brokenIcon = {
+    ...noIcon,
+    browserId: "22222222-2222-4222-8222-222222222222",
+    title: "Broken favicon",
+    faviconUrl: "data:image/png;base64,invalid-image",
+  };
+  const validIcon = {
+    ...noIcon,
+    browserId: "33333333-3333-4333-8333-333333333333",
+    title: "Valid favicon",
+    faviconUrl:
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+  };
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoWorkspace(page, workspace.workspaceId);
+    await seedWorkspaceBrowserTabs({
+      page,
+      workspaceId: workspace.workspaceId,
+      browsers: [noIcon, brokenIcon, validIcon],
+    });
+    await page.reload();
+    const key = `${getServerId()}:${workspace.workspaceId}`;
+    const noIconTab = page
+      .getByTestId(`sidebar-tab-${key}-browser_${noIcon.browserId}`)
+      .getByRole("tab");
+    const brokenIconTab = page
+      .getByTestId(`sidebar-tab-${key}-browser_${brokenIcon.browserId}`)
+      .getByRole("tab");
+    const validIconTab = page
+      .getByTestId(`sidebar-tab-${key}-browser_${validIcon.browserId}`)
+      .getByRole("tab");
+    await expect(noIconTab.locator("svg")).toBeVisible();
+    await expect(brokenIconTab.locator("svg")).toBeVisible();
+    await expect(brokenIconTab.locator("img")).toHaveCount(0);
+    await expect(validIconTab.locator("img")).toHaveJSProperty("naturalWidth", 1);
+    await expect(validIconTab.locator("svg")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("sidebar-browser-icons.png") });
+  } finally {
+    await workspace.cleanup();
+  }
+});
+
+test("workspace tab types move into collapsible sidebar children", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const workspace = await seedWorkspace({ repoPrefix: "sidebar-tabs-" });
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await gotoWorkspace(page, workspace.workspaceId);
+    await createAgentTabFromMenu(page);
+    const draft = page
+      .locator('[data-testid^="workspace-tab-draft_"]')
+      .filter({ visible: true })
+      .first();
+    await expect(draft).toBeVisible();
+    const stripId = await draft.getAttribute("data-testid");
+    if (!stripId) throw new Error("Draft tab has no test id");
+    const key = `${getServerId()}:${workspace.workspaceId}`;
+    const child = page.locator(`[data-testid^="sidebar-tab-${key}-"]`).filter({ visible: true });
+    const toggle = page
+      .getByTestId(`sidebar-workspace-tabs-toggle-${key}`)
+      .filter({ visible: true });
+    await openSidebarNavSettings(page);
+    await page.getByTestId("sidebar-tabs-toggle-agents").click();
+    await expect(page.getByTestId("sidebar-tabs-toggle-agents")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await leaveSettings(page);
+    await expect(child).toBeVisible();
+    await expect(page.getByTestId(stripId).filter({ visible: true })).toHaveCount(0);
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await toggle.click();
+    await expect(child).toHaveCount(0);
+    await page.reload();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.click();
+    await expect(child).toBeVisible();
+    await pressNewTabShortcut(page);
+    await expect(child.getByRole("tab")).toHaveAttribute("aria-selected", "false");
+    await child.getByRole("tab").click();
+    await expect(child.getByRole("tab")).toHaveAttribute("aria-selected", "true");
+    await selectSidebarStatusGrouping(page);
+    await closeSidebarDisplayPreferences(page);
+    await expect(child).toBeVisible();
+    await toggle.click();
+    await expect(child).toHaveCount(0);
+    await toggle.click();
+    await expect(child).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("sidebar-workspace-tabs.png") });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openCompactSidebar(page);
+    await expectMobileAgentSidebarVisible(page);
+    await expect(child).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("sidebar-workspace-tabs-compact.png") });
+    await child.getByRole("tab").click();
+    await expectMobileAgentSidebarHidden(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(child).toBeVisible();
+    await child.hover();
+    await child.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(child).toHaveCount(0);
+    await expect(toggle).toHaveCount(0);
+    await createAgentTabFromMenu(page);
+    await expect(
+      page.getByTestId(`sidebar-workspace-tabs-${key}`).filter({ visible: true }),
+    ).toBeVisible();
+    await openSidebarNavSettings(page);
+    await page.getByTestId("sidebar-tabs-toggle-agents").click();
+    await leaveSettings(page);
+    await expect(page.getByTestId(`sidebar-workspace-tabs-${key}`)).toHaveCount(0);
+    await expect(
+      page.locator('[data-testid^="workspace-tab-draft_"]').filter({ visible: true }),
+    ).toBeVisible();
+  } finally {
+    await workspace.cleanup();
+  }
+});
 
 test("fixed footer line keeps its five icons, Help and Settings at the end", async ({ page }) => {
   test.setTimeout(120_000);

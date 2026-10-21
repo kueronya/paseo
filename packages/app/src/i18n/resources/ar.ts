@@ -2,6 +2,27 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const ar: TranslationResources = {
+  sidebarTabs: {
+    title: "علامات تبويب مساحة العمل",
+    description:
+      "اختر أنواع علامات التبويب التي تظهر أسفل مساحات العمل. في التخطيطات العريضة، تنتقل هذه العلامات من شريط التبويب إلى الشريط الجانبي. اطوِ مساحة العمل لإخفاء علامات تبويبها.",
+    expand: "توسيع علامات تبويب مساحة العمل",
+    collapse: "طي علامات تبويب مساحة العمل",
+    closeFailed: "تعذر إغلاق علامة التبويب",
+    saveFailed: "تعذر حفظ تفضيلات الشريط الجانبي",
+    types: {
+      agents: "الوكلاء",
+      terminals: "الطرفيات",
+      browsers: "المتصفحات",
+      files: "الملفات",
+      diffs: "الفروق",
+      pullRequests: "طلبات السحب",
+      explorer: "عروض المستكشف",
+      setup: "الإعداد",
+      plugins: "لوحات الإضافات",
+    },
+  },
+
   paneFind: {
     connectionFailure: "تعذر البحث في هذه المحادثة. تحقق من الاتصال بالمضيف وأعد المحاولة.",
     historyChangedFailure: "تغيّرت المحادثة أثناء البحث. أعد البحث.",

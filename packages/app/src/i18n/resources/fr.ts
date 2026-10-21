@@ -2,6 +2,27 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
+  sidebarTabs: {
+    title: "Onglets de l’espace de travail",
+    description:
+      "Choisissez les types d’onglets affichés sous les espaces de travail. Sur les écrans larges, ces onglets passent de la barre d’onglets à la barre latérale. Repliez un espace de travail pour masquer ses onglets.",
+    expand: "Développer les onglets de l’espace de travail",
+    collapse: "Replier les onglets de l’espace de travail",
+    closeFailed: "Impossible de fermer l’onglet",
+    saveFailed: "Impossible d’enregistrer les préférences de la barre latérale",
+    types: {
+      agents: "Agents",
+      terminals: "Terminaux",
+      browsers: "Navigateurs",
+      files: "Fichiers",
+      diffs: "Différences",
+      pullRequests: "Demandes de fusion",
+      explorer: "Vues de l’explorateur",
+      setup: "Configuration",
+      plugins: "Panneaux de plugins",
+    },
+  },
+
   paneFind: {
     connectionFailure:
       "Impossible de rechercher dans cette conversation. Vérifiez la connexion à l’hôte et réessayez.",

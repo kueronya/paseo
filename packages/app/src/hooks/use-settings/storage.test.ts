@@ -44,6 +44,16 @@ function makeDeps(
 }
 
 describe("loadAppSettingsFromStorage", () => {
+  it("defaults sidebar tabs off and persists independently selected tab types", async () => {
+    const deps = makeDeps();
+    expect((await loadAppSettingsFromStorage(deps)).sidebarTabTypes).toEqual([]);
+    await saveAppSettings({
+      queryClient: new QueryClient(),
+      deps,
+      updates: { sidebarTabTypes: ["agents", "files"] },
+    });
+    expect((await loadAppSettingsFromStorage(deps)).sidebarTabTypes).toEqual(["agents", "files"]);
+  });
   it("persists file panel associations, including panels absent from this host", async () => {
     const deps = makeDeps();
     const queryClient = new QueryClient();

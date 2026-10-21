@@ -10,6 +10,7 @@ import {
   useComposerTabFullscreen,
 } from "@/composer/editing-session";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { useRegisterWorkspaceTabClose } from "@/workspace-tabs/close-actions";
 import { SheetHostScope } from "@/components/ui/isolated-bottom-sheet-modal";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import { getOpenAgentTabLabel } from "@getpaseo/protocol/agent-labels";
@@ -2132,6 +2133,8 @@ function WorkspaceScreenContent({
       sheets,
     ],
   );
+
+  useRegisterWorkspaceTabClose(persistenceKey, handleCloseTabById);
 
   const handleCopyAgentId = useCallback(
     async (agentId: string) => {
