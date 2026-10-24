@@ -13,6 +13,7 @@ import { experimental_createMCPClient } from "ai";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { chromium } from "playwright";
 import { expect } from "playwright/test";
+import { hideDeveloperToasts } from "../../app/e2e/support/developer-ui.mjs";
 import { runAppearanceFontSizeRegression } from "./appearance-font-size.electron.mjs";
 import { runSettingsMemoryRegression } from "./settings-memory.electron.mjs";
 import { runWorkspaceWindowsRegression } from "./workspace-windows.electron.mjs";
@@ -1294,6 +1295,7 @@ async function main() {
         cwd: rootDir,
         env: {
           ...commonEnv,
+          EXPO_UNSTABLE_HEADLESS: "1",
           EXPO_PORT: String(expoPort),
           EXPO_DEV_URL: `http://localhost:${expoPort}`,
           PASEO_ELECTRON_REMOTE_DEBUGGING_PORT: String(cdpPort),
@@ -1315,6 +1317,7 @@ async function main() {
       if (message.type() === "error")
         fs.appendFileSync(path.join(artifactDir, "renderer.log"), `${message.text()}\n`);
     });
+    await hideDeveloperToasts(page);
     const status = await waitForDesktopStatus(page);
 
     if (process.env.PASEO_DESKTOP_WORKSPACE_WINDOWS_ONLY === "1") {

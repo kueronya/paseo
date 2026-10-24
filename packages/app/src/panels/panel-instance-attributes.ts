@@ -15,6 +15,10 @@ export interface PanelInstanceAttributes {
   prepareWindowMove?: () => Promise<{ snapshot: () => JsonValue; resume: () => void }>;
 }
 
+export interface PanelWindowMovePublisherProps {
+  onPrepareWindowMoveChange?: (prepare: PanelInstanceAttributes["prepareWindowMove"]) => void;
+}
+
 const DEFAULT_ATTRIBUTES: PanelInstanceAttributes = { modified: false };
 const attributesByPanel = new Map<string, PanelInstanceAttributes>();
 const listenersByPanel = new Map<string, Set<() => void>>();

@@ -287,6 +287,8 @@ describe("mountBrowserAutomationHandler", () => {
           "wks_workspace_a",
           {
             id: "wks_workspace_a",
+            createdAt: null,
+            lastUserMessageAt: null,
             projectId: "project-1",
             projectDisplayName: "Project",
             projectRootPath: "/repo",

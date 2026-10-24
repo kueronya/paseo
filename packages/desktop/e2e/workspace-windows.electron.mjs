@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect } from "playwright/test";
 import { nativePointer, nativeWindowOrder } from "./native-pointer.mjs";
+import { hideDeveloperToasts } from "../../app/e2e/support/developer-ui.mjs";
 
 async function sharedLayout(page) {
   return page.evaluate(() =>
@@ -35,6 +36,7 @@ async function companion(browser, windowId) {
       { timeout: 90000 },
     )
     .toBe(true);
+  await hideDeveloperToasts(result);
   return result;
 }
 
@@ -237,7 +239,7 @@ async function runDragFeedback({ page, first, second, browser, inspectorPort, ar
   };
   const moveTo = async (_source, screenPoint) => moveNativePointer(inspectorPort, screenPoint);
   const targetPoint = async (selector) => {
-    const bounds = await second.locator(selector).last().boundingBox();
+    const bounds = await second.locator(selector).filter({ visible: true }).last().boundingBox();
     assert(bounds);
     const native = (await nativeWindows(inspectorPort)).find((win) => win.id === "2");
     return {
@@ -289,7 +291,7 @@ async function runDragFeedback({ page, first, second, browser, inspectorPort, ar
   await expect(second.getByTestId("workspace-pane-drop-left")).toBeVisible();
   await second.screenshot({ path: path.join(artifactDir, "window-pane-insertion.png") });
   await moveNativePointer(inspectorPort, null, "up");
-  await expect(second.getByTestId("workspace-tabs-row")).toHaveCount(2);
+  await expect(second.getByTestId("workspace-tabs-row").filter({ visible: true })).toHaveCount(2);
   await moveTab(second, "file_one.txt", "new");
   await expect(first.getByTestId("workspace-tab-file_one.txt").last()).toBeVisible();
   await evaluateMain(
@@ -430,8 +432,8 @@ async function runWorkspaceWindowsJourney({
   const explorerToggle = (target) => target.getByTestId("workspace-explorer-toggle").last();
   await explorerToggle(first).click();
   await expect(explorerRail(first)).toBeVisible();
-  await expect(explorerRail(page)).toHaveCount(0);
-  await expect(explorerRail(second)).toHaveCount(0);
+  await expect(explorerRail(page)).toBeHidden();
+  await expect(explorerRail(second)).toBeHidden();
   const firstFiles = explorerRail(first).getByTestId("workspace-tab-files");
   const firstFilesHeader = first
     .getByTestId("workspace-explorer-sidebar")
@@ -442,15 +444,15 @@ async function runWorkspaceWindowsJourney({
   await expect(explorerRail(second)).toBeVisible();
   await explorerRail(second).getByTestId("workspace-tab-changes_tree").click();
   await first.keyboard.press(process.platform === "darwin" ? "Meta+e" : "Control+e");
-  await expect(explorerRail(first)).toHaveCount(0);
+  await expect(explorerRail(first)).toBeHidden();
   await expect(explorerRail(second)).toBeVisible();
-  await expect(explorerRail(page)).toHaveCount(0);
+  await expect(explorerRail(page)).toBeHidden();
   await explorerToggle(first).click();
   await expect(firstFilesHeader).toBeVisible();
   await first.reload();
   await expect(firstFilesHeader).toBeVisible({ timeout: 90000 });
   await expect(explorerRail(second)).toBeVisible();
-  await expect(explorerRail(page)).toHaveCount(0);
+  await expect(explorerRail(page)).toBeHidden();
   await first.screenshot({ path: path.join(artifactDir, "companion-explorer.png") });
   await explorerToggle(first).click();
   await explorerToggle(second).click();

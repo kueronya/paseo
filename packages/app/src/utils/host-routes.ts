@@ -496,6 +496,7 @@ export const SETTINGS_SECTION_SLUGS = [
   "chat",
   "terminal",
   "editor",
+  "files",
   "shortcuts",
   "integrations",
   "notifications",
