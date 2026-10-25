@@ -3,6 +3,7 @@ import type { CheckoutStatusResponse, CheckoutStatusUpdate } from "@getpaseo/pro
 import equal from "fast-deep-equal/es6";
 import {
   checkoutCommitsQueryKey,
+  checkoutMergeStatusQueryKey,
   checkoutPrStatusQueryKey,
   checkoutStatusQueryKey,
   invalidatePrPaneTimelineForCheckout,
@@ -76,6 +77,9 @@ export function applyCheckoutStatusUpdateFromEvent({
   }
   void queryClient.invalidateQueries({
     queryKey: checkoutCommitsQueryKey(serverId, payload.cwd),
+  });
+  void queryClient.invalidateQueries({
+    queryKey: checkoutMergeStatusQueryKey(serverId, payload.cwd),
   });
 
   if (!prStatus) {

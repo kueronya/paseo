@@ -2960,6 +2960,8 @@ export class Session {
         return this.handleDirectorySuggestionsRequest(msg);
       case "checkout.diff.get.request":
         return this.checkoutSession.handleReadDiffRequest(msg);
+      case "checkout.merge.get_status.request":
+        return this.checkoutSession.handleMergeStatusRequest(msg);
       case "subscribe_checkout_diff_request":
         return this.checkoutSession.handleSubscribeDiffRequest(msg, this.delivery);
       case "unsubscribe_checkout_diff_request":

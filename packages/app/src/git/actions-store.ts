@@ -119,7 +119,12 @@ interface CheckoutGitActionsStoreState {
     method: CheckoutPrMergeMethod;
   }) => Promise<void>;
   disablePrAutoMerge: (params: { serverId: string; cwd: string }) => Promise<void>;
-  mergeBranch: (params: { serverId: string; cwd: string; baseRef: string }) => Promise<void>;
+  mergeBranch: (params: {
+    serverId: string;
+    cwd: string;
+    baseRef?: string;
+    targetBranch?: string;
+  }) => Promise<void>;
   mergeFromBase: (params: { serverId: string; cwd: string; baseRef: string }) => Promise<void>;
   discardChanges: (params: { serverId: string; cwd: string; paths: string[] }) => Promise<void>;
 }
@@ -335,7 +340,7 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
     });
   },
 
-  mergeBranch: async ({ serverId, cwd, baseRef }) => {
+  mergeBranch: async ({ serverId, cwd, baseRef, targetBranch }) => {
     await runCheckoutAction({
       serverId,
       cwd,
@@ -344,6 +349,7 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
         const client = resolveClient(serverId);
         const payload = await client.checkoutMerge(cwd, {
           baseRef,
+          targetBranch,
           strategy: "merge",
           requireCleanTarget: true,
         });

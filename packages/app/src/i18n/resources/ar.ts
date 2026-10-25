@@ -879,6 +879,12 @@ export const ar: TranslationResources = {
           success_mr: "تم إنشاء MR",
         },
         mergeBranch: {
+          into: "دمج في {{branch}}",
+          target: "الفرع الهدف للدمج",
+          empty: "لا توجد فروع محلية أخرى",
+          updateHost: "حدّث المضيف لاختيار فرع هدف للدمج.",
+          selectOther: "اختر فرعًا هدفًا للدمج غير الفرع الحالي.",
+          successInto: "تم الدمج في {{branch}}",
           label: "دمج محليا",
           pending: "جار الدمج...",
           success: "تم الدمج",

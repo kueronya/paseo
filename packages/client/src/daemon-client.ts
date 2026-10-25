@@ -4523,7 +4523,12 @@ export class DaemonClient {
 
   async checkoutMerge(
     cwd: string,
-    input: { baseRef?: string; strategy?: "merge" | "squash"; requireCleanTarget?: boolean },
+    input: {
+      baseRef?: string;
+      targetBranch?: string;
+      strategy?: "merge" | "squash";
+      requireCleanTarget?: boolean;
+    },
     requestId?: string,
   ): Promise<CheckoutMergePayload> {
     return this.sendCorrelatedSessionRequest({
@@ -4532,6 +4537,7 @@ export class DaemonClient {
         type: "checkout_merge_request",
         cwd,
         baseRef: input.baseRef,
+        targetBranch: input.targetBranch,
         strategy: input.strategy,
         requireCleanTarget: input.requireCleanTarget,
       },
@@ -4974,6 +4980,13 @@ export class DaemonClient {
         branchName: options.branchName,
       },
       responseType: "validate_branch_response",
+    });
+  }
+
+  async getCheckoutMergeStatus(options: { cwd: string; targetBranch: string }) {
+    return this.sendCorrelatedSessionRequest({
+      message: { type: "checkout.merge.get_status.request", ...options },
+      responseType: "checkout.merge.get_status.response",
     });
   }
 

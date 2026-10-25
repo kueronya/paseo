@@ -2350,64 +2350,73 @@ describe("session provider refresh cwd routing", () => {
 });
 
 describe("session checkout merge handling", () => {
-  test("uses workspace git service snapshot for merge-to-base preflight", async () => {
-    const messages: unknown[] = [];
-    const github = { invalidate: vi.fn() };
-    const checkoutDiffManager = { scheduleRefreshForCwd: vi.fn() };
-    const workspaceGitService = {
-      getSnapshot: vi.fn().mockResolvedValue(
-        createWorkspaceGitSnapshot("/tmp/request-worktree", {
-          git: {
-            isGit: true,
-            baseRef: "main",
-            isDirty: false,
-          },
-        }),
-      ),
-    };
-    const session = createSessionForTest({
-      github,
-      checkoutDiffManager,
-      workspaceGitService,
-      messages,
-    });
+  test.each([undefined, "next"])(
+    "uses workspace git service snapshot for merge preflight with target %s",
+    async (targetBranch) => {
+      const messages: unknown[] = [];
+      const github = { invalidate: vi.fn() };
+      const checkoutDiffManager = { scheduleRefreshForCwd: vi.fn() };
+      const workspaceGitService = {
+        getSnapshot: vi.fn().mockResolvedValue(
+          createWorkspaceGitSnapshot("/tmp/request-worktree", {
+            git: {
+              isGit: true,
+              baseRef: "main",
+              isDirty: false,
+            },
+          }),
+        ),
+      };
+      const session = createSessionForTest({
+        github,
+        checkoutDiffManager,
+        workspaceGitService,
+        messages,
+      });
 
-    checkoutGitMocks.mergeToBase.mockResolvedValue("/tmp/base-worktree");
+      checkoutGitMocks.mergeToBase.mockResolvedValue("/tmp/base-worktree");
 
-    await session.handleMessage({
-      type: "checkout_merge_request",
-      cwd: "/tmp/request-worktree",
-      baseRef: "main",
-      requestId: "request-1",
-    });
-
-    expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/request-worktree");
-    expect(checkoutGitMocks.getCheckoutStatus).not.toHaveBeenCalled();
-    expect(checkoutGitMocks.mergeToBase).toHaveBeenCalledWith(
-      "/tmp/request-worktree",
-      {
-        baseRef: "main",
-        mode: "merge",
-      },
-      { paseoHome: "/tmp/paseo-home" },
-    );
-    expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/base-worktree", {
-      force: true,
-      reason: "merge-to-base",
-    });
-    expect(github.invalidate).toHaveBeenCalledTimes(1);
-    expect(github.invalidate).toHaveBeenCalledWith({ cwd: "/tmp/base-worktree" });
-    expect(checkoutDiffManager.scheduleRefreshForCwd).toHaveBeenCalledWith("/tmp/request-worktree");
-    expect(messages).toContainEqual({
-      type: "checkout_merge_response",
-      payload: {
+      await session.handleMessage({
+        type: "checkout_merge_request",
         cwd: "/tmp/request-worktree",
-        success: true,
-        error: null,
+        baseRef: "main",
+        targetBranch,
+        requireCleanTarget: true,
         requestId: "request-1",
-      },
-    });
-  });
+      });
+
+      expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/request-worktree");
+      expect(checkoutGitMocks.getCheckoutStatus).not.toHaveBeenCalled();
+      expect(checkoutGitMocks.mergeToBase).toHaveBeenCalledWith(
+        "/tmp/request-worktree",
+        {
+          baseRef: "main",
+          targetBranch,
+          requireCleanTarget: true,
+          mode: "merge",
+        },
+        { paseoHome: "/tmp/paseo-home" },
+      );
+      expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/base-worktree", {
+        force: true,
+        reason: "merge-to-base",
+      });
+      expect(github.invalidate).toHaveBeenCalledTimes(1);
+      expect(github.invalidate).toHaveBeenCalledWith({ cwd: "/tmp/base-worktree" });
+      expect(checkoutDiffManager.scheduleRefreshForCwd).toHaveBeenCalledWith(
+        "/tmp/request-worktree",
+      );
+      expect(messages).toContainEqual({
+        type: "checkout_merge_response",
+        payload: {
+          cwd: "/tmp/request-worktree",
+          success: true,
+          error: null,
+          requestId: "request-1",
+        },
+      });
+    },
+  );
 
   test("uses snapshot dirty state for merge-from-base clean target preflight", async () => {
     const messages: unknown[] = [];

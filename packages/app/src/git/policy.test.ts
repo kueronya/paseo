@@ -795,6 +795,89 @@ describe("git-actions-policy", () => {
     expect(action).toMatchObject({ label: "Merge locally" });
   });
 
+  it("allows a different merge target even with no commits ahead of the workspace base", () => {
+    const actions = buildGitActions(
+      createInput({
+        mergeTarget: {
+          serverId: "host",
+          cwd: "/project",
+          currentBranch: "feature",
+          branch: "next",
+          available: true,
+          hasCommitsToMerge: true,
+          error: null,
+          refresh: () => undefined,
+          onSelect: () => undefined,
+        },
+        isOnBaseBranch: false,
+        aheadCount: 0,
+      }),
+    );
+    expect(actions.primary).toMatchObject({
+      id: "merge-branch",
+      label: "Merge into next",
+      unavailableMessage: undefined,
+    });
+    expect(actions.secondary.find((action) => action.id === "merge-from-base")?.label).toBe(
+      "Update from main",
+    );
+  });
+
+  it("keeps target selection reachable on the base branch and blocks merging into itself", () => {
+    const actions = buildGitActions(
+      createInput({
+        mergeTarget: {
+          serverId: "host",
+          cwd: "/project",
+          currentBranch: "main",
+          branch: "main",
+          available: true,
+          hasCommitsToMerge: false,
+          error: null,
+          refresh: () => undefined,
+          onSelect: () => undefined,
+        },
+      }),
+    );
+    expect(actions.secondary.find((action) => action.id === "merge-branch")).toMatchObject({
+      label: "Merge into main",
+      unavailableMessage: "Select a merge target other than the current branch.",
+    });
+  });
+
+  it.each([false, null])(
+    "disables merging into an already merged or unchecked target (%s)",
+    (hasCommitsToMerge) => {
+      const actions = buildGitActions(
+        createInput({
+          isOnBaseBranch: false,
+          aheadCount: 3,
+          shipDefault: "merge",
+          mergeTarget: {
+            serverId: "host",
+            cwd: "/project",
+            currentBranch: "feature",
+            branch: "next",
+            available: true,
+            hasCommitsToMerge,
+            error: null,
+            refresh: () => undefined,
+            onSelect: () => undefined,
+          },
+        }),
+      );
+      expect(actions.primary).toMatchObject({
+        id: "merge-branch",
+        label: "Merge into next",
+        disabled: true,
+      });
+      expect(actions.secondary.find((action) => action.id === "merge-branch")).toMatchObject({
+        disabled: true,
+        mergeTarget: { branch: "next" },
+      });
+    },
+  );
+
   it("uses the active language for policy-owned action labels and unavailable messages", async () => {
     await i18n.changeLanguage("zh-CN");
     const actions = buildGitActions(

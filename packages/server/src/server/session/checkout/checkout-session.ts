@@ -48,6 +48,7 @@ import {
   isForgeAuthError,
   mergeFromBase,
   mergeToBase,
+  hasCommitsToMerge,
   pullCurrentBranch,
   pushCurrentBranch,
   listCheckoutCommits,
@@ -230,6 +231,30 @@ export class CheckoutSession {
       };
     } catch {
       return { forge: "github", authState: "error" };
+    }
+  }
+
+  async handleMergeStatusRequest(
+    msg: Extract<SessionInboundMessage, { type: "checkout.merge.get_status.request" }>,
+  ): Promise<void> {
+    const { cwd, targetBranch, requestId } = msg;
+    try {
+      const hasCommits = await hasCommitsToMerge(expandTilde(cwd), targetBranch);
+      this.host.emit({
+        type: "checkout.merge.get_status.response",
+        payload: { cwd, targetBranch, hasCommitsToMerge: hasCommits, error: null, requestId },
+      });
+    } catch (error) {
+      this.host.emit({
+        type: "checkout.merge.get_status.response",
+        payload: {
+          cwd,
+          targetBranch,
+          hasCommitsToMerge: null,
+          error: toCheckoutError(error),
+          requestId,
+        },
+      });
     }
   }
 
@@ -797,17 +822,19 @@ export class CheckoutSession {
       }
 
       let baseRef = msg.baseRef ?? snapshot.git.baseRef;
-      if (!baseRef) {
+      if (!baseRef && msg.targetBranch === undefined) {
         throw new Error("Base branch is required for merge");
       }
-      if (baseRef.startsWith("origin/")) {
+      if (baseRef?.startsWith("origin/")) {
         baseRef = baseRef.slice("origin/".length);
       }
 
       const mutatedCwd = await mergeToBase(
         cwd,
         {
-          baseRef,
+          baseRef: baseRef ?? undefined,
+          targetBranch: msg.targetBranch,
+          requireCleanTarget: msg.requireCleanTarget,
           mode: msg.strategy === "squash" ? "squash" : "merge",
         },
         { paseoHome: this.paseoHome, worktreesRoot: this.worktreesRoot },

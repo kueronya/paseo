@@ -1,7 +1,7 @@
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { View, Text, Pressable, type PressableStateCallbackType } from "react-native";
-import { StyleSheet, useUnistyles } from "react-native-unistyles";
+import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { ChevronDown, GitBranch, MoreVertical } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import {
@@ -13,11 +13,25 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
-import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { actionsWithoutPrimary, type GitAction, type GitActions } from "@/git/policy";
 import { useGitActionRunner } from "@/git/use-actions";
 import { buttonControlHeight, HEADER_CONTROL_HEIGHT } from "@/components/ui/control-geometry";
+import { MergeTargetPicker } from "@/git/merge-target/picker";
+import { Alert } from "@/components/ui/alert";
+
+const ThemedChevronDown = withUnistyles(ChevronDown, (theme) => ({
+  color: theme.colors.foregroundExtraMuted,
+}));
+const ThemedGitBranch = withUnistyles(GitBranch, (theme) => ({
+  color: theme.colors.foregroundMuted,
+}));
+const ThemedMoreVertical = withUnistyles(MoreVertical, (theme) => ({
+  color: theme.colors.foregroundMuted,
+}));
+const ThemedLoadingSpinner = withUnistyles(LoadingSpinner, (theme) => ({
+  color: theme.colors.foreground,
+}));
 
 interface GitActionsSplitButtonProps {
   gitActions: GitActions;
@@ -42,6 +56,7 @@ function GitActionMenuItem({
   showSeparator,
   closeOnSelect,
 }: GitActionMenuItemProps) {
+  const rowRef = useRef<View>(null);
   const handleSelect = useCallback(() => onSelect(action), [onSelect, action]);
   const trailing = useMemo(
     () =>
@@ -53,24 +68,43 @@ function GitActionMenuItem({
   return (
     <View>
       {needsSeparator && showSeparator ? <DropdownMenuSeparator /> : null}
-      <DropdownMenuItem
-        testID={
-          action.id === "archive-workspace"
-            ? "workspace-archive-action"
-            : `changes-menu-${action.id}`
-        }
-        leading={action.icon}
-        trailing={trailing}
-        disabled={action.disabled}
-        muted={Boolean(action.unavailableMessage)}
-        status={action.status}
-        pendingLabel={action.pendingLabel}
-        successLabel={action.successLabel}
-        closeOnSelect={closeOnSelect}
-        onSelect={handleSelect}
-      >
-        {action.label}
-      </DropdownMenuItem>
+      <View ref={rowRef} collapsable={false} style={styles.menuActionRow}>
+        <View style={styles.menuActionPrimary}>
+          <DropdownMenuItem
+            testID={
+              action.id === "archive-workspace"
+                ? "workspace-archive-action"
+                : `changes-menu-${action.id}`
+            }
+            leading={action.icon}
+            trailing={trailing}
+            disabled={action.disabled}
+            muted={Boolean(action.unavailableMessage)}
+            status={action.status}
+            pendingLabel={action.pendingLabel}
+            successLabel={action.successLabel}
+            closeOnSelect={closeOnSelect}
+            onSelect={handleSelect}
+          >
+            {action.label}
+          </DropdownMenuItem>
+        </View>
+        {action.mergeTarget ? (
+          <MergeTargetPicker
+            anchorRef={rowRef}
+            target={action.mergeTarget}
+            disabled={action.status !== "idle"}
+          />
+        ) : null}
+      </View>
+      {action.errorMessage ? (
+        <Alert
+          testID="merge-target-error"
+          variant="error"
+          description={action.errorMessage}
+          size="sm"
+        />
+      ) : null}
     </View>
   );
 }
@@ -80,7 +114,6 @@ export function GitActionsSplitButton({
   hideLabels,
   menuOnly = false,
 }: GitActionsSplitButtonProps) {
-  const { theme } = useUnistyles();
   const { t } = useTranslation();
   const runGitAction = useGitActionRunner();
   const archiveShortcutKeys = useShortcutKeys("archive-workspace");
@@ -104,29 +137,26 @@ export function GitActionsSplitButton({
   const primaryPressableStyle = useCallback(
     ({ hovered, pressed }: PressableStateCallbackType & { hovered?: boolean }) => [
       styles.splitButtonPrimary,
-      (Boolean(hovered) || pressed) &&
-        inlineUnistylesStyle({ backgroundColor: theme.colors.surface2 }),
+      (Boolean(hovered) || pressed) && styles.active,
       primaryDisabled && styles.splitButtonPrimaryDisabled,
     ],
-    [primaryDisabled, theme.colors.surface2],
+    [primaryDisabled],
   );
 
   const caretTriggerStyle = useCallback(
     ({ hovered, pressed, open }: { hovered: boolean; pressed: boolean; open: boolean }) => [
       styles.splitButtonCaret,
-      (hovered || pressed || open) &&
-        inlineUnistylesStyle({ backgroundColor: theme.colors.surface2 }),
+      (hovered || pressed || open) && styles.active,
     ],
-    [theme.colors.surface2],
+    [],
   );
 
   const menuOnlyTriggerStyle = useCallback(
     ({ hovered, pressed, open }: { hovered: boolean; pressed: boolean; open: boolean }) => [
       styles.menuOnlyTrigger,
-      (hovered || pressed || open) &&
-        inlineUnistylesStyle({ backgroundColor: theme.colors.surface2 }),
+      (hovered || pressed || open) && styles.active,
     ],
-    [theme.colors.surface2],
+    [],
   );
 
   const menuOnlyActions = [
@@ -140,15 +170,15 @@ export function GitActionsSplitButton({
     }
 
     return (
-      <DropdownMenu>
+      <DropdownMenu compactMode="sheet">
         <DropdownMenuTrigger
           testID="changes-actions-menu-trigger"
           style={menuOnlyTriggerStyle}
           accessibilityRole="button"
           accessibilityLabel={t("workspace.header.actions.workspaceActions")}
         >
-          <GitBranch size={16} color={theme.colors.foregroundMuted} />
-          <ChevronDown size={12} color={theme.colors.foregroundExtraMuted} />
+          <ThemedGitBranch size={16} />
+          <ThemedChevronDown size={12} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" testID="changes-primary-cta-menu">
           {menuOnlyActions.map((action, index) => (
@@ -189,11 +219,7 @@ export function GitActionsSplitButton({
             accessibilityLabel={gitActions.primary.label}
           >
             {gitActions.primary.status === "pending" ? (
-              <LoadingSpinner
-                size="small"
-                color={theme.colors.foreground}
-                style={styles.splitButtonSpinnerOnly}
-              />
+              <ThemedLoadingSpinner size="small" style={styles.splitButtonSpinnerOnly} />
             ) : (
               <View style={styles.splitButtonContent}>
                 {gitActions.primary.icon}
@@ -206,14 +232,14 @@ export function GitActionsSplitButton({
             )}
           </Pressable>
           {gitActions.secondary.length > 0 ? (
-            <DropdownMenu>
+            <DropdownMenu compactMode="sheet">
               <DropdownMenuTrigger
                 testID="changes-primary-cta-caret"
                 style={caretTriggerStyle}
                 accessibilityRole="button"
                 accessibilityLabel={t("workspace.git.actions.moreOptions")}
               >
-                <ChevronDown size={16} color={theme.colors.foregroundExtraMuted} />
+                <ThemedChevronDown size={16} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" testID="changes-primary-cta-menu">
                 {gitActions.secondary.map((action, index) => (
@@ -238,7 +264,7 @@ export function GitActionsSplitButton({
         </View>
       ) : null}
       {gitActions.menu.length > 0 ? (
-        <DropdownMenu>
+        <DropdownMenu compactMode="sheet">
           <DropdownMenuTrigger
             testID="changes-overflow-menu"
             hitSlop={8}
@@ -246,7 +272,7 @@ export function GitActionsSplitButton({
             accessibilityRole="button"
             accessibilityLabel={t("workspace.git.actions.moreActions")}
           >
-            <MoreVertical size={16} color={theme.colors.foregroundMuted} />
+            <ThemedMoreVertical size={16} />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" width={220} testID="changes-overflow-content">
             {gitActions.menu.map((action) => (
@@ -265,6 +291,9 @@ export function GitActionsSplitButton({
 }
 
 const styles = StyleSheet.create((theme) => ({
+  menuActionRow: { flexDirection: "row", alignItems: "center" },
+  menuActionPrimary: { flex: 1, minWidth: 0 },
+  active: { backgroundColor: theme.colors.surface2 },
   row: {
     flexDirection: "row",
     alignItems: "center",

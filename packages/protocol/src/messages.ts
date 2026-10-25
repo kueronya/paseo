@@ -2213,6 +2213,13 @@ const CheckoutDiffCompareSchema = z.object({
   ignoreWhitespace: z.boolean().optional(),
 });
 
+export const CheckoutMergeStatusRequestSchema = z.object({
+  type: z.literal("checkout.merge.get_status.request"),
+  cwd: z.string(),
+  targetBranch: z.string(),
+  requestId: z.string(),
+});
+
 export const CheckoutStatusRequestSchema = z.object({
   type: z.literal("checkout_status_request"),
   cwd: z.string(),
@@ -2251,6 +2258,7 @@ export const CheckoutMergeRequestSchema = z.object({
   type: z.literal("checkout_merge_request"),
   cwd: z.string(),
   baseRef: z.string().optional(),
+  targetBranch: z.string().optional(),
   strategy: z.enum(["merge", "squash"]).optional(),
   requireCleanTarget: z.boolean().optional(),
   requestId: z.string(),
@@ -3364,6 +3372,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   AgentRewindRequestMessageSchema,
   AgentPermissionResponseMessageSchema,
   CheckoutStatusRequestSchema,
+  CheckoutMergeStatusRequestSchema,
   CheckoutDiffGetRequestSchema,
   SubscribeCheckoutDiffRequestSchema,
   UnsubscribeCheckoutDiffRequestSchema,
@@ -3670,6 +3679,8 @@ export const ServerInfoStatusPayloadSchema = z
         // feature gate and checkoutGithubSetAutoMerge fallback after 2027-01-17
         // once the supported daemon floor is >= v0.2.0.
         checkoutForgeSetAutoMerge: z.boolean().optional(),
+        // COMPAT(checkoutMergeTarget): added after v0.13.0; remove gate after 2027-04-25.
+        checkoutMergeTarget: z.boolean().optional(),
         // COMPAT(checkoutGithubSetAutoMerge): added in v0.1.75 and retained as
         // the fallback for checkoutForgeSetAutoMerge. Stop advertising and
         // consuming it after 2027-01-17 once supported floors are >= v0.2.0.
@@ -5380,6 +5391,17 @@ const CheckoutStatusGitPaseoSchema = CheckoutStatusCommonSchema.extend({
   behindOfOrigin: z.number().nullable(),
   hasRemote: z.boolean(),
   remoteUrl: z.string().nullable(),
+});
+
+export const CheckoutMergeStatusResponseSchema = z.object({
+  type: z.literal("checkout.merge.get_status.response"),
+  payload: z.object({
+    cwd: z.string(),
+    targetBranch: z.string(),
+    hasCommitsToMerge: z.boolean().nullable(),
+    error: CheckoutErrorSchema.nullable(),
+    requestId: z.string(),
+  }),
 });
 
 export const CheckoutStatusResponseSchema = z.object({
@@ -7115,6 +7137,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   AgentArchivedMessageSchema,
   CloseItemsResponseSchema,
   CheckoutStatusResponseSchema,
+  CheckoutMergeStatusResponseSchema,
   CheckoutStatusUpdateSchema,
   CheckoutDiffGetResponseSchema,
   SubscribeCheckoutDiffResponseSchema,

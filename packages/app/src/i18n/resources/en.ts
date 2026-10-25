@@ -875,6 +875,12 @@ export const en = {
           success_mr: "MR Created",
         },
         mergeBranch: {
+          into: "Merge into {{branch}}",
+          target: "Merge target",
+          empty: "No other local branches",
+          updateHost: "Update the host to choose a merge target.",
+          selectOther: "Select a merge target other than the current branch.",
+          successInto: "Merged into {{branch}}",
           label: "Merge locally",
           pending: "Merging...",
           success: "Merged",

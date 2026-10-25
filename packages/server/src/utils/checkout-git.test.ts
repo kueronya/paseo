@@ -33,6 +33,7 @@ import {
   checkoutResolvedBranch,
   listBranchSuggestions,
   mergeToBase,
+  hasCommitsToMerge,
   mergeFromBase,
   MergeConflictError,
   MergeFromBaseConflictError,
@@ -1963,6 +1964,123 @@ const x = 1;
       .toString()
       .trim();
     expect(currentBranch).toBe("feature");
+  });
+
+  it("merges into an explicit local target without changing the stored workspace base", async () => {
+    execFileSync("git", ["branch", "next"], { cwd: repoDir });
+    const originalMain = execFileSync("git", ["rev-parse", "main"], { cwd: repoDir })
+      .toString()
+      .trim();
+    const worktree = await createLegacyWorktreeForTest({
+      branchName: "feature-target",
+      cwd: repoDir,
+      baseBranch: "main",
+      worktreeSlug: "merge-target",
+      paseoHome,
+    });
+    writeFileSync(join(worktree.worktreePath, "feature.txt"), "feature\n");
+    execFileSync("git", ["add", "feature.txt"], { cwd: worktree.worktreePath });
+    execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-m", "feature"], {
+      cwd: worktree.worktreePath,
+    });
+    const featureCommit = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: worktree.worktreePath,
+    })
+      .toString()
+      .trim();
+
+    await mergeToBase(worktree.worktreePath, { targetBranch: "next" }, { paseoHome });
+
+    expect(execFileSync("git", ["rev-parse", "next"], { cwd: repoDir }).toString().trim()).toBe(
+      featureCommit,
+    );
+    expect(execFileSync("git", ["rev-parse", "main"], { cwd: repoDir }).toString().trim()).toBe(
+      originalMain,
+    );
+    const status = await getCheckoutStatus(worktree.worktreePath, { paseoHome });
+    expect(status.baseRef).toBe("main");
+    expect(status.currentBranch).toBe("feature-target");
+    expect(status.aheadBehind?.ahead).toBe(1);
+  });
+
+  it("refuses an explicit merge target with uncommitted changes in its worktree", async () => {
+    const targetPath = join(tempDir, "next-worktree");
+    execFileSync("git", ["worktree", "add", "-b", "next", targetPath], { cwd: repoDir });
+    writeFileSync(join(targetPath, "uncommitted.txt"), "keep this\n");
+    execFileSync("git", ["checkout", "-b", "feature"], { cwd: repoDir });
+    writeFileSync(join(repoDir, "feature.txt"), "feature\n");
+    execFileSync("git", ["add", "feature.txt"], { cwd: repoDir });
+    execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-m", "feature"], {
+      cwd: repoDir,
+    });
+
+    await expect(
+      mergeToBase(repoDir, { targetBranch: "next", requireCleanTarget: true }),
+    ).rejects.toThrow("Merge target next has uncommitted changes");
+    expect(readFileSync(join(targetPath, "uncommitted.txt"), "utf8")).toBe("keep this\n");
+    expect(execFileSync("git", ["rev-parse", "next"], { cwd: repoDir }).toString()).toBe(
+      execFileSync("git", ["rev-parse", "main"], { cwd: repoDir }).toString(),
+    );
+    expect(await getCurrentBranch(repoDir)).toBe("feature");
+  });
+
+  it("merges into an explicit target in another worktree", async () => {
+    const targetPath = join(tempDir, "next-worktree");
+    execFileSync("git", ["worktree", "add", "-b", "next", targetPath], { cwd: repoDir });
+    execFileSync("git", ["checkout", "-b", "feature"], { cwd: repoDir });
+    writeFileSync(join(repoDir, "feature.txt"), "feature\n");
+    execFileSync("git", ["add", "feature.txt"], { cwd: repoDir });
+    execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-m", "feature"], {
+      cwd: repoDir,
+    });
+
+    const mutatedCwd = await mergeToBase(repoDir, {
+      targetBranch: "next",
+      requireCleanTarget: true,
+    });
+    expect(realpathSync.native(mutatedCwd)).toBe(realpathSync.native(targetPath));
+    expect(readFileSync(join(targetPath, "feature.txt"), "utf8").trim()).toBe("feature");
+    expect(await getCurrentBranch(repoDir)).toBe("feature");
+    expect(await getCurrentBranch(targetPath)).toBe("next");
+  });
+
+  it.each(["missing", "HEAD", "main~1", "--detach", "refs/heads/main"])(
+    "rejects an invalid explicit local merge target %s without switching branches",
+    async (targetBranch) => {
+      await expect(mergeToBase(repoDir, { targetBranch })).rejects.toThrow(
+        "Local merge target branch not found",
+      );
+      expect(await getCurrentBranch(repoDir)).toBe("main");
+    },
+  );
+
+  it("rejects merging into the current branch or a target that already contains it", async () => {
+    execFileSync("git", ["branch", "next"], { cwd: repoDir });
+    await expect(mergeToBase(repoDir, { targetBranch: "main" })).rejects.toThrow(
+      "other than the current branch",
+    );
+    await expect(mergeToBase(repoDir, { targetBranch: "next" })).rejects.toThrow(
+      "no commits to merge into next",
+    );
+    expect(await getCurrentBranch(repoDir)).toBe("main");
+  });
+
+  it("checks merge availability against the selected local target and new commits", async () => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: repoDir });
+    git("branch", "next");
+    git("checkout", "-b", "feature");
+    expect(await hasCommitsToMerge(repoDir, "next")).toBe(false);
+    git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Feature");
+    expect(await hasCommitsToMerge(repoDir, "next")).toBe(true);
+    await mergeToBase(repoDir, { targetBranch: "next" });
+    expect(await hasCommitsToMerge(repoDir, "next")).toBe(false);
+    expect(await hasCommitsToMerge(repoDir, "main")).toBe(true);
+    git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "More work");
+    expect(await hasCommitsToMerge(repoDir, "next")).toBe(true);
+    await expect(hasCommitsToMerge(repoDir, "missing")).rejects.toThrow(
+      "Local merge target branch not found",
+    );
+    expect(await getCurrentBranch(repoDir)).toBe("feature");
   });
 
   it("reports the base worktree cwd when merge-to-base mutates a separate checkout", async () => {
