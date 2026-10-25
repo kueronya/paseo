@@ -821,6 +821,12 @@ export const zhCN: TranslationResources = {
           success_mr: "MR 已创建",
         },
         mergeBranch: {
+          into: "合并到 {{branch}}",
+          target: "合并目标",
+          empty: "没有其他本地分支",
+          updateHost: "请更新主机以选择合并目标。",
+          selectOther: "请选择当前分支以外的合并目标。",
+          successInto: "已合并到 {{branch}}",
           label: "本地 merge",
           pending: "正在 merge...",
           success: "已 merge",

@@ -829,6 +829,12 @@ export const ptBR: TranslationResources = {
           success_mr: "MR criada",
         },
         mergeBranch: {
+          into: "Mesclar em {{branch}}",
+          target: "Destino da mesclagem",
+          empty: "Nenhuma outra branch local",
+          updateHost: "Atualize o host para escolher o destino da mesclagem.",
+          selectOther: "Selecione uma branch de destino diferente da atual.",
+          successInto: "Mesclado em {{branch}}",
           label: "Fazer merge localmente",
           pending: "Fazendo merge...",
           success: "Mergeada",

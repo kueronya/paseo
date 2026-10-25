@@ -833,6 +833,12 @@ export const es: TranslationResources = {
           success_mr: "MR creado",
         },
         mergeBranch: {
+          into: "Fusionar en {{branch}}",
+          target: "Destino de la fusión",
+          empty: "No hay otras ramas locales",
+          updateHost: "Actualiza el host para elegir el destino de la fusión.",
+          selectOther: "Selecciona una rama de destino distinta de la actual.",
+          successInto: "Fusionado en {{branch}}",
           label: "Fusionar localmente",
           pending: "Fusionando...",
           success: "Fusionado",

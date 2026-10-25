@@ -829,6 +829,12 @@ export const ja: TranslationResources = {
           success_mr: "MRが作成されました",
         },
         mergeBranch: {
+          into: "{{branch}} にマージ",
+          target: "マージ先",
+          empty: "他のローカルブランチはありません",
+          updateHost: "マージ先を選択するにはホストを更新してください。",
+          selectOther: "現在のブランチ以外をマージ先に選択してください。",
+          successInto: "{{branch}} にマージしました",
           label: "ローカルでマージ",
           pending: "マージ中...",
           success: "マージしました",

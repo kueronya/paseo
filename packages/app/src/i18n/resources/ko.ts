@@ -826,6 +826,12 @@ export const ko: TranslationResources = {
           success_mr: "MR 생성됨",
         },
         mergeBranch: {
+          into: "{{branch}}에 병합",
+          target: "병합 대상",
+          empty: "다른 로컬 브랜치가 없습니다",
+          updateHost: "병합 대상을 선택하려면 호스트를 업데이트하세요.",
+          selectOther: "현재 브랜치가 아닌 병합 대상을 선택하세요.",
+          successInto: "{{branch}}에 병합됨",
           label: "로컬에서 병합",
           pending: "병합하는 중...",
           success: "병합됨",

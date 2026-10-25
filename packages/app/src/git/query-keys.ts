@@ -21,6 +21,11 @@ export function checkoutStatusQueryKey(serverId: string, cwd: string) {
   return ["checkoutStatus", serverId, cwd] as const;
 }
 
+export function checkoutMergeStatusQueryKey(serverId: string, cwd: string, targetBranch?: string) {
+  const key = ["checkoutMergeStatus", serverId, cwd] as const;
+  return targetBranch === undefined ? key : ([...key, targetBranch] as const);
+}
+
 export function checkoutDiffQueryKey(
   serverId: string,
   cwd: string,
@@ -57,6 +62,9 @@ export async function invalidateCheckoutGitQueriesForClient(
       queryKey: checkoutStatusQueryKey(identity.serverId, identity.cwd),
     }),
     queryClient.invalidateQueries({
+      queryKey: checkoutMergeStatusQueryKey(identity.serverId, identity.cwd),
+    }),
+    queryClient.invalidateQueries({
       predicate: checkoutQueryPredicate("checkoutDiff", identity),
     }),
     queryClient.invalidateQueries({
@@ -83,6 +91,7 @@ export async function invalidateCheckoutGitQueriesForServer(
 ) {
   const kinds = [
     "checkoutStatus",
+    "checkoutMergeStatus",
     "checkoutPrStatus",
     "checkoutCommits",
     prPaneTimelineQueryKind,

@@ -31,6 +31,7 @@ import { type WorktreeArchiveWarningLabels } from "@/git/worktree-archive-warnin
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
 import { readValidatedString } from "@/storage/validated-storage";
+import { useMergeTarget } from "@/git/merge-target/use-target";
 
 export type { GitActionId, GitAction, GitActions } from "@/git/policy";
 
@@ -317,6 +318,12 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
   const toast = useToast();
   const activeWorkspaceSelection = useActiveWorkspaceSelection();
   const [postShipArchiveSuggested, setPostShipArchiveSuggested] = useState(false);
+  const [mergeFailure, setMergeFailure] = useState<{
+    serverId: string;
+    cwd: string;
+    branch: string;
+    message: string;
+  } | null>(null);
   const [shipDefault, setShipDefault] = useState<"merge" | "pr">("pr");
 
   const { status, isLoading: isStatusLoading } = useCheckoutStatusQuery({ serverId, cwd });
@@ -324,6 +331,19 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
   const isGit = Boolean(gitStatus);
   const notGit = status !== null && !status.isGit && !status.error;
   const baseRef = gitStatus?.baseRef ?? undefined;
+  const onSelectMergeTarget = useCallback(() => {
+    setMergeFailure(null);
+    setPostShipArchiveSuggested(false);
+  }, []);
+  const { mergeTarget } = useMergeTarget({
+    serverId,
+    cwd,
+    currentBranch: gitStatus?.currentBranch,
+    baseRef,
+    defaultBranch: formatBaseRefLabel(baseRef, ""),
+    onSelect: onSelectMergeTarget,
+  });
+  const { branch: mergeTargetBranch, available: mergeTargetAvailable } = mergeTarget;
 
   const hasUncommittedChanges = Boolean(gitStatus?.isDirty);
 
@@ -591,29 +611,37 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
   }, [cwd, runDisablePrAutoMerge, serverId, t, toastActionError, toastActionSuccess]);
 
   const handleMergeBranch = useCallback(() => {
-    if (!baseRef) {
+    if (!baseRef && !mergeTargetAvailable) {
       toast.error(t("workspace.git.actions.toasts.baseRefUnavailable"));
       return;
     }
     void persistShipDefault("merge");
-    void runMergeBranch({ serverId, cwd, baseRef })
+    setMergeFailure(null);
+    const destination = mergeTargetAvailable ? { targetBranch: mergeTargetBranch } : { baseRef };
+    void runMergeBranch({ serverId, cwd, ...destination })
       .then(() => {
-        setPostShipArchiveSuggested(true);
-        toastActionSuccess(t("workspace.git.actions.mergeBranch.success"));
+        setPostShipArchiveSuggested(mergeTargetBranch === formatBaseRefLabel(baseRef, ""));
+        toastActionSuccess(
+          t("workspace.git.actions.mergeBranch.successInto", { branch: mergeTargetBranch }),
+        );
         return;
       })
       .catch((err) => {
-        toastActionError(err, t("workspace.git.actions.toasts.failedMerge"));
+        const message =
+          err instanceof Error ? err.message : t("workspace.git.actions.toasts.failedMerge");
+        setMergeFailure({ serverId, cwd, branch: mergeTargetBranch, message });
+        toast.show(message, { variant: "error", durationMs: null });
       });
   }, [
     baseRef,
+    mergeTargetAvailable,
+    mergeTargetBranch,
     cwd,
     persistShipDefault,
     runMergeBranch,
     serverId,
     t,
     toast,
-    toastActionError,
     toastActionSuccess,
   ]);
 
@@ -704,6 +732,7 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
       behindOfOrigin,
       shouldPromoteArchive,
       shipDefault,
+      mergeTarget,
       runtime: {
         commit: {
           disabled: isActionDisabled(actionsDisabled, commitStatus),
@@ -782,6 +811,12 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
           status: mergeStatus,
           icon: icons.merge,
           handler: handleMergeBranch,
+          errorMessage:
+            mergeFailure?.serverId === serverId &&
+            mergeFailure.cwd === cwd &&
+            mergeFailure.branch === mergeTargetBranch
+              ? mergeFailure.message
+              : undefined,
         },
         "merge-from-base": {
           disabled: isActionDisabled(actionsDisabled, mergeFromBaseStatus),
@@ -819,6 +854,11 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
     aheadOfOrigin,
     behindOfOrigin,
     shipDefault,
+    mergeTarget,
+    mergeFailure,
+    mergeTargetBranch,
+    serverId,
+    cwd,
     baseRefLabel,
     shouldPromoteArchive,
     actionsDisabled,
@@ -1004,7 +1044,9 @@ function getTranslatedGitActionLabels(
       };
     case "merge-branch":
       return {
-        label: t("workspace.git.actions.mergeBranch.label"),
+        label: action.mergeTarget?.branch
+          ? t("workspace.git.actions.mergeBranch.into", { branch: action.mergeTarget.branch })
+          : t("workspace.git.actions.mergeBranch.label"),
         pendingLabel: t("workspace.git.actions.mergeBranch.pending"),
         successLabel: t("workspace.git.actions.mergeBranch.success"),
       };

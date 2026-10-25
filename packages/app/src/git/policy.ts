@@ -5,6 +5,7 @@ import { i18n } from "@/i18n/i18next";
 import type { CheckoutPrMergeMethod, PullRequestMergeable } from "@getpaseo/protocol/messages";
 
 import type { MergeCapability } from "./merge-capability";
+import type { MergeTargetControl } from "./merge-target/types";
 
 export type GitActionId =
   | "commit"
@@ -35,6 +36,8 @@ export interface GitAction {
   /** When true, a menu separator should be rendered before this item. */
   startsGroup: boolean;
   handler: () => void;
+  mergeTarget?: MergeTargetControl;
+  errorMessage?: string;
 }
 
 export interface GitActions {
@@ -48,6 +51,7 @@ interface GitActionRuntimeState {
   status: ActionStatus;
   icon?: ReactElement;
   handler: () => void;
+  errorMessage?: string;
 }
 
 export interface BuildGitActionsInput {
@@ -77,6 +81,7 @@ export interface BuildGitActionsInput {
   behindOfOrigin: number | null;
   shouldPromoteArchive: boolean;
   shipDefault: "merge" | "pr";
+  mergeTarget?: MergeTargetControl;
   runtime: Record<GitActionId, GitActionRuntimeState>;
 }
 
@@ -254,10 +259,12 @@ export function buildGitActions(input: BuildGitActionsInput): GitActions {
 
   allActions.set("merge-branch", {
     id: "merge-branch",
-    label: i18n.t("workspace.git.actions.mergeBranch.label"),
+    label: input.mergeTarget?.branch
+      ? i18n.t("workspace.git.actions.mergeBranch.into", { branch: input.mergeTarget.branch })
+      : i18n.t("workspace.git.actions.mergeBranch.label"),
     pendingLabel: i18n.t("workspace.git.actions.mergeBranch.pending"),
     successLabel: i18n.t("workspace.git.actions.mergeBranch.success"),
-    disabled: input.runtime["merge-branch"].disabled,
+    disabled: input.runtime["merge-branch"].disabled || isMergeTargetDisabled(input.mergeTarget),
     status: input.runtime["merge-branch"].status,
     unavailableMessage: input.runtime["merge-branch"].disabled
       ? undefined
@@ -265,6 +272,9 @@ export function buildGitActions(input: BuildGitActionsInput): GitActions {
     icon: input.runtime["merge-branch"].icon,
     startsGroup: false,
     handler: input.runtime["merge-branch"].handler,
+    mergeTarget: input.mergeTarget,
+    errorMessage:
+      input.runtime["merge-branch"].errorMessage ?? input.mergeTarget?.error ?? undefined,
   });
 
   allActions.set("merge-from-base", {
@@ -300,6 +310,8 @@ export function buildGitActions(input: BuildGitActionsInput): GitActions {
   const secondaryIds = [...REMOTE_ACTION_IDS];
   if (!input.isOnBaseBranch) {
     secondaryIds.push(...getFeatureActionIds(input));
+  } else if (input.mergeTarget) {
+    secondaryIds.push("merge-branch");
   }
   secondaryIds.push("archive-workspace");
 
@@ -321,6 +333,16 @@ export function actionsWithoutPrimary(gitActions: GitActions): GitAction[] {
   const primaryActionId = gitActions.primary?.id;
   return [...gitActions.secondary, ...gitActions.menu].filter(
     (action) => action.id !== primaryActionId,
+  );
+}
+
+function hasAlternateMergeTarget(input: BuildGitActionsInput): boolean {
+  const target = input.mergeTarget;
+  return Boolean(
+    target?.available &&
+    target.branch &&
+    target.branch !== target.currentBranch &&
+    target.branch !== input.baseRefLabel,
   );
 }
 
@@ -348,6 +370,9 @@ function getPrimaryActionId(input: BuildGitActionsInput): GitActionId | null {
   }
   if (input.shipDefault === "pr" && canUsePullRequestActionAsShipDefault(input)) {
     return "pr";
+  }
+  if (hasAlternateMergeTarget(input)) {
+    return "merge-branch";
   }
   if (!input.isOnBaseBranch && input.aheadCount > 0) {
     return "merge-branch";
@@ -681,7 +706,27 @@ function getCreatePrUnavailableMessage(input: BuildGitActionsInput): string | un
   return undefined;
 }
 
+function isMergeTargetDisabled(target: MergeTargetControl | undefined): boolean {
+  return Boolean(
+    target?.available &&
+    (!target.currentBranch ||
+      target.branch === target.currentBranch ||
+      target.hasCommitsToMerge !== true),
+  );
+}
+
 function getMergeBranchUnavailableMessage(input: BuildGitActionsInput): string | undefined {
+  if (input.mergeTarget?.available) {
+    if (!input.mergeTarget.branch || input.mergeTarget.branch === input.mergeTarget.currentBranch) {
+      return i18n.t("workspace.git.actions.mergeBranch.selectOther");
+    }
+    if (input.mergeTarget.hasCommitsToMerge === false) {
+      return i18n.t("workspace.git.actions.unavailable.mergeNothing");
+    }
+    return input.hasUncommittedChanges
+      ? i18n.t("workspace.git.actions.unavailable.mergeDirty")
+      : undefined;
+  }
   if (!input.baseRefAvailable) {
     return i18n.t("workspace.git.actions.unavailable.mergeNoBase");
   }

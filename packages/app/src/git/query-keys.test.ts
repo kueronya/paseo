@@ -5,6 +5,7 @@ import {
   checkoutCommitsQueryKey,
   checkoutPrStatusQueryKey,
   checkoutStatusQueryKey,
+  checkoutMergeStatusQueryKey,
   invalidateCheckoutGitQueriesForClient,
   invalidateCheckoutGitQueriesForServer,
 } from "@/git/query-keys";
@@ -21,6 +22,9 @@ describe("checkout query keys", () => {
     const queryClient = new QueryClient();
 
     queryClient.setQueryData(checkoutStatusQueryKey(serverId, cwd), { isGit: true });
+    queryClient.setQueryData(checkoutMergeStatusQueryKey(serverId, cwd, "main"), true);
+    queryClient.setQueryData(checkoutMergeStatusQueryKey(serverId, cwd, "next"), true);
+    queryClient.setQueryData(checkoutMergeStatusQueryKey(serverId, "/tmp/other", "next"), true);
     queryClient.setQueryData(checkoutDiffQueryKey(serverId, cwd, "base", "main", true), {
       files: [],
     });
@@ -54,6 +58,17 @@ describe("checkout query keys", () => {
     );
 
     await invalidateCheckoutGitQueriesForClient(queryClient, { serverId, cwd });
+
+    expect(
+      queryClient.getQueryState(checkoutMergeStatusQueryKey(serverId, cwd, "main"))?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(checkoutMergeStatusQueryKey(serverId, cwd, "next"))?.isInvalidated,
+    ).toBe(true);
+    expect(
+      queryClient.getQueryState(checkoutMergeStatusQueryKey(serverId, "/tmp/other", "next"))
+        ?.isInvalidated,
+    ).toBe(false);
 
     expect(queryClient.getQueryState(checkoutStatusQueryKey(serverId, cwd))?.isInvalidated).toBe(
       true,

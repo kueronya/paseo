@@ -919,6 +919,8 @@ export interface CheckoutDiffCompare {
 
 export interface MergeToBaseOptions {
   baseRef?: string;
+  targetBranch?: string;
+  requireCleanTarget?: boolean;
   mode?: "merge" | "squash";
   commitMessage?: string;
 }
@@ -3814,6 +3816,59 @@ async function detectAndThrowMergeToBaseConflict(
   }
 }
 
+async function resolveLocalMergeTarget(
+  cwd: string,
+  options: MergeToBaseOptions,
+  context?: CheckoutContext,
+): Promise<string> {
+  const target = options.targetBranch;
+  if (target !== undefined) {
+    const validName = await runGitCommand(["check-ref-format", `refs/heads/${target}`], {
+      cwd,
+      acceptExitCodes: [0, 1],
+    });
+    if (
+      target.startsWith("-") ||
+      validName.exitCode !== 0 ||
+      !(await doesGitRefExist(cwd, `refs/heads/${target}`))
+    ) {
+      throw new Error(`Local merge target branch not found: ${target}`);
+    }
+    return target;
+  }
+  const { storedBaseRef, resolvedBaseRef } = await resolveBaseRefForCwd(cwd, context);
+  const baseRef = resolveOperationBaseRef({
+    storedBaseRef,
+    resolvedBaseRef,
+    requestedBaseRef: options.baseRef,
+  });
+  if (!baseRef) throw new Error("Unable to determine base branch for merge");
+  return resolveMergeTargetBranch(baseRef);
+}
+
+export async function hasCommitsToMerge(cwd: string, target: string): Promise<boolean> {
+  await resolveLocalMergeTarget(cwd, { targetBranch: target });
+  const alreadyMerged = await runGitCommand(
+    ["merge-base", "--is-ancestor", "HEAD", `refs/heads/${target}`],
+    { cwd, acceptExitCodes: [0, 1], envOverlay: READ_ONLY_GIT_ENV },
+  );
+  return alreadyMerged.exitCode !== 0;
+}
+
+async function requireCommitsToMerge(cwd: string, target: string): Promise<void> {
+  if (!(await hasCommitsToMerge(cwd, target))) {
+    throw new Error(`There are no commits to merge into ${target}.`);
+  }
+}
+
+async function requireCleanMergeCheckout(
+  cwd: string,
+  message: string,
+  context?: CheckoutContext,
+): Promise<void> {
+  if (await isWorkingTreeDirty(cwd, context)) throw new Error(message);
+}
+
 export async function mergeToBase(
   cwd: string,
   options: MergeToBaseOptions = {},
@@ -3821,36 +3876,47 @@ export async function mergeToBase(
 ): Promise<string> {
   await requireGitRepo(cwd);
   const currentBranch = await getCurrentBranch(cwd);
-  const { storedBaseRef, resolvedBaseRef } = await resolveBaseRefForCwd(cwd, context);
-  const baseRef = resolveOperationBaseRef({
-    storedBaseRef,
-    resolvedBaseRef,
-    requestedBaseRef: options.baseRef,
-  });
-  if (!baseRef) {
-    throw new Error("Unable to determine base branch for merge");
-  }
-  if (!currentBranch) {
+  const normalizedBaseRef = await resolveLocalMergeTarget(cwd, options, context);
+  if (!currentBranch || currentBranch === "HEAD") {
     throw new Error("Unable to determine current branch for merge");
   }
-  const normalizedBaseRef = resolveMergeTargetBranch(baseRef);
+  if (options.requireCleanTarget) {
+    await requireCleanMergeCheckout(cwd, "Working directory has uncommitted changes.", context);
+  }
   const currentWorktreeRoot = (await getWorktreeRoot(cwd, context)) ?? cwd;
   if (normalizedBaseRef === currentBranch) {
+    if (options.targetBranch !== undefined) {
+      throw new Error("Select a merge target other than the current branch.");
+    }
     return currentWorktreeRoot;
   }
 
   const baseWorktree = await getWorktreePathForBranch(cwd, normalizedBaseRef);
   const operationCwd = baseWorktree ?? currentWorktreeRoot;
+  if (options.requireCleanTarget) {
+    await requireCleanMergeCheckout(
+      operationCwd,
+      `Merge target ${normalizedBaseRef} has uncommitted changes. Commit or stash them first.`,
+      context,
+    );
+  }
+  if (options.targetBranch !== undefined) {
+    await requireCommitsToMerge(cwd, normalizedBaseRef);
+  }
   const isSameCheckout = resolve(operationCwd) === resolve(currentWorktreeRoot);
   const originalBranch = await getCurrentBranch(operationCwd);
   const mode = options.mode ?? "merge";
   try {
-    await runGitCommand(["checkout", normalizedBaseRef], {
+    const checkoutArgs =
+      options.targetBranch === undefined
+        ? ["checkout", normalizedBaseRef]
+        : ["checkout", "--no-guess", normalizedBaseRef];
+    await runGitCommand(checkoutArgs, {
       cwd: operationCwd,
       timeout: 120_000,
     });
     if (mode === "squash") {
-      await runGitCommand(["merge", "--squash", currentBranch], {
+      await runGitCommand(["merge", "--squash", `refs/heads/${currentBranch}`], {
         cwd: operationCwd,
         timeout: 120_000,
       });
@@ -3861,7 +3927,10 @@ export async function mergeToBase(
         timeout: 120_000,
       });
     } else {
-      await runGitCommand(["merge", currentBranch], { cwd: operationCwd, timeout: 120_000 });
+      await runGitCommand(["merge", `refs/heads/${currentBranch}`], {
+        cwd: operationCwd,
+        timeout: 120_000,
+      });
     }
   } catch (error) {
     await detectAndThrowMergeToBaseConflict({

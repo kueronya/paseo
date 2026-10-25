@@ -833,6 +833,12 @@ export const ru: TranslationResources = {
           success_mr: "MR создан",
         },
         mergeBranch: {
+          into: "Слить в {{branch}}",
+          target: "Целевая ветка",
+          empty: "Других локальных веток нет",
+          updateHost: "Обновите хост, чтобы выбрать целевую ветку.",
+          selectOther: "Выберите целевую ветку, отличную от текущей.",
+          successInto: "Слито в {{branch}}",
           label: "Выполнить слияние локально",
           pending: "Слияние...",
           success: "Слияние выполнено",
