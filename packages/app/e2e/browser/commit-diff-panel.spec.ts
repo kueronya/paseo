@@ -4,8 +4,49 @@ import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
 import { openChangesTreePanel } from "../support/helpers/workspace-tabs";
+import { openChangesPanel } from "../support/helpers/branch-switcher";
+import { getServerId } from "../support/helpers/server-id";
+import { buildHostWorkspaceRoute } from "../../src/utils/host-routes";
 
 const COMMIT_SUBJECT = "Show commit timestamps";
+
+for (const width of [390, 1280]) {
+  test(`git actions update after a new untracked file at ${width}px`, async ({
+    page,
+    withWorkspace,
+  }) => {
+    const workspace = await withWorkspace({ worktree: true, prefix: "live-checkout-status-" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(buildHostWorkspaceRoute(getServerId(), workspace.workspaceId));
+    await openChangesPanel(page);
+    if (width < 768) {
+      await page
+        .getByTestId("changes-actions-menu-trigger")
+        .filter({ visible: true })
+        .first()
+        .click();
+    }
+    const commit =
+      width < 768
+        ? page.getByTestId("changes-menu-commit")
+        : page.getByTestId("changes-primary-cta").filter({ visible: true }).first();
+    await writeFile(path.join(workspace.repoPath, "hello.txt"), "Hello, world!\n");
+    // No refresh request or navigation: the running toolbar must receive the filesystem update.
+    await expect(commit).toHaveText("Commit", { timeout: 20_000 });
+    await expect(commit).toBeEnabled();
+    execFileSync("git", ["add", "hello.txt"], { cwd: workspace.repoPath });
+    execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "-m", "Add hello text file"], {
+      cwd: workspace.repoPath,
+    });
+    if (width < 768) {
+      await expect(commit).toHaveCount(0, { timeout: 20_000 });
+      await expect(page.getByTestId("changes-menu-merge-branch")).toBeEnabled({ timeout: 20_000 });
+    } else {
+      await expect(commit).toHaveText(/Merge/, { timeout: 20_000 });
+      await expect(commit).toBeEnabled({ timeout: 20_000 });
+    }
+  });
+}
 
 test("commit history explains when the workspace has no commits ahead of its base", async ({
   page,

@@ -18,7 +18,7 @@ export interface CheckoutStatusClient {
   getCheckoutStatus: (cwd: string) => Promise<CheckoutStatusPayload>;
 }
 
-function normalizeCheckoutStatusPayload(payload: CheckoutStatusPayload): CheckoutStatusPayload {
+function normalizeCheckoutStatusPayload<T extends CheckoutStatusPayload>(payload: T): T {
   const cwd = normalizeWorkspacePath(payload.cwd) ?? payload.cwd;
   return cwd === payload.cwd ? payload : { ...payload, cwd };
 }
@@ -31,8 +31,8 @@ export async function fetchCheckoutStatus({
   serverId: string;
   cwd: string;
 }): Promise<CheckoutStatusPayload> {
-  const payload = normalizeCheckoutStatusPayload(await client.getCheckoutStatus(cwd));
-  return payload;
+  const payload = await client.getCheckoutStatus(cwd);
+  return normalizeCheckoutStatusPayload(payload);
 }
 
 export async function ensureCheckoutStatus({
@@ -62,21 +62,20 @@ export function applyCheckoutStatusUpdateFromEvent({
   serverId: string;
   message: CheckoutStatusUpdate;
 }): void {
-  const { payload } = message;
-  const cwd = normalizeWorkspacePath(payload.cwd) ?? payload.cwd;
+  const payload = normalizeCheckoutStatusPayload(message.payload);
   const prStatus = payload.prStatus
     ? normalizeCheckoutPrStatusPayload(payload.prStatus)
     : undefined;
-  const cachePayload = prStatus ? { ...payload, cwd, prStatus } : { ...payload, cwd };
+  const cachePayload = prStatus ? { ...payload, prStatus } : payload;
   const previousStatus = queryClient.getQueryData<CheckoutStatusPayload>(
-    checkoutStatusQueryKey(serverId, cwd),
+    checkoutStatusQueryKey(serverId, payload.cwd),
   );
-  queryClient.setQueryData(checkoutStatusQueryKey(serverId, cwd), cachePayload);
+  queryClient.setQueryData(checkoutStatusQueryKey(serverId, payload.cwd), cachePayload);
   if (previousStatus?.currentBranch !== payload.currentBranch) {
-    void resetDraftAgentCommandsForCheckout(queryClient, { serverId, cwd });
+    void resetDraftAgentCommandsForCheckout(queryClient, { serverId, cwd: payload.cwd });
   }
   void queryClient.invalidateQueries({
-    queryKey: checkoutCommitsQueryKey(serverId, cwd),
+    queryKey: checkoutCommitsQueryKey(serverId, payload.cwd),
   });
 
   if (!prStatus) {
