@@ -9,12 +9,18 @@ import {
 } from "@/git/query-keys";
 import { type CheckoutPrStatusPayload, normalizeCheckoutPrStatusPayload } from "@/git/pr-status";
 import { resetDraftAgentCommandsForCheckout } from "@/hooks/agent-commands-query";
+import { normalizeWorkspacePath } from "@/utils/workspace-identity";
 
 export type CheckoutStatusPayload = CheckoutStatusResponse["payload"];
 export type { CheckoutPrStatusPayload } from "@/git/pr-status";
 
 export interface CheckoutStatusClient {
   getCheckoutStatus: (cwd: string) => Promise<CheckoutStatusPayload>;
+}
+
+function normalizeCheckoutStatusPayload<T extends CheckoutStatusPayload>(payload: T): T {
+  const cwd = normalizeWorkspacePath(payload.cwd) ?? payload.cwd;
+  return cwd === payload.cwd ? payload : { ...payload, cwd };
 }
 
 export async function fetchCheckoutStatus({
@@ -26,7 +32,7 @@ export async function fetchCheckoutStatus({
   cwd: string;
 }): Promise<CheckoutStatusPayload> {
   const payload = await client.getCheckoutStatus(cwd);
-  return payload;
+  return normalizeCheckoutStatusPayload(payload);
 }
 
 export async function ensureCheckoutStatus({
@@ -56,7 +62,7 @@ export function applyCheckoutStatusUpdateFromEvent({
   serverId: string;
   message: CheckoutStatusUpdate;
 }): void {
-  const { payload } = message;
+  const payload = normalizeCheckoutStatusPayload(message.payload);
   const prStatus = payload.prStatus
     ? normalizeCheckoutPrStatusPayload(payload.prStatus)
     : undefined;

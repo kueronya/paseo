@@ -1,8 +1,16 @@
 import type { OwnedSubscription, SubscriptionObserver } from "@getpaseo/client";
 import { QueryClient, QueryObserver, skipToken } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import type { MutableDaemonConfig, SessionOutboundMessage } from "@getpaseo/protocol/messages";
-import { checkoutDiffQueryKey } from "@/git/query-keys";
+import type {
+  CheckoutStatusUpdate,
+  MutableDaemonConfig,
+  SessionOutboundMessage,
+} from "@getpaseo/protocol/messages";
+import {
+  checkoutDiffQueryKey,
+  checkoutStatusQueryKey,
+  checkoutCommitsQueryKey,
+} from "@/git/query-keys";
 import { buildTerminalsQueryKey } from "@/screens/workspace/terminals/state";
 import { daemonConfigQueryKey } from "@/data/daemon-config";
 import { daemonPairingOfferQueryKey } from "@/data/daemon-pairing";
@@ -26,6 +34,7 @@ type SubscribeCheckoutDiffResponseMessage = Extract<
 type StatusMessage = Extract<SessionOutboundMessage, { type: "status" }>;
 type TerminalsChangedMessage = Extract<SessionOutboundMessage, { type: "terminals_changed" }>;
 type RouterMessage =
+  | CheckoutStatusUpdate
   | ProvidersSnapshotUpdateMessage
   | CheckoutDiffUpdateMessage
   | SubscribeCheckoutDiffResponseMessage
@@ -59,6 +68,7 @@ function createFakeClient(config: { rejectCheckoutDiffSubscribe?: boolean } = {}
   unsubscribeTerminalCalls: Array<{ cwd: string; workspaceId?: string }>;
 } {
   const handlers: Record<RouterMessageType, RouterHandler[]> = {
+    checkout_status_update: [],
     providers_snapshot_update: [],
     checkout_diff_update: [],
     subscribe_checkout_diff_response: [],
@@ -138,10 +148,16 @@ function createFakeClient(config: { rejectCheckoutDiffSubscribe?: boolean } = {}
       async getProvidersSnapshot() {
         throw new Error("Unexpected snapshot pull");
       },
-      observeEvents: () =>
+      observeEvents: (events) =>
         observe(
           { subscriptionId: "events", requestId: "events", events: [] },
-          ["status", "providers_snapshot_update"],
+          [
+            "status",
+            "providers_snapshot_update",
+            ...(events.includes("checkout_status_update")
+              ? ["checkout_status_update" as const]
+              : []),
+          ],
           () => {},
         ),
       observeCheckoutDiff(cwd, compare) {
@@ -199,6 +215,46 @@ function providerUpdate(generatedAt: string): ProvidersSnapshotUpdateMessage {
 }
 
 describe("server data push router", () => {
+  it("updates checkout actions when a new uncommitted file is pushed", () => {
+    const queryClient = new QueryClient();
+    const fake = createFakeClient();
+    const serverId = "server-1";
+    const cwd = "/repo";
+    const statusKey = checkoutStatusQueryKey(serverId, cwd);
+    const commitsKey = checkoutCommitsQueryKey(serverId, cwd);
+    const payload: CheckoutStatusUpdate["payload"] = {
+      cwd,
+      requestId: "status",
+      error: null,
+      isGit: true,
+      isPaseoOwnedWorktree: false,
+      repoRoot: cwd,
+      mainRepoRoot: cwd,
+      currentBranch: "feature",
+      baseRef: "main",
+      isDirty: false,
+      aheadBehind: { ahead: 0, behind: 0 },
+      aheadOfOrigin: null,
+      behindOfOrigin: null,
+      hasRemote: false,
+      remoteUrl: null,
+    };
+    queryClient.setQueryData(statusKey, payload);
+    queryClient.setQueryData(commitsKey, { commits: [] });
+    const unmount = mountServerDataPushRouter({ client: fake.client, queryClient, serverId });
+    try {
+      fake.emit({ type: "checkout_status_update", payload: { ...payload, isDirty: true } });
+      expect(queryClient.getQueryData(statusKey)).toMatchObject({ isDirty: true });
+      expect(queryClient.getQueryState(commitsKey)?.isInvalidated).toBe(true);
+      unmount();
+      fake.emit({ type: "checkout_status_update", payload });
+      expect(queryClient.getQueryData(statusKey)).toMatchObject({ isDirty: true });
+    } finally {
+      unmount();
+      queryClient.clear();
+    }
+  });
+
   it("keeps a visible diff subscribed when a hidden panel switches to the same comparison", () => {
     const queryClient = new QueryClient();
     const fake = createFakeClient();

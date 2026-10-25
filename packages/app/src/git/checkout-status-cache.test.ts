@@ -164,6 +164,43 @@ describe("ensureCheckoutStatus", () => {
 });
 
 describe("applyCheckoutStatusUpdateFromEvent", () => {
+  it("applies Windows checkout and PR pushes to the normalized workspace cache", () => {
+    const queryClient = createQueryClient();
+    const wireCwd = "C:\\repos\\paseo\\";
+    const normalizedCwd = "C:/repos/paseo";
+    const statusKey = checkoutStatusQueryKey(serverId, normalizedCwd);
+    const commitsKey = checkoutCommitsQueryKey(serverId, normalizedCwd);
+    queryClient.setQueryData(statusKey, checkoutStatus({ cwd: normalizedCwd }));
+    queryClient.setQueryData(commitsKey, { commits: [] });
+    applyCheckoutStatusUpdateFromEvent({
+      queryClient,
+      serverId,
+      message: checkoutStatusUpdate(
+        checkoutStatus({ cwd: wireCwd, isDirty: true }),
+        prStatus({ cwd: wireCwd }),
+      ),
+    });
+    expect(queryClient.getQueryData(statusKey)).toMatchObject({
+      cwd: normalizedCwd,
+      isDirty: true,
+    });
+    expect(
+      queryClient.getQueryData(checkoutPrStatusQueryKey(serverId, normalizedCwd)),
+    ).toMatchObject({ cwd: normalizedCwd });
+    expect(queryClient.getQueryState(commitsKey)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryData(checkoutStatusQueryKey(serverId, wireCwd))).toBeUndefined();
+    queryClient.clear();
+  });
+
+  it("normalizes the Windows cwd on fetched checkout status", async () => {
+    const result = await fetchCheckoutStatus({
+      client: { getCheckoutStatus: async () => checkoutStatus({ cwd: "C:\\repos\\paseo\\" }) },
+      serverId,
+      cwd: "C:/repos/paseo",
+    });
+    expect(result.cwd).toBe("C:/repos/paseo");
+  });
+
   it("writes the checkout status to the cache using the cwd from the payload", () => {
     const queryClient = createQueryClient();
     const pushed = checkoutStatus({ requestId: "push-1", isDirty: true });

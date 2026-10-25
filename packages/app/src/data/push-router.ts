@@ -8,6 +8,7 @@ import type {
 import { agentCommandsQueryRoot } from "@/hooks/agent-commands-query";
 import { shareCheckoutDiff } from "@/git/diff-sharing";
 import { orderCheckoutDiffFiles } from "@/git/diff-order";
+import { applyCheckoutStatusUpdateFromEvent } from "@/git/checkout-status-cache";
 import { daemonConfigQueryKey } from "@/data/daemon-config";
 import { daemonPairingOfferQueryKey } from "@/data/daemon-pairing";
 import { type ProviderSnapshotCache } from "@/data/provider-snapshot-cache";
@@ -281,11 +282,19 @@ export function mountServerDataPushRouter(input: PushRouterInput): () => void {
   });
   const events = input.client.observeEvents([
     "providers_snapshot_update",
+    "checkout_status_update",
     "status.daemon_config_changed",
   ]);
   events.subscribe({
     snapshot: () => {},
     update: (message) => {
+      if (message.type === "checkout_status_update") {
+        applyCheckoutStatusUpdateFromEvent({
+          queryClient: input.queryClient,
+          serverId: input.serverId,
+          message,
+        });
+      }
       if (message.type === "providers_snapshot_update") {
         void applyProvidersSnapshotUpdate({
           client: input.client,
