@@ -806,6 +806,10 @@ test.describe("New workspace flow", () => {
         const localHead = commitLocalOnly(tempRepo.path, "two");
 
         const openedProject = await openWorktreeComposerForRepo(page, tempRepo.path);
+
+        const trigger = page.getByTestId("new-workspace-ref-picker-trigger");
+        await expect(trigger).toContainText("main · origin");
+        await expect(trigger.locator("svg.lucide-cloud")).toBeVisible();
         const created = await createWorktreeAndRead(page, openedProject);
 
         expect(created.branchInfo.hasAncestor(originHead)).toBe(true);
@@ -831,14 +835,22 @@ test.describe("New workspace flow", () => {
           "main, origin branch",
           "main, local branch, 2 commits ahead of origin main",
         ]);
+        const originRow = startingRefRow(page, "main, origin branch");
+        const localRow = startingRefRow(page, "main, local branch, 2 commits ahead of origin main");
+        await expect(originRow).toContainText("· origin");
+        await expect(originRow.locator("svg.lucide-cloud")).toBeVisible();
+        await expect(localRow.locator("svg.lucide-git-branch")).toBeVisible();
         const screenshotPath = testInfo.outputPath("ref-picker-local-ahead.png");
         await captureStartingRefPicker(page, screenshotPath);
         await testInfo.attach("Ref picker: local ahead of upstream", {
           path: screenshotPath,
           contentType: "image/png",
         });
-        await startingRefRow(page, "main, local branch, 2 commits ahead of origin main").click();
-        await expectPickerSelected(page, "main (local)");
+        await localRow.click();
+        await expectPickerSelected(page, "main");
+        const trigger = page.getByTestId("new-workspace-ref-picker-trigger");
+        await expect(trigger.locator("svg.lucide-git-branch")).toBeVisible();
+        await expect(trigger).not.toContainText("origin");
 
         const created = await createWorktreeAndRead(page, openedProject);
         expect(created.branchInfo.hasAncestor(localHead)).toBe(true);
@@ -859,14 +871,16 @@ test.describe("New workspace flow", () => {
         const openedProject = await openWorktreeComposerForRepo(page, tempRepo.path);
 
         await openStartingRefPicker(page);
-        // Branch suggestions only know about origin, so the upstream the fork actually
-        // tracks gets its own row rather than silently sharing origin's. Two rows reading
-        // "main" is the ambiguity this whole change exists to remove.
-        await expectStartingRefRows(page, [
-          "main (upstream), upstream branch",
-          "main, origin branch",
-        ]);
-        await expectPickerSelected(page, "main (upstream)");
+        // Branch suggestions only know about origin; the tracked fork upstream has its
+        // own source label and exact ref even when the branch names match.
+        await expectStartingRefRows(page, ["main, upstream remote branch", "main, origin branch"]);
+        await expectPickerSelected(page, "main · upstream");
+        const upstreamRow = startingRefRow(page, "main, upstream remote branch");
+        await expect(upstreamRow).toContainText("· upstream");
+        await expect(upstreamRow.locator("svg.lucide-cloud")).toBeVisible();
+        await page.getByPlaceholder("Search branches and PRs").fill("upstream");
+        await expect(upstreamRow).toBeVisible();
+        await expect(startingRefRow(page, "main, origin branch")).toHaveCount(0);
         const screenshotPath = testInfo.outputPath("ref-picker-fork.png");
         await captureStartingRefPicker(page, screenshotPath);
         await testInfo.attach("Ref picker: fork tracking upstream/main", {

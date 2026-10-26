@@ -6,8 +6,12 @@ import { ComboboxItem, type ComboboxOption } from "@/components/ui/combobox";
 import { Shortcut } from "@/components/ui/shortcut";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { getHostProjectSourceDirectory, type HostProjectListItem } from "@/projects/host-projects";
-import { pickerItemLabel, type PickerItem } from "../../new-workspace-picker-item";
-import { addProjectIcon, branchIcon, folderIcon, ProjectIcon, pullRequestIcon } from "./icons";
+import {
+  pickerItemLabel,
+  pickerItemRemoteName,
+  type PickerItem,
+} from "../../new-workspace-picker-item";
+import { addProjectIcon, branchIcon, folderIcon, pickerItemIcon, ProjectIcon } from "./icons";
 
 interface OptionRowState {
   option: ComboboxOption;
@@ -106,9 +110,6 @@ export function IsolationOption({
   );
 }
 
-const branchLeading = <IconBox>{branchIcon}</IconBox>;
-const pullRequestLeading = <IconBox>{pullRequestIcon}</IconBox>;
-
 export function RefOption({
   option,
   selected,
@@ -118,6 +119,8 @@ export function RefOption({
   disabled,
 }: OptionRowState & { item: PickerItem | undefined; disabled: boolean }): ReactElement {
   const { t } = useTranslation();
+  const icon = pickerItemIcon(item);
+  const leadingSlot = useMemo(() => <IconBox>{icon}</IconBox>, [icon]);
   const divergenceLabel = item?.kind === "branch" ? item.divergenceLabel : undefined;
   const trailingSlot = useMemo(
     () =>
@@ -127,24 +130,25 @@ export function RefOption({
   if (!item) return <View key={option.id} />;
 
   const isBranch = item.kind === "branch";
+  const remoteName = pickerItemRemoteName(item);
+  let description = remoteName ? `· ${remoteName}` : undefined;
+  if (item.kind === "github-pr" && item.item.baseRefName) {
+    description = t("newWorkspace.refPicker.intoBase", { baseRef: item.item.baseRefName });
+  }
   return (
     <ComboboxItem
       testID={
         isBranch
-          ? `new-workspace-ref-picker-branch-${item.name}`
+          ? `new-workspace-ref-picker-branch-${item.refName}`
           : `new-workspace-ref-picker-pr-${item.item.number}`
       }
       label={pickerItemLabel(item)}
-      description={
-        !isBranch && item.item.baseRefName
-          ? t("newWorkspace.refPicker.intoBase", { baseRef: item.item.baseRefName })
-          : undefined
-      }
+      description={description}
       selected={selected}
       active={active}
       disabled={disabled}
       onPress={onPress}
-      leadingSlot={isBranch ? branchLeading : pullRequestLeading}
+      leadingSlot={leadingSlot}
       trailingSlot={trailingSlot}
       accessibilityLabel={isBranch ? item.accessibilityLabel : undefined}
     />

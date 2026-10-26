@@ -1501,7 +1501,6 @@ export function NewWorkspaceScreen({
       openState: pickerOpen,
       onOpenChange: handlePickerOpenChange,
       selectedSourceDirectory,
-      selectedItem,
       triggerLabel,
       options,
       itemById,

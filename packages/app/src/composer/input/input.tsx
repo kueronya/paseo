@@ -239,10 +239,10 @@ function AttachButtonIcon({
   onAttachButtonRef: ((node: View | null) => void) | undefined;
   buttonIconSize: number;
 }) {
-  const colorMapping = hovered ? iconForegroundMapping : iconForegroundMutedMapping;
+  const PlusIcon = hovered ? ThemedPlus : ThemedMutedPlus;
   return (
     <View ref={onAttachButtonRef} collapsable={false} style={styles.attachButtonAnchor}>
-      <ThemedPlus size={buttonIconSize} uniProps={colorMapping} />
+      <PlusIcon size={buttonIconSize} />
     </View>
   );
 }
@@ -330,11 +330,12 @@ function VoiceButtonIcon({
   if (isDictating) {
     return <Square size={buttonIconSize} color="white" fill="white" />;
   }
-  const colorMapping = hovered ? iconForegroundMapping : iconForegroundMutedMapping;
   if (isMutedRealtime) {
-    return <ThemedMicOff size={buttonIconSize} uniProps={colorMapping} />;
+    const MicOffIcon = hovered ? ThemedMicOff : ThemedMutedMicOff;
+    return <MicOffIcon size={buttonIconSize} />;
   }
-  return <ThemedMic size={buttonIconSize} uniProps={colorMapping} />;
+  const MicIcon = hovered ? ThemedMic : ThemedMutedMic;
+  return <MicIcon size={buttonIconSize} />;
 }
 
 type ShortcutChord = NonNullable<React.ComponentProps<typeof Shortcut>["chord"]>;
@@ -381,15 +382,15 @@ function SendButtonContent({
   buttonIconSize: number;
 }) {
   if (isSubmitLoading) {
-    return <ThemedLoadingSpinner size="small" uniProps={iconAccentForegroundMapping} />;
+    return <ThemedLoadingSpinner size="small" />;
   }
   if (submitLabel) {
     return <Text style={styles.sendButtonLabel}>{submitLabel}</Text>;
   }
   if (submitIcon === "return") {
-    return <ThemedCornerDownLeft size={buttonIconSize} uniProps={iconAccentForegroundMapping} />;
+    return <ThemedCornerDownLeft size={buttonIconSize} />;
   }
-  return <ThemedArrowUp size={buttonIconSize} uniProps={iconAccentForegroundMapping} />;
+  return <ThemedArrowUp size={buttonIconSize} />;
 }
 
 interface DesktopKeyPressContext {
@@ -2387,13 +2388,15 @@ const styles = StyleSheet.create((theme: Theme) => ({
   },
 })) as unknown as Record<string, object>;
 
-const ThemedPlus = withUnistyles(Plus);
-const ThemedMic = withUnistyles(Mic);
-const ThemedMicOff = withUnistyles(MicOff);
-const ThemedArrowUp = withUnistyles(ArrowUp);
-const ThemedCornerDownLeft = withUnistyles(CornerDownLeft);
-const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
-
 const iconForegroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const iconForegroundMutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
 const iconAccentForegroundMapping = (theme: Theme) => ({ color: theme.colors.accentForeground });
+const ThemedPlus = withUnistyles(Plus, iconForegroundMapping);
+const ThemedMutedPlus = withUnistyles(Plus, iconForegroundMutedMapping);
+const ThemedMic = withUnistyles(Mic, iconForegroundMapping);
+const ThemedMutedMic = withUnistyles(Mic, iconForegroundMutedMapping);
+const ThemedMicOff = withUnistyles(MicOff, iconForegroundMapping);
+const ThemedMutedMicOff = withUnistyles(MicOff, iconForegroundMutedMapping);
+const ThemedArrowUp = withUnistyles(ArrowUp, iconAccentForegroundMapping);
+const ThemedCornerDownLeft = withUnistyles(CornerDownLeft, iconAccentForegroundMapping);
+const ThemedLoadingSpinner = withUnistyles(LoadingSpinner, iconAccentForegroundMapping);

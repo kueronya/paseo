@@ -7,6 +7,7 @@ import {
   buildBranchPickerItems,
   buildPickerOptionData,
   defaultBasePickerItem,
+  pickerItemRemoteName,
   pickerItemToCheckoutRequest,
   type PickerItem,
 } from "./new-workspace-picker-item";
@@ -28,6 +29,30 @@ describe("branchPickerOptionId", () => {
     expect(branchPickerOptionId("refs/heads/origin/main")).not.toBe(
       branchPickerOptionId("refs/remotes/origin/main"),
     );
+  });
+});
+
+describe("pickerItemRemoteName", () => {
+  it.each([
+    ["refs/remotes/origin/feature/picker", "origin"],
+    ["refs/remotes/secret-santa-app/dev", "secret-santa-app"],
+    ["refs/heads/origin/dev", undefined],
+    ["dev", undefined],
+  ])("identifies the source of %s without confusing local branch names", (refName, remote) => {
+    expect(
+      pickerItemRemoteName({
+        kind: "branch",
+        name: "dev",
+        refName,
+        accessibilityLabel: "dev, branch",
+      }),
+    ).toBe(remote);
+  });
+
+  it("keeps change requests and an empty selection separate from remote branches", () => {
+    expect(pickerItemRemoteName({ kind: "github-pr", item: prItem })).toBeUndefined();
+    expect(pickerItemRemoteName(null)).toBeUndefined();
+    expect(pickerItemRemoteName(undefined)).toBeUndefined();
   });
 });
 
@@ -129,7 +154,7 @@ describe("buildBranchPickerItems", () => {
     ]);
   });
 
-  it("puts the origin row first and disambiguates the local row when the refs differ", () => {
+  it("puts the origin row first and preserves local divergence when the refs differ", () => {
     expect(
       buildBranchPickerItems([
         {
@@ -151,7 +176,7 @@ describe("buildBranchPickerItems", () => {
       },
       {
         kind: "branch",
-        name: "main (local)",
+        name: "main",
         refName: "refs/heads/main",
         divergenceLabel: "+3 −2",
         accessibilityLabel: "main, local branch, 3 commits ahead and 2 behind origin main",
@@ -222,7 +247,7 @@ describe("buildBranchPickerItems", () => {
       },
       {
         kind: "branch",
-        name: "main (local)",
+        name: "main",
         refName: "refs/heads/main",
         accessibilityLabel: "main, local branch",
         committerDate: 10,
@@ -260,11 +285,12 @@ describe("buildPickerOptionData", () => {
     });
     const data = buildPickerOptionData({ branchDetails: [mainRow], prItems: [], baseItem });
 
-    expect(data.options.map((option) => option.label)).toEqual(["main", "main (local)"]);
+    expect(data.options.map((option) => option.label)).toEqual(["main", "main"]);
+    expect(Array.from(data.itemById.values(), pickerItemRemoteName)).toEqual(["origin", undefined]);
     expect(data.selectedOptionId).toBe(branchPickerOptionId("refs/remotes/origin/main"));
   });
 
-  it("adds and disambiguates a fork upstream absent from branch suggestions", () => {
+  it("adds a fork upstream with its remote source absent from branch suggestions", () => {
     const baseItem = defaultBasePickerItem({
       currentBranch: "main",
       upstreamRef: "refs/remotes/upstream/main",
@@ -275,7 +301,10 @@ describe("buildPickerOptionData", () => {
       baseItem,
     });
 
-    expect(data.options.map((option) => option.label)).toEqual(["main (upstream)", "main"]);
+    expect(data.options.map((option) => option.label)).toEqual(["main", "main"]);
+    const selected = data.itemById.get(data.selectedOptionId);
+    expect(pickerItemRemoteName(selected)).toBe("upstream");
+    expect(selected).toMatchObject({ accessibilityLabel: "main, upstream remote branch" });
     expect(data.selectedOptionId).toBe(branchPickerOptionId("refs/remotes/upstream/main"));
   });
 
@@ -287,14 +316,14 @@ describe("buildPickerOptionData", () => {
       baseItem,
     });
 
-    expect(data.options.map((option) => option.label)).toEqual(["main (local)", "main"]);
+    expect(data.options.map((option) => option.label)).toEqual(["main", "main"]);
     expect(data.selectedOptionId).toBe(branchPickerOptionId("refs/heads/main"));
   });
 
   it("keeps an explicit local selection marked", () => {
     const baseItem: PickerItem = {
       kind: "branch",
-      name: "main (local)",
+      name: "main",
       refName: "refs/heads/main",
       accessibilityLabel: "main, local branch",
     };
@@ -343,6 +372,32 @@ describe("defaultBasePickerItem", () => {
 });
 
 describe("starting-ref search", () => {
+  it("finds a branch by its remote name while keeping its branch label and exact checkout ref", () => {
+    const { options, itemById } = buildPickerOptionData({
+      branchDetails: [mainRow],
+      prItems: [],
+      baseItem: defaultBasePickerItem({
+        currentBranch: "main",
+        upstreamRef: "refs/remotes/secret-santa-app/main",
+      }),
+    });
+    const visible = buildVisibleComboboxOptions({
+      options,
+      searchQuery: "secret-santa-app",
+      searchable: true,
+      allowCustomValue: false,
+      customValuePrefix: "Use",
+    });
+    expect(visible.map((option) => ({ id: option.id, label: option.label }))).toEqual([
+      { id: branchPickerOptionId("refs/remotes/secret-santa-app/main"), label: "main" },
+    ]);
+    const selected = itemById.get(visible[0].id) ?? null;
+    expect(pickerItemToCheckoutRequest(selected)).toEqual({
+      action: "branch-off",
+      refName: "refs/remotes/secret-santa-app/main",
+    });
+  });
+
   it.each(["gitlab", "github"] as const)(
     "keeps a %s change request returned for a body-only match",
     (forge) => {

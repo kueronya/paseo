@@ -10,11 +10,10 @@ import {
 import type { Theme } from "@/styles/theme";
 import { DropdownMenuTrigger, type DropdownMenuTriggerProps } from "@/components/ui/dropdown-menu";
 
-const ThemedChevronDown = withUnistyles(ChevronDown);
-
 const chevronColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
 });
+const ThemedChevronDown = withUnistyles(ChevronDown, chevronColorMapping);
 
 interface DropdownTriggerProps extends Omit<DropdownMenuTriggerProps, "children" | "style"> {
   /** The selected option's label. */
@@ -64,7 +63,7 @@ export function DropdownTrigger({
         {children}
       </Text>
       <View style={styles.chevron}>
-        <ThemedChevronDown size={buttonIconSize[size]} uniProps={chevronColorMapping} />
+        <ThemedChevronDown size={buttonIconSize[size]} />
       </View>
     </DropdownMenuTrigger>
   );

@@ -37,13 +37,12 @@ import {
   type FieldTriggerVariant,
 } from "./field-trigger";
 
-const ThemedMessageCircle = withUnistyles(MessageCircle);
-const ThemedSquareTerminal = withUnistyles(SquareTerminal);
-
 const mutedColorMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
+const ThemedMessageCircle = withUnistyles(MessageCircle, mutedColorMapping);
+const ThemedSquareTerminal = withUnistyles(SquareTerminal, mutedColorMapping);
 
-const chatIcon = <ThemedMessageCircle size={ICON_SIZE.sm} uniProps={mutedColorMapping} />;
-const blankTerminalIcon = <ThemedSquareTerminal size={ICON_SIZE.sm} uniProps={mutedColorMapping} />;
+const chatIcon = <ThemedMessageCircle size={ICON_SIZE.sm} />;
+const blankTerminalIcon = <ThemedSquareTerminal size={ICON_SIZE.sm} />;
 
 /** Owns its own leading icon and select callback so neither is rebuilt per render of the menu. */
 function LaunchProfileMenuItem({
@@ -97,12 +96,12 @@ function TriggerIcon({
   profile: TerminalProfile | null;
 }): ReactElement {
   if (target.kind === "chat") {
-    return <ThemedMessageCircle size={ICON_SIZE.sm} uniProps={mutedColorMapping} />;
+    return <ThemedMessageCircle size={ICON_SIZE.sm} />;
   }
   if (profile) {
     return <TerminalProfileIcon iconKey={getTerminalProfileIcon(profile)} />;
   }
-  return <ThemedSquareTerminal size={ICON_SIZE.sm} uniProps={mutedColorMapping} />;
+  return <ThemedSquareTerminal size={ICON_SIZE.sm} />;
 }
 
 /**
