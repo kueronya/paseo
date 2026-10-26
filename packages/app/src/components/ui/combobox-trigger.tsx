@@ -20,11 +20,10 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { ChevronDown } from "lucide-react-native";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 
-const ThemedChevronDown = withUnistyles(ChevronDown);
-
 const chevronColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
 });
+const ThemedChevronDown = withUnistyles(ChevronDown, chevronColorMapping);
 
 interface TriggerState {
   pressed: boolean;
@@ -90,7 +89,7 @@ export const ComboboxTrigger = forwardRef<View, ComboboxTriggerProps>(function C
         {chevron !== null &&
           (chevron ?? (
             <View style={styles.chevronContainer}>
-              <ThemedChevronDown size={ICON_SIZE.sm} uniProps={chevronColorMapping} />
+              <ThemedChevronDown size={ICON_SIZE.sm} />
             </View>
           ))}
       </View>

@@ -14,14 +14,14 @@ import { ICON_SIZE, type Theme } from "@/styles/theme";
  */
 export type FieldTriggerVariant = "badge" | "field";
 
-const ThemedChevronDown = withUnistyles(ChevronDown);
 const extraMutedColor = (theme: Theme) => ({ color: theme.colors.foregroundExtraMuted });
+const ThemedChevronDown = withUnistyles(ChevronDown, extraMutedColor);
 
 // Extra-muted: the chevron is an affordance, not information, and sits behind its label.
 function Chevron(): ReactElement {
   return (
     <View style={styles.chevron}>
-      <ThemedChevronDown size={ICON_SIZE.sm} uniProps={extraMutedColor} />
+      <ThemedChevronDown size={ICON_SIZE.sm} />
     </View>
   );
 }

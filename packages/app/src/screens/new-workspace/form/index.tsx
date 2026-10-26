@@ -9,14 +9,14 @@ import { HostPicker } from "@/components/hosts/host-picker";
 import type { LaunchTarget } from "@/new-workspace-launch/target";
 import type { HostProjectListItem } from "@/projects/host-projects";
 import type { HostProfile } from "@/types/host-connection";
-import type { PickerItem } from "../../new-workspace-picker-item";
+import { pickerItemRemoteName, type PickerItem } from "../../new-workspace-picker-item";
 import {
   FIELD_BADGE_HEIGHT,
   FIELD_HEIGHT,
   FieldTrigger,
   type FieldTriggerVariant,
 } from "./field-trigger";
-import { branchIcon, folderIcon, ProjectIcon, pullRequestIcon } from "./icons";
+import { branchIcon, folderIcon, pickerItemIcon, ProjectIcon } from "./icons";
 import { LaunchControl } from "./launch-control";
 import { AddProjectOption, IsolationOption, ProjectOption, RefOption } from "./options";
 
@@ -59,7 +59,6 @@ export interface NewWorkspaceFormProps {
   };
   base: PickerControl & {
     selectedSourceDirectory: string | null;
-    selectedItem: PickerItem | null;
     triggerLabel: string;
     options: ComboboxOption[];
     itemById: Map<string, PickerItem>;
@@ -198,7 +197,12 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
   const isolationValue = isWorktree
     ? t("newWorkspace.isolation.worktree")
     : t("newWorkspace.isolation.local");
-  const refIcon = base.selectedItem?.kind === "github-pr" ? pullRequestIcon : branchIcon;
+  const selectedRef = base.itemById.get(base.selectedOptionId);
+  const refIcon = pickerItemIcon(selectedRef);
+  const remoteName = pickerItemRemoteName(selectedRef);
+  const refDetail = remoteName ? `· ${remoteName}` : undefined;
+  const refAccessibilityLabel =
+    selectedRef?.kind === "branch" ? selectedRef.accessibilityLabel : base.triggerLabel;
 
   const projectField = (
     <FieldTrigger
@@ -263,10 +267,11 @@ export function useNewWorkspaceForm(props: NewWorkspaceFormProps): ReactElement 
       ref={base.anchorRef}
       variant={variant}
       label={t("newWorkspace.fields.branch")}
-      accessibilityLabel={t("newWorkspace.refPicker.startingRef")}
+      accessibilityLabel={`${t("newWorkspace.refPicker.startingRef")}, ${refAccessibilityLabel}`}
       tooltip={t("newWorkspace.tooltips.startingRef")}
       icon={refIcon}
       value={base.triggerLabel}
+      detail={refDetail}
       onPress={base.open}
       disabled={isPending || !base.selectedSourceDirectory}
       testID="new-workspace-ref-picker-trigger"

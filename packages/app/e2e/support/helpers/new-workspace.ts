@@ -374,7 +374,10 @@ export async function openStartingRefPicker(page: Page): Promise<void> {
 }
 
 export async function selectBranchInPicker(page: Page, name: string): Promise<void> {
-  const branchRow = page.getByTestId(`new-workspace-ref-picker-branch-${name}`);
+  const branchRow = page
+    .getByTestId(/^new-workspace-ref-picker-branch-/)
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .first();
   await expect(branchRow).toBeVisible({ timeout: 30_000 });
   await branchRow.click();
 }
@@ -429,7 +432,11 @@ export async function selectPickerOptionByKeyboard(page: Page, label: string): P
   const searchInput = page.getByPlaceholder("Search branches and PRs");
   await expect(searchInput).toBeVisible({ timeout: 30_000 });
   await page.keyboard.type(label);
-  await expect(page.getByTestId(`new-workspace-ref-picker-branch-${label}`)).toBeVisible({
+  const branchRow = page
+    .getByTestId(/^new-workspace-ref-picker-branch-/)
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .first();
+  await expect(branchRow).toBeVisible({
     timeout: 10_000,
   });
   await page.keyboard.press("Enter");

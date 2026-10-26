@@ -105,7 +105,7 @@ export function buildBranchPickerItems(details: readonly BranchPickerDetail[]): 
     if (hasLocal && (showsBothRefs || !hasRemote)) {
       const localItem: Extract<PickerItem, { kind: "branch" }> = {
         kind: "branch",
-        name: showsBothRefs ? `${detail.name} (local)` : detail.name,
+        name: detail.name,
         refName: `refs/heads/${detail.name}`,
         accessibilityLabel: `${detail.name}, local branch`,
         committerDate: detail.committerDate,
@@ -142,15 +142,13 @@ function branchNameFromRef(refName: string): string {
   return refName;
 }
 
-// Where a ref lives, for disambiguating two rows that would otherwise read the same.
-function refQualifier(refName: string): string | null {
-  if (refName.startsWith("refs/heads/")) return "local";
-  if (refName.startsWith(REMOTE_TRACKING_PREFIX)) {
-    const remainder = refName.slice(REMOTE_TRACKING_PREFIX.length);
-    const separator = remainder.indexOf("/");
-    return separator === -1 ? null : remainder.slice(0, separator);
+export function pickerItemRemoteName(item: PickerItem | null | undefined): string | undefined {
+  if (item?.kind !== "branch" || !item.refName.startsWith(REMOTE_TRACKING_PREFIX)) {
+    return undefined;
   }
-  return null;
+  const remainder = item.refName.slice(REMOTE_TRACKING_PREFIX.length);
+  const separator = remainder.indexOf("/");
+  return separator === -1 ? undefined : remainder.slice(0, separator);
 }
 
 // The one owner of "what do we branch off when the user picked nothing". The checkmarked
@@ -170,12 +168,15 @@ export function defaultBasePickerItem(status: BaseRefCheckoutStatus): PickerItem
   // The upstream branch can be named differently from the local one, so the row reads the
   // ref rather than the branch the user happens to be on.
   const name = branchNameFromRef(refName);
-  return {
+  const item: PickerItem = {
     kind: "branch",
     name,
     refName,
-    accessibilityLabel: status.upstreamRef ? `${name}, upstream branch` : `${name}, local branch`,
+    accessibilityLabel: `${name}, local branch`,
   };
+  const remoteName = pickerItemRemoteName(item);
+  if (remoteName) item.accessibilityLabel = `${name}, ${remoteName} remote branch`;
+  return item;
 }
 
 export function pickerItemToCheckoutRequest(
@@ -253,7 +254,7 @@ export function buildPickerOptionData(input: {
     const id = branchPickerOptionId(branch.refName);
     itemById.set(id, branch);
     timedOptions.push({
-      option: { id, label: pickerItemLabel(branch) },
+      option: { id, label: pickerItemLabel(branch), searchText: pickerItemRemoteName(branch) },
       timestamp: branch.committerDate ?? 0,
     });
   }
@@ -278,16 +279,15 @@ export function buildPickerOptionData(input: {
 
   const selectedOptionId = pickerOptionId(baseItem);
   if (!itemById.has(selectedOptionId)) {
-    // The label lives on the item, so the row and the trigger read it from the same place.
-    const labeledItem = disambiguate(baseItem, timedOptions);
-    itemById.set(selectedOptionId, labeledItem);
+    itemById.set(selectedOptionId, baseItem);
     timedOptions.push({
       option: {
         id: selectedOptionId,
-        label: pickerItemLabel(labeledItem),
-        ...(labeledItem.kind === "github-pr"
-          ? { searchText: labeledItem.item.body ?? undefined }
-          : {}),
+        label: pickerItemLabel(baseItem),
+        searchText:
+          baseItem.kind === "github-pr"
+            ? (baseItem.item.body ?? undefined)
+            : pickerItemRemoteName(baseItem),
       },
       // The base sorts first: it is what a workspace is created from unless you pick something.
       timestamp: Number.POSITIVE_INFINITY,
@@ -296,21 +296,4 @@ export function buildPickerOptionData(input: {
 
   timedOptions.sort((a, b) => b.timestamp - a.timestamp);
   return { options: timedOptions.map((t) => t.option), itemById, selectedOptionId };
-}
-
-// Two rows reading "main" would be a coin flip for the user, so the added row says where its
-// ref lives. Only when it collides — a lone row needs no qualifier.
-function disambiguate(item: PickerItem, existing: readonly TimedOption[]): PickerItem {
-  if (item.kind !== "branch") return item;
-  if (!existing.some((entry) => entry.option.label === item.name)) return item;
-  const qualifier = refQualifier(item.refName);
-  if (!qualifier) return item;
-  const name = `${item.name} (${qualifier})`;
-  return {
-    ...item,
-    name,
-    // Accessibility labels are built as `${name}${suffix}`, so re-prefixing keeps the spoken
-    // label and the visible one the same string.
-    accessibilityLabel: `${name}${item.accessibilityLabel.slice(item.name.length)}`,
-  };
 }

@@ -159,19 +159,21 @@ const workspaceKeyExtractor = (workspace: SidebarWorkspacePlacement) => workspac
 const projectViewKeyExtractor = (project: SidebarProjectEntry) => project.viewKey;
 
 const WORKSPACE_STATUS_DOT_WIDTH = 14;
-const ThemedExternalLink = withUnistyles(ExternalLink);
-const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
-const ThemedPlus = withUnistyles(Plus);
-const ThemedMoreVertical = withUnistyles(MoreVertical);
-const ThemedTrash2 = withUnistyles(Trash2);
-const ThemedSettings = withUnistyles(Settings);
-
 const foregroundColorMapping = (theme: Theme) => ({
   color: theme.colors.foreground,
 });
 const foregroundMutedColorMapping = (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
 });
+const ThemedExternalLink = withUnistyles(ExternalLink, foregroundColorMapping);
+const ThemedMutedExternalLink = withUnistyles(ExternalLink, foregroundMutedColorMapping);
+const ThemedLoadingSpinner = withUnistyles(LoadingSpinner, foregroundMutedColorMapping);
+const ThemedPlus = withUnistyles(Plus, foregroundMutedColorMapping);
+const ThemedHighlightedPlus = withUnistyles(Plus, foregroundColorMapping);
+const ThemedMoreVertical = withUnistyles(MoreVertical, foregroundMutedColorMapping);
+const ThemedHighlightedMoreVertical = withUnistyles(MoreVertical, foregroundColorMapping);
+const ThemedTrash2 = withUnistyles(Trash2, foregroundMutedColorMapping);
+const ThemedSettings = withUnistyles(Settings, foregroundMutedColorMapping);
 
 function isWorkspaceSelected(input: {
   selection: ActiveWorkspaceSelection | null;
@@ -344,7 +346,7 @@ export function PrBadge({ hint, style }: { hint: PrHint; style?: StyleProp<ViewS
       style={pressableStyle}
     >
       {isHovered ? (
-        <ThemedExternalLink size={12} uniProps={foregroundColorMapping} />
+        <ThemedExternalLink size={12} />
       ) : (
         <PullRequestStateIcon state={hint.state} size={12} />
       )}
@@ -456,19 +458,13 @@ function ProjectRowTrailingActions({
   );
 }
 
-const trash2LeadingIcon = <ThemedTrash2 size={14} uniProps={foregroundMutedColorMapping} />;
-const settingsLeadingIcon = <ThemedSettings size={14} uniProps={foregroundMutedColorMapping} />;
-const openInNewWindowLeadingIcon = (
-  <ThemedExternalLink size={14} uniProps={foregroundMutedColorMapping} />
-);
+const trash2LeadingIcon = <ThemedTrash2 size={14} />;
+const settingsLeadingIcon = <ThemedSettings size={14} />;
+const openInNewWindowLeadingIcon = <ThemedMutedExternalLink size={14} />;
 
 function renderKebabTriggerIcon({ hovered }: { hovered?: boolean }) {
-  return (
-    <ThemedMoreVertical
-      size={14}
-      uniProps={hovered ? foregroundColorMapping : foregroundMutedColorMapping}
-    />
-  );
+  const Icon = hovered ? ThemedHighlightedMoreVertical : ThemedMoreVertical;
+  return <Icon size={14} />;
 }
 
 function ProjectKebabMenu({
@@ -752,18 +748,10 @@ function NewWorktreeButton({
             })}
             testID={testID}
           >
-            {({ hovered, pressed }) =>
-              loading ? (
-                <ThemedLoadingSpinner size={14} uniProps={foregroundMutedColorMapping} />
-              ) : (
-                <ThemedPlus
-                  size={15}
-                  uniProps={
-                    hovered || pressed ? foregroundColorMapping : foregroundMutedColorMapping
-                  }
-                />
-              )
-            }
+            {({ hovered, pressed }) => {
+              const PlusIcon = hovered || pressed ? ThemedHighlightedPlus : ThemedPlus;
+              return loading ? <ThemedLoadingSpinner size={14} /> : <PlusIcon size={15} />;
+            }}
           </Pressable>
         </TooltipTrigger>
         <TooltipContent side="bottom" align="center" offset={8}>
