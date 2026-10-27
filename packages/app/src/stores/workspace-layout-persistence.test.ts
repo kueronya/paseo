@@ -44,7 +44,7 @@ it("skips unchanged reconciliations and immediately saves real layout changes", 
       activeAgentIds: ["agent-1"],
       autoOpenAgentIds: ["agent-1"],
       knownTerminalIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
   }
   expect(store.getState().layoutByWorkspace[workspaceKey]).toBe(layout);
@@ -137,7 +137,7 @@ it.each([1, 2])(
       activeAgentIds: ["agent-a"],
       autoOpenAgentIds: ["agent-a"],
       knownTerminalIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
     const layout = restored.getState().layoutByWorkspace[key];
     const tabs = collectAllTabs(layout.root);

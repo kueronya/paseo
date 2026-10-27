@@ -278,7 +278,7 @@ export interface WorkspaceTabSnapshot {
   autoOpenAgentIds: Iterable<string>;
   foreignAgentIds?: Iterable<string>;
   knownTerminalIds?: Iterable<string>;
-  standaloneTerminalIds: Iterable<string>;
+  autoOpenTerminalIds: Iterable<string>;
   hasActivePendingTerminalCreate?: boolean;
   hasActivePendingDraftCreate?: boolean;
 }
@@ -2527,7 +2527,7 @@ function addMissingEntityTabs(input: {
   layout: WorkspaceLayout;
   autoOpenAgentIds: Set<string>;
   representedAgentIds: Set<string>;
-  standaloneTerminalIds: Set<string>;
+  autoOpenTerminalIds: Set<string>;
   hasActivePendingTerminalCreate: boolean;
   hasActivePendingDraftCreate: boolean;
   explorerSidebarPaneId: string | null;
@@ -2535,7 +2535,7 @@ function addMissingEntityTabs(input: {
   const {
     autoOpenAgentIds,
     representedAgentIds,
-    standaloneTerminalIds,
+    autoOpenTerminalIds,
     hasActivePendingTerminalCreate,
     hasActivePendingDraftCreate,
     explorerSidebarPaneId,
@@ -2565,7 +2565,7 @@ function addMissingEntityTabs(input: {
     currentAgentIds.add(agentId);
   }
 
-  const sortedTerminalIds = [...standaloneTerminalIds].sort();
+  const sortedTerminalIds = [...autoOpenTerminalIds].sort();
   if (!hasActivePendingTerminalCreate) {
     for (const terminalId of sortedTerminalIds) {
       if (currentTerminalIds.has(terminalId)) {
@@ -2604,10 +2604,10 @@ export function reconcileWorkspaceTabs(
       return !activeAgentIds.has(agentId) && !foreignAgentIds.has(agentId);
     }),
   );
-  const standaloneTerminalIds = normalizeStringSet(snapshot.standaloneTerminalIds);
+  const autoOpenTerminalIds = normalizeStringSet(snapshot.autoOpenTerminalIds);
   const knownTerminalIds = snapshot.knownTerminalIds
     ? normalizeStringSet(snapshot.knownTerminalIds)
-    : standaloneTerminalIds;
+    : autoOpenTerminalIds;
   const visibleAgentIds = applyPinnedAndHidden({
     baseAgentIds: activeAgentIds,
     pinnedAgentIds,
@@ -2671,7 +2671,7 @@ export function reconcileWorkspaceTabs(
     layout: nextLayout,
     autoOpenAgentIds: autoOpenSet,
     representedAgentIds,
-    standaloneTerminalIds,
+    autoOpenTerminalIds,
     hasActivePendingTerminalCreate: snapshot.hasActivePendingTerminalCreate ?? false,
     hasActivePendingDraftCreate: snapshot.hasActivePendingDraftCreate ?? false,
     explorerSidebarPaneId: state.explorerSidebarPaneId,

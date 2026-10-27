@@ -11,8 +11,7 @@ import {
   buildTerminalsQueryKey,
   canCreateWorkspaceTerminal,
   collectKnownTerminalIds,
-  collectScriptTerminalIds,
-  collectStandaloneTerminalIds,
+  collectAutoOpenTerminalIds,
   reconcilePendingScriptTerminals,
   removeTerminalFromPayload,
   type ListTerminalsPayload,
@@ -119,13 +118,14 @@ export function useWorkspaceTerminals(input: UseWorkspaceTerminalsInput) {
     () => collectKnownTerminalIds({ liveTerminalIds, pendingScriptTerminalIds }),
     [liveTerminalIds, pendingScriptTerminalIds],
   );
-  const scriptTerminalIds = useMemo(
-    () => collectScriptTerminalIds({ pendingScriptTerminalIds, scripts: workspaceScripts }),
-    [pendingScriptTerminalIds, workspaceScripts],
-  );
-  const standaloneTerminalIds = useMemo(
-    () => collectStandaloneTerminalIds({ terminals, scriptTerminalIds }),
-    [scriptTerminalIds, terminals],
+  const autoOpenTerminalIds = useMemo(
+    () =>
+      collectAutoOpenTerminalIds({
+        terminals,
+        pendingScriptTerminalIds,
+        scripts: workspaceScripts,
+      }),
+    [pendingScriptTerminalIds, terminals, workspaceScripts],
   );
 
   const createMutation = useMutation({
@@ -294,7 +294,7 @@ export function useWorkspaceTerminals(input: UseWorkspaceTerminalsInput) {
     query,
     queryKey,
     removeTerminalFromCache,
-    standaloneTerminalIds,
+    autoOpenTerminalIds,
     terminals,
   };
 }

@@ -419,7 +419,7 @@ describe("workspace-layout-store helpers", () => {
         autoOpenAgentIds: ["first", "second"],
         agentsHydrated: true,
         terminalsHydrated: true,
-        standaloneTerminalIds: [],
+        autoOpenTerminalIds: [],
       };
       first.getState().reconcileTabs(workspaceKey, snapshot);
       second.getState().reconcileTabs(workspaceKey, snapshot);
@@ -1792,7 +1792,7 @@ describe("workspace-layout-store actions", () => {
         terminalsHydrated: true,
         activeAgentIds: [],
         autoOpenAgentIds: [],
-        standaloneTerminalIds: [],
+        autoOpenTerminalIds: [],
       };
       state.reconcileTabs(workspaceKey, snapshot);
       const afterFirstReconcile = restored.getState().layoutByWorkspace[workspaceKey];
@@ -2235,7 +2235,7 @@ describe("workspace-layout-store actions", () => {
       activeAgentIds: [],
       autoOpenAgentIds: [],
       knownTerminalIds: ["terminal-1"],
-      standaloneTerminalIds: ["terminal-1"],
+      autoOpenTerminalIds: ["terminal-1"],
       hasActivePendingTerminalCreate: true,
     });
 
@@ -2248,7 +2248,7 @@ describe("workspace-layout-store actions", () => {
       activeAgentIds: [],
       autoOpenAgentIds: [],
       knownTerminalIds: ["terminal-1"],
-      standaloneTerminalIds: ["terminal-1"],
+      autoOpenTerminalIds: ["terminal-1"],
     });
 
     layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
@@ -2329,7 +2329,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["agent-1", "agent-2"],
       autoOpenAgentIds: ["agent-1", "agent-2"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
 
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
@@ -3838,7 +3838,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: [],
       autoOpenAgentIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
     const layout = workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey];
 
@@ -4021,7 +4021,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["agent-1"],
       autoOpenAgentIds: ["agent-1"],
-      standaloneTerminalIds: ["term-1"],
+      autoOpenTerminalIds: ["term-1"],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4076,7 +4076,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["agent-1"],
       autoOpenAgentIds: ["agent-1"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4107,7 +4107,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["agent-1"],
       autoOpenAgentIds: ["agent-1"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4122,7 +4122,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["agent-1"],
       autoOpenAgentIds: ["agent-1"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4140,7 +4140,7 @@ describe("workspace-layout-store actions", () => {
       activeAgentIds: [],
       autoOpenAgentIds: [],
       knownTerminalIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingDraftCreate: false,
     };
 
@@ -4215,7 +4215,7 @@ describe("workspace-layout-store actions", () => {
         activeAgentIds: [],
         autoOpenAgentIds: [],
         knownTerminalIds: [],
-        standaloneTerminalIds: [],
+        autoOpenTerminalIds: [],
       });
       expect(workspaceLayoutStore.getState().layoutByWorkspace[workspaceKey].focusedPaneId).toBe(
         ordinaryPaneId,
@@ -4237,7 +4237,7 @@ describe("workspace-layout-store actions", () => {
         activeAgentIds: [],
         autoOpenAgentIds: [],
         knownTerminalIds: [],
-        standaloneTerminalIds: [],
+        autoOpenTerminalIds: [],
         hasActivePendingDraftCreate: false,
       };
       store.reconcileTabs(workspaceKey, emptySnapshot);
@@ -4262,7 +4262,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["parent-agent", "child-agent"],
       autoOpenAgentIds: ["parent-agent"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4288,7 +4288,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["parent-agent", "child-agent"],
       autoOpenAgentIds: ["parent-agent"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4314,7 +4314,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["parent-agent"],
       autoOpenAgentIds: ["parent-agent"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4335,7 +4335,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["child-agent"],
       autoOpenAgentIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4354,7 +4354,7 @@ describe("workspace-layout-store actions", () => {
     ]);
   });
 
-  it("reconcileTabs auto-opens only standalone terminals while keeping explicitly opened live terminals", () => {
+  it("reconcileTabs auto-opens eligible terminals while keeping explicitly opened live terminals", () => {
     const workspaceKey = createWorkspaceKey();
     const store = workspaceLayoutStore.getState();
 
@@ -4373,7 +4373,7 @@ describe("workspace-layout-store actions", () => {
       activeAgentIds: [],
       autoOpenAgentIds: [],
       knownTerminalIds: ["term-script", "term-manual"],
-      standaloneTerminalIds: ["term-manual"],
+      autoOpenTerminalIds: ["term-manual"],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4383,7 +4383,7 @@ describe("workspace-layout-store actions", () => {
     expect(findPaneById(layout.root, layout.focusedPaneId)?.focusedTabId).toBe(scriptTabId);
   });
 
-  it("reconcileTabs does not auto-open live non-standalone terminals", () => {
+  it("reconcileTabs does not auto-open known terminals excluded from discovery", () => {
     const workspaceKey = createWorkspaceKey();
 
     workspaceLayoutStore.getState().reconcileTabs(workspaceKey, {
@@ -4392,7 +4392,7 @@ describe("workspace-layout-store actions", () => {
       activeAgentIds: [],
       autoOpenAgentIds: [],
       knownTerminalIds: ["term-script"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingDraftCreate: false,
     });
 
@@ -4451,7 +4451,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: [],
       autoOpenAgentIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
 
     expect(
@@ -4466,7 +4466,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: [],
       autoOpenAgentIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
 
     expect(
@@ -4481,7 +4481,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: [],
       autoOpenAgentIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
 
     expect(
@@ -4502,7 +4502,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: [],
       autoOpenAgentIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
 
     expect(
@@ -4528,7 +4528,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: [],
       autoOpenAgentIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
     const layout = restored.getState().layoutByWorkspace[workspaceKey];
     expect(findPaneById(layout.root, layout.focusedPaneId)?.focusedTabId).toBe(
@@ -4550,14 +4550,14 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["agent-1"],
       autoOpenAgentIds: ["agent-1"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
     store.reconcileTabs(workspaceKey, {
       agentsHydrated: true,
       terminalsHydrated: true,
       activeAgentIds: [],
       autoOpenAgentIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
     expect(store.getWorkspaceTabs(workspaceKey).some((tab) => tab.target.kind === "agent")).toBe(
       false,
@@ -4590,7 +4590,7 @@ describe("workspace-layout-store actions", () => {
       terminalsHydrated: true,
       activeAgentIds: ["first-agent", "second-agent"],
       autoOpenAgentIds: ["first-agent", "second-agent"],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
     });
 
     const state = workspaceLayoutStore.getState();
@@ -5524,7 +5524,7 @@ describe("compact workspace sheet", () => {
       activeAgentIds: ["root"],
       autoOpenAgentIds: [],
       knownTerminalIds: ["term-1"],
-      standaloneTerminalIds: ["term-1"],
+      autoOpenTerminalIds: ["term-1"],
       hasActivePendingTerminalCreate: false,
     };
 
@@ -5556,7 +5556,7 @@ describe("compact workspace sheet", () => {
       activeAgentIds: ["root"],
       autoOpenAgentIds: [],
       knownTerminalIds: ["term-1"],
-      standaloneTerminalIds: ["term-1"],
+      autoOpenTerminalIds: ["term-1"],
       hasActivePendingTerminalCreate: false,
     });
 
@@ -5580,7 +5580,7 @@ describe("compact workspace sheet", () => {
       activeAgentIds: ["root", "child"],
       autoOpenAgentIds: ["child"],
       knownTerminalIds: ["term-1"],
-      standaloneTerminalIds: ["term-1"],
+      autoOpenTerminalIds: ["term-1"],
       hasActivePendingTerminalCreate: false,
     };
 

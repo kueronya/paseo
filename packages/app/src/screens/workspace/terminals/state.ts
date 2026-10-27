@@ -1,4 +1,8 @@
-import type { CreateTerminalResponse, ListTerminalsResponse } from "@getpaseo/protocol/messages";
+import type {
+  CreateTerminalResponse,
+  ListTerminalsResponse,
+  WorkspaceScriptPayload,
+} from "@getpaseo/protocol/messages";
 import { upsertTerminalListEntry } from "@/utils/terminal-list";
 
 export const TERMINALS_QUERY_STALE_TIME = 5_000;
@@ -56,25 +60,22 @@ export function collectKnownTerminalIds(input: {
   return Array.from(terminalIds);
 }
 
-export function collectScriptTerminalIds(input: {
+interface AutoOpenTerminalsInput {
+  terminals: TerminalEntry[];
   pendingScriptTerminalIds: Map<string, number>;
-  scripts: Array<{ terminalId?: string | null }>;
-}): Set<string> {
-  const terminalIds = new Set(input.pendingScriptTerminalIds.keys());
-  for (const script of input.scripts) {
-    if (script.terminalId) {
-      terminalIds.add(script.terminalId);
-    }
-  }
-  return terminalIds;
+  scripts: Pick<WorkspaceScriptPayload, "type" | "terminalId">[];
 }
 
-export function collectStandaloneTerminalIds(input: {
-  terminals: TerminalEntry[];
-  scriptTerminalIds: Set<string>;
-}): string[] {
+export function collectAutoOpenTerminalIds(input: AutoOpenTerminalsInput): string[] {
+  const excludedTerminalIds = new Set(input.pendingScriptTerminalIds.keys());
+  for (const script of input.scripts) {
+    if (script.type === "script" && script.terminalId) {
+      excludedTerminalIds.add(script.terminalId);
+    }
+  }
+  // Daemon-started services have no client callback to open their terminal tab.
   return input.terminals
-    .filter((terminal) => !input.scriptTerminalIds.has(terminal.id))
+    .filter((terminal) => !excludedTerminalIds.has(terminal.id))
     .map((terminal) => terminal.id);
 }
 

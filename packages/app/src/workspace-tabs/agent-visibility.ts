@@ -102,7 +102,7 @@ export function buildWorkspaceTabSnapshot(input: {
   agentsHydrated: boolean;
   terminalsHydrated: boolean;
   knownTerminalIds: Iterable<string>;
-  standaloneTerminalIds: Iterable<string>;
+  autoOpenTerminalIds: Iterable<string>;
   hasActivePendingTerminalCreate: boolean;
   hasActivePendingDraftCreate: boolean;
 }): WorkspaceTabSnapshot {
@@ -113,7 +113,7 @@ export function buildWorkspaceTabSnapshot(input: {
     autoOpenAgentIds: input.agentVisibility.autoOpenAgentIds,
     foreignAgentIds: input.agentVisibility.foreignAgentIds,
     knownTerminalIds: input.knownTerminalIds,
-    standaloneTerminalIds: input.standaloneTerminalIds,
+    autoOpenTerminalIds: input.autoOpenTerminalIds,
     hasActivePendingTerminalCreate: input.hasActivePendingTerminalCreate,
     hasActivePendingDraftCreate: input.hasActivePendingDraftCreate,
   };

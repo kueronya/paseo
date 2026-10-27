@@ -1223,7 +1223,7 @@ function WorkspaceScreenContent({
     query: terminalsQuery,
     queryKey: terminalsQueryKey,
     removeTerminalFromCache,
-    standaloneTerminalIds,
+    autoOpenTerminalIds,
   } = useWorkspaceTerminals({
     client,
     isConnected,
@@ -1565,7 +1565,7 @@ function WorkspaceScreenContent({
         agentsHydrated: hasHydratedAgents,
         terminalsHydrated: terminalsQuery.isSuccess,
         knownTerminalIds,
-        standaloneTerminalIds,
+        autoOpenTerminalIds,
         hasActivePendingTerminalCreate:
           createTerminalMutation.isPending || pendingTerminalCreateInput !== null,
         hasActivePendingDraftCreate: hasActivePendingDraftCreateInWorkspace,
@@ -1583,7 +1583,7 @@ function WorkspaceScreenContent({
     persistenceKey,
     reconcileWorkspaceTabs,
     knownTerminalIds,
-    standaloneTerminalIds,
+    autoOpenTerminalIds,
     terminalsQuery.isSuccess,
     uiTabs,
     workspaceAgentVisibility,
