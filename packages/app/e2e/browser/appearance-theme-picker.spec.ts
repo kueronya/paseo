@@ -144,6 +144,7 @@ for (const theme of ["light", "dark"]) {
       await expect(page.getByTestId("tab-color-draft")).toContainText("Pink");
       await toggle.click();
       await gotoWorkspace(page, workspace.workspaceId);
+      await clickNewChat(page);
       await expect(page.locator('[data-testid^="workspace-tab-color-"]')).toHaveCount(0);
 
       await page.goto("/settings/appearance");
@@ -152,12 +153,14 @@ for (const theme of ["light", "dark"]) {
       await page.getByTestId("tab-color-draft").click();
       await page.getByRole("menuitem", { name: "Default", exact: true }).click();
       await gotoWorkspace(page, workspace.workspaceId);
+      await clickNewChat(page);
       await expect(draftColor).toHaveCount(0);
 
       await page.goto("/settings/appearance");
       await page.getByRole("button", { name: "Reset colors", exact: true }).click();
       await expect(page.getByTestId("tab-color-draft")).toContainText("Violet");
       await gotoWorkspace(page, workspace.workspaceId);
+      await clickNewChat(page);
       await expect(draftColor).toHaveCSS("background-color", "rgba(122, 106, 168, 0.1)");
     } finally {
       await workspace.cleanup();
