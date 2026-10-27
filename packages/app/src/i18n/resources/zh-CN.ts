@@ -2495,7 +2495,7 @@ export const zhCN: TranslationResources = {
       tabColors: {
         title: "标签页颜色",
         enabled: "按类型为标签页着色",
-        hint: "通过淡色背景和彩色线条区分标签页类型",
+        hint: "通过淡色背景区分标签页类型",
         defaults: "默认颜色",
         reset: "重置颜色",
         saving: "正在保存标签页颜色…",

@@ -2534,7 +2534,7 @@ export const ko: TranslationResources = {
       tabColors: {
         title: "탭 색상",
         enabled: "탭 종류별 색상 구분",
-        hint: "은은한 배경색과 색상 선으로 탭 종류를 구분합니다",
+        hint: "은은한 배경색으로 탭 종류를 구분합니다",
         defaults: "기본 색상",
         reset: "색상 초기화",
         saving: "탭 색상 저장 중…",

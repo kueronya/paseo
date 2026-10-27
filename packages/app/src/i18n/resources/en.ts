@@ -2646,7 +2646,7 @@ export const en = {
       tabColors: {
         title: "Tab colors",
         enabled: "Color-code tabs",
-        hint: "Identify tab types with subtle tints and color lines",
+        hint: "Identify tab types with subtle background colors",
         defaults: "Default colors",
         reset: "Reset colors",
         saving: "Saving tab colors…",

@@ -2574,7 +2574,7 @@ export const es: TranslationResources = {
       tabColors: {
         title: "Colores de pestañas",
         enabled: "Colorear pestañas por tipo",
-        hint: "Identifica los tipos de pestaña con tonos suaves y líneas de color",
+        hint: "Identifica los tipos de pestaña con colores de fondo suaves",
         defaults: "Colores predeterminados",
         reset: "Restablecer colores",
         saving: "Guardando colores de pestañas…",
