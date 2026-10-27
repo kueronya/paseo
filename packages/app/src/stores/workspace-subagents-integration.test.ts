@@ -107,7 +107,7 @@ function reconcileWorkspaceTabs(workspaceKey: string, visibility: WorkspaceAgent
       agentsHydrated: true,
       terminalsHydrated: true,
       knownTerminalIds: [],
-      standaloneTerminalIds: [],
+      autoOpenTerminalIds: [],
       hasActivePendingTerminalCreate: false,
       hasActivePendingDraftCreate: false,
     }),

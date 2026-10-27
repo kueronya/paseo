@@ -322,7 +322,7 @@ describe("workspace agent visibility", () => {
         agentsHydrated: true,
         terminalsHydrated: true,
         knownTerminalIds: ["terminal-1", "script-terminal"],
-        standaloneTerminalIds: ["terminal-1"],
+        autoOpenTerminalIds: ["terminal-1"],
         hasActivePendingTerminalCreate: false,
         hasActivePendingDraftCreate: false,
       }),
@@ -332,7 +332,7 @@ describe("workspace agent visibility", () => {
       activeAgentIds: agentVisibility.activeAgentIds,
       autoOpenAgentIds: agentVisibility.autoOpenAgentIds,
       knownTerminalIds: ["terminal-1", "script-terminal"],
-      standaloneTerminalIds: ["terminal-1"],
+      autoOpenTerminalIds: ["terminal-1"],
       hasActivePendingTerminalCreate: false,
       hasActivePendingDraftCreate: false,
     });

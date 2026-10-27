@@ -14,6 +14,60 @@ import { waitForWorkspaceTabsVisible } from "../support/helpers/workspace-tabs";
 import { getServerId } from "../support/helpers/server-id";
 import { buildHostWorkspaceRoute } from "../../src/utils/host-routes";
 
+test("an automatically started service has a terminal tab when opening and reloading its workspace", async ({
+  page,
+}) => {
+  const client = await connectWorkspaceSetupClient();
+  const repo = await createTempGitRepo("service-terminal-tab-", {
+    paseoConfig: {
+      scripts: {
+        web: {
+          type: "service",
+          command: "node service.cjs",
+          startOn: "workspace-ready",
+        },
+      },
+    },
+    files: [
+      {
+        path: "service.cjs",
+        content:
+          "require('node:http').createServer((_req, res) => res.end('ready')).listen(Number(process.env.PASEO_PORT), '127.0.0.1');",
+      },
+    ],
+  });
+
+  try {
+    const result = await client.createWorkspace({
+      source: { kind: "directory", path: repo.path },
+    });
+    expect(result.error).toBeNull();
+    if (!result.workspace) throw new Error("Workspace creation returned no workspace");
+    const workspace = result.workspace;
+    const listTerminals = () =>
+      client.listTerminals(repo.path, undefined, { workspaceId: workspace.id });
+    await expect.poll(async () => (await listTerminals()).terminals.length).toBe(1);
+    const [terminal] = (await listTerminals()).terminals;
+    expect(terminal.name).toBe("web");
+
+    await page.goto(buildHostWorkspaceRoute(getServerId(), workspace.id));
+    await waitForWorkspaceTabsVisible(page);
+    const terminalTab = page
+      .getByTestId(`workspace-tab-terminal_${terminal.id}`)
+      .filter({ visible: true });
+    await expect(terminalTab).toHaveCount(1);
+    await expect(terminalTab).toBeVisible();
+
+    await page.reload();
+    await waitForWorkspaceTabsVisible(page);
+    await expect(terminalTab).toHaveCount(1);
+    await expect(terminalTab).toBeVisible();
+  } finally {
+    await client.close();
+    await repo.cleanup();
+  }
+});
+
 test("scripts menu resizes and updates configured quick links for a running service", async ({
   page,
 }) => {
