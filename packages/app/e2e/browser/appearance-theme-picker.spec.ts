@@ -150,7 +150,7 @@ for (const theme of ["light", "dark"]) {
       await toggle.click();
       await expect(page.getByTestId("tab-color-draft")).toContainText("Pink");
       await page.getByTestId("tab-color-draft").click();
-      await page.getByRole("menuitem", { name: "None", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Default", exact: true }).click();
       await gotoWorkspace(page, workspace.workspaceId);
       await expect(draftColor).toHaveCount(0);
 
