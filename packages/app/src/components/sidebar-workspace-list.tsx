@@ -30,7 +30,7 @@ import {
   type ActiveWorkspaceSelection,
 } from "@/stores/navigation-active-workspace-store";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { density, densityIconBox } from "@/styles/density";
+import { density, densityIconBox, densityIconProps } from "@/styles/density";
 import type { Theme } from "@/styles/theme";
 import type { SidebarSurfaceBackdrop } from "@/styles/surface-backdrop";
 import { getSidebarRowBackdrop } from "@/components/sidebar/sidebar-row-backdrop";
@@ -171,8 +171,14 @@ const ThemedMutedExternalLink = withUnistyles(ExternalLink, foregroundMutedColor
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner, foregroundMutedColorMapping);
 const ThemedPlus = withUnistyles(Plus, foregroundMutedColorMapping);
 const ThemedHighlightedPlus = withUnistyles(Plus, foregroundColorMapping);
-const ThemedMoreVertical = withUnistyles(MoreVertical, foregroundMutedColorMapping);
-const ThemedHighlightedMoreVertical = withUnistyles(MoreVertical, foregroundColorMapping);
+const ThemedMoreVertical = withUnistyles(
+  MoreVertical,
+  densityIconProps("sm", foregroundMutedColorMapping),
+);
+const ThemedHighlightedMoreVertical = withUnistyles(
+  MoreVertical,
+  densityIconProps("sm", foregroundColorMapping),
+);
 const ThemedTrash2 = withUnistyles(Trash2, foregroundMutedColorMapping);
 const ThemedSettings = withUnistyles(Settings, foregroundMutedColorMapping);
 
@@ -465,7 +471,7 @@ const openInNewWindowLeadingIcon = <ThemedMutedExternalLink size={14} />;
 
 function renderKebabTriggerIcon({ hovered }: { hovered?: boolean }) {
   const Icon = hovered ? ThemedHighlightedMoreVertical : ThemedMoreVertical;
-  return <Icon size={14} />;
+  return <Icon />;
 }
 
 function ProjectKebabMenu({
@@ -2693,8 +2699,12 @@ const styles = StyleSheet.create((theme) => ({
     marginRight: -6,
   },
   projectKebabButton: {
-    width: 24,
-    height: 24,
+    // Larger on compact so the kebab is an easy tap target. The negative margins keep its
+    // dots on the same rail as the 24px desktop box and the row at its 44px height.
+    width: { xs: 32, md: 24 },
+    height: { xs: 32, md: 24 },
+    marginRight: { xs: -4, md: 0 },
+    marginVertical: { xs: -4, md: 0 },
     borderRadius: theme.borderRadius.md,
     alignItems: "center",
     justifyContent: "center",

@@ -21,7 +21,7 @@ export class WorkspaceServiceAutomation {
   constructor(
     private readonly deps: {
       registry: Pick<WorkspaceRegistry, "get" | "list" | "update">;
-      readConfig: (cwd: string) => PaseoConfig | null;
+      readConfig: (cwd: string) => Promise<PaseoConfig | null>;
       listScripts: (workspaceId: string) => Promise<WorkspaceScriptPayload[]>;
       launch: (input: { workspaceId: string; scriptName: string }) => Promise<unknown>;
       logger: Logger;
@@ -119,7 +119,8 @@ export class WorkspaceServiceAutomation {
     const workspace = await this.deps.registry.get(workspaceId);
     if (!this.readyWorkspace(workspace)) return;
     const scripts = await this.deps.listScripts(workspaceId);
-    for (const [scriptName, config] of getScriptConfigs(this.deps.readConfig(workspace.cwd))) {
+    const paseoConfig = await this.deps.readConfig(workspace.cwd);
+    for (const [scriptName, config] of getScriptConfigs(paseoConfig)) {
       if (!isServiceScript(config) || !this.triggered(workspace.serviceAutomation, config.startOn))
         continue;
       const key = JSON.stringify([workspaceId, scriptName]);
@@ -160,7 +161,8 @@ export class WorkspaceServiceAutomation {
     for (const workspace of workspaces) {
       if (!this.readyWorkspace(workspace)) continue;
       const state = workspace.serviceAutomation;
-      const configs = getScriptConfigs(this.deps.readConfig(workspace.cwd));
+      const paseoConfig = await this.deps.readConfig(workspace.cwd);
+      const configs = getScriptConfigs(paseoConfig);
       if (
         ![...configs.values()].some(
           (config) =>

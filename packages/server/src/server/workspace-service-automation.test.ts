@@ -24,7 +24,7 @@ describe("workspace service automation", () => {
     new WorkspaceServiceAutomation({
       registry,
       logger,
-      readConfig: () => config,
+      readConfig: async () => config,
       listScripts: async () => [script],
       launch: async ({ scriptName }) => {
         launches.push(scriptName);
