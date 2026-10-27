@@ -98,7 +98,7 @@ test("applies the interface font size to settings text", async ({ page }) => {
 });
 
 for (const theme of ["light", "dark"]) {
-  test(`configures and persists tab colors in ${theme}`, async ({ page }, testInfo) => {
+  test(`configures and persists tab background colors in ${theme}`, async ({ page }, testInfo) => {
     test.setTimeout(90_000);
     const workspace = await seedWorkspace({ repoPrefix: `tab-colors-${theme}-` });
     try {
@@ -122,15 +122,17 @@ for (const theme of ["light", "dark"]) {
       await gotoWorkspace(page, workspace.workspaceId);
       await clickNewChat(page);
       const draftColor = page.locator('[data-testid^="workspace-tab-color-draft_"]').first();
-      await expect(draftColor).toHaveCSS("background-color", "rgb(176, 92, 128)");
+      await expect(draftColor).toHaveCSS("background-color", "rgba(176, 92, 128, 0.1)");
+      const draftTab = draftColor.locator("..");
+      expect(await draftColor.boundingBox()).toEqual(await draftTab.boundingBox());
       await ensureExplorerSidebar(page);
       await expect(page.getByTestId("workspace-tab-color-files").first()).toHaveCSS(
         "background-color",
-        "rgb(56, 128, 104)",
+        "rgba(56, 128, 104, 0.1)",
       );
       await expect(page.getByTestId("workspace-tab-color-changes_tree").first()).toHaveCSS(
         "background-color",
-        "rgb(164, 103, 58)",
+        "rgba(164, 103, 58, 0.1)",
       );
       await page.screenshot({
         path: testInfo.outputPath(`tab-colors-${theme}.png`),
@@ -156,7 +158,7 @@ for (const theme of ["light", "dark"]) {
       await page.getByRole("button", { name: "Reset colors", exact: true }).click();
       await expect(page.getByTestId("tab-color-draft")).toContainText("Violet");
       await gotoWorkspace(page, workspace.workspaceId);
-      await expect(draftColor).toHaveCSS("background-color", "rgb(122, 106, 168)");
+      await expect(draftColor).toHaveCSS("background-color", "rgba(122, 106, 168, 0.1)");
     } finally {
       await workspace.cleanup();
     }

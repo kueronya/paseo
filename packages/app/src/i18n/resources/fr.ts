@@ -2312,7 +2312,7 @@ export const fr: TranslationResources = {
       tabColors: {
         title: "Couleurs des onglets",
         enabled: "Colorer les onglets par type",
-        hint: "Identifiez les types d’onglets avec des teintes discrètes et des lignes colorées",
+        hint: "Identifiez les types d’onglets avec des couleurs de fond discrètes",
         defaults: "Couleurs par défaut",
         reset: "Réinitialiser les couleurs",
         saving: "Enregistrement des couleurs…",

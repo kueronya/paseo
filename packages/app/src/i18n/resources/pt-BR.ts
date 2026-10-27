@@ -2295,7 +2295,7 @@ export const ptBR: TranslationResources = {
       tabColors: {
         title: "Cores das abas",
         enabled: "Colorir abas por tipo",
-        hint: "Identifique os tipos de aba com tons suaves e linhas coloridas",
+        hint: "Identifique os tipos de aba com cores de fundo suaves",
         defaults: "Cores padrão",
         reset: "Redefinir cores",
         saving: "Salvando cores das abas…",

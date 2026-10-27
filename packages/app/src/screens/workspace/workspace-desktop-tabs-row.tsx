@@ -870,7 +870,10 @@ function TabChip({
               accessibilityState={tabAccessibilityState}
               aria-selected={isActive}
             >
-              <WorkspaceTabColorDecoration color={tabColor} variant="tint" />
+              <WorkspaceTabColorDecoration
+                color={tabColor}
+                testID={`workspace-tab-color-${testIdentity}`}
+              />
               <TabHandleContent
                 presentation={presentation}
                 isHighlighted={isHighlighted}
@@ -953,11 +956,6 @@ function TabChip({
           )}
         </ContextMenuContent>
       </ContextMenu>
-      <WorkspaceTabColorDecoration
-        color={tabColor}
-        variant="line"
-        testID={`workspace-tab-color-${testIdentity}`}
-      />
     </View>
   );
 }

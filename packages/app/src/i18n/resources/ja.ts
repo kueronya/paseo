@@ -2280,7 +2280,7 @@ export const ja: TranslationResources = {
       tabColors: {
         title: "タブの色",
         enabled: "タブを種類別に色分け",
-        hint: "淡い背景色と色付きの線でタブの種類を識別します",
+        hint: "淡い背景色でタブの種類を識別します",
         defaults: "既定の色",
         reset: "色をリセット",
         saving: "タブの色を保存中…",
