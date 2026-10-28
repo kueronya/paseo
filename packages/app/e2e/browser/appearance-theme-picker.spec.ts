@@ -122,17 +122,17 @@ for (const theme of ["light", "dark"]) {
       await gotoWorkspace(page, workspace.workspaceId);
       await clickNewChat(page);
       const draftColor = page.locator('[data-testid^="workspace-tab-color-draft_"]').first();
-      await expect(draftColor).toHaveCSS("background-color", "rgba(176, 92, 128, 0.1)");
+      await expect(draftColor).toHaveCSS("background-color", "rgba(176, 92, 128, 0.3)");
       const draftTab = draftColor.locator("..");
       expect(await draftColor.boundingBox()).toEqual(await draftTab.boundingBox());
       await ensureExplorerSidebar(page);
       await expect(page.getByTestId("workspace-tab-color-files").first()).toHaveCSS(
         "background-color",
-        "rgba(56, 128, 104, 0.1)",
+        "rgba(56, 128, 104, 0.3)",
       );
       await expect(page.getByTestId("workspace-tab-color-changes_tree").first()).toHaveCSS(
         "background-color",
-        "rgba(164, 103, 58, 0.1)",
+        "rgba(164, 103, 58, 0.3)",
       );
       await page.screenshot({
         path: testInfo.outputPath(`tab-colors-${theme}.png`),
@@ -161,7 +161,7 @@ for (const theme of ["light", "dark"]) {
       await expect(page.getByTestId("tab-color-draft")).toContainText("Violet");
       await gotoWorkspace(page, workspace.workspaceId);
       await clickNewChat(page);
-      await expect(draftColor).toHaveCSS("background-color", "rgba(122, 106, 168, 0.1)");
+      await expect(draftColor).toHaveCSS("background-color", "rgba(122, 106, 168, 0.3)");
     } finally {
       await workspace.cleanup();
     }
