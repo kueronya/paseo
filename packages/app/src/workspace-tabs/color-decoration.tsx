@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { identityTint } from "@/styles/identity-colors";
+import { identityColor } from "@/styles/identity-colors";
 import type { WorkspaceTabColor } from "./colors";
 
 interface WorkspaceTabColorDecorationProps {
@@ -12,7 +12,8 @@ interface WorkspaceTabColorDecorationProps {
 export function WorkspaceTabColorDecoration({ color, testID }: WorkspaceTabColorDecorationProps) {
   const style = useMemo(() => {
     if (color === "none") return null;
-    return [styles.tint, { backgroundColor: identityTint(color) }];
+    // Tabs use neutral labels, so their fill needs more color than a label chip's 10% tint.
+    return [styles.tint, { backgroundColor: `${identityColor(color)}4d` }];
   }, [color]);
   if (!style) return null;
   return <View style={style} pointerEvents="none" testID={testID} />;
