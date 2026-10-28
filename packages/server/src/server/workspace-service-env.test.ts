@@ -15,12 +15,35 @@ describe("normalizeServiceEnvName", () => {
 });
 
 describe("buildWorkspaceServiceEnv", () => {
+  it("uses workspace identity for public self and peer URLs", () => {
+    const env = buildWorkspaceServiceEnv({
+      workspaceId: "wks_243456e606a599cf",
+      scriptName: "payload",
+      projectSlug: "secret-santa",
+      daemonPort: 6767,
+      daemonListenHost: "100.112.133.32",
+      serviceProxyPublicBaseUrl: "http://100-112-133-32.sslip.io:6768",
+      peers: [
+        { scriptName: "payload", port: 43681 },
+        { scriptName: "worker", port: 43682 },
+      ],
+    });
+
+    expect(env.PASEO_URL).toBe(
+      "http://payload--wks-243456e606a599cf--secret-santa.100-112-133-32.sslip.io:6768",
+    );
+    expect(env.PASEO_SERVICE_PAYLOAD_URL).toBe(env.PASEO_URL);
+    expect(env.PASEO_SERVICE_WORKER_URL).toBe(
+      "http://worker--wks-243456e606a599cf--secret-santa.100-112-133-32.sslip.io:6768",
+    );
+  });
+
   it("uses loopback host binding when daemon listen host is loopback or absent", () => {
     expect(
       buildWorkspaceServiceEnv({
         scriptName: "daemon",
         projectSlug: "paseo",
-        branchName: "main",
+        workspaceId: "workspace-a",
         daemonPort: 6767,
         daemonListenHost: null,
         peers: [{ scriptName: "daemon", port: 5173 }],
@@ -31,7 +54,7 @@ describe("buildWorkspaceServiceEnv", () => {
       buildWorkspaceServiceEnv({
         scriptName: "daemon",
         projectSlug: "paseo",
-        branchName: "main",
+        workspaceId: "workspace-a",
         daemonPort: 6767,
         daemonListenHost: "localhost",
         peers: [{ scriptName: "daemon", port: 5173 }],
@@ -44,7 +67,7 @@ describe("buildWorkspaceServiceEnv", () => {
       buildWorkspaceServiceEnv({
         scriptName: "daemon",
         projectSlug: "paseo",
-        branchName: "main",
+        workspaceId: "workspace-a",
         daemonPort: 6767,
         daemonListenHost: "100.64.0.20",
         peers: [{ scriptName: "daemon", port: 5173 }],
@@ -52,12 +75,12 @@ describe("buildWorkspaceServiceEnv", () => {
     ).toBe("0.0.0.0");
   });
 
-  it("builds default branch self and service URLs", () => {
+  it("builds workspace self and service URLs", () => {
     expect(
       buildWorkspaceServiceEnv({
         scriptName: "daemon",
         projectSlug: "paseo",
-        branchName: "main",
+        workspaceId: "workspace-a",
         daemonPort: 6767,
         daemonListenHost: null,
         peers: [{ scriptName: "daemon", port: 5173 }],
@@ -65,18 +88,18 @@ describe("buildWorkspaceServiceEnv", () => {
     ).toEqual({
       HOST: "127.0.0.1",
       PASEO_PORT: "5173",
-      PASEO_URL: "http://daemon--paseo.localhost:6767",
+      PASEO_URL: "http://daemon--workspace-a--paseo.localhost:6767",
       PASEO_SERVICE_DAEMON_PORT: "5173",
-      PASEO_SERVICE_DAEMON_URL: "http://daemon--paseo.localhost:6767",
+      PASEO_SERVICE_DAEMON_URL: "http://daemon--workspace-a--paseo.localhost:6767",
     });
   });
 
-  it("builds feature branch self and service URLs", () => {
+  it("isolates service URLs for a different workspace", () => {
     expect(
       buildWorkspaceServiceEnv({
         scriptName: "daemon",
         projectSlug: "paseo",
-        branchName: "feature-x",
+        workspaceId: "workspace-b",
         daemonPort: 6767,
         daemonListenHost: null,
         peers: [{ scriptName: "daemon", port: 5173 }],
@@ -84,9 +107,9 @@ describe("buildWorkspaceServiceEnv", () => {
     ).toEqual({
       HOST: "127.0.0.1",
       PASEO_PORT: "5173",
-      PASEO_URL: "http://daemon--feature-x--paseo.localhost:6767",
+      PASEO_URL: "http://daemon--workspace-b--paseo.localhost:6767",
       PASEO_SERVICE_DAEMON_PORT: "5173",
-      PASEO_SERVICE_DAEMON_URL: "http://daemon--feature-x--paseo.localhost:6767",
+      PASEO_SERVICE_DAEMON_URL: "http://daemon--workspace-b--paseo.localhost:6767",
     });
   });
 
@@ -94,7 +117,7 @@ describe("buildWorkspaceServiceEnv", () => {
     const env = buildWorkspaceServiceEnv({
       scriptName: "daemon",
       projectSlug: "paseo",
-      branchName: "main",
+      workspaceId: "workspace-a",
       daemonPort: 6767,
       daemonListenHost: null,
       peers: [{ scriptName: "daemon", port: 5173 }],
@@ -109,7 +132,7 @@ describe("buildWorkspaceServiceEnv", () => {
       buildWorkspaceServiceEnv({
         scriptName: "daemon",
         projectSlug: "paseo",
-        branchName: "main",
+        workspaceId: "workspace-a",
         daemonPort: null,
         daemonListenHost: null,
         peers: [{ scriptName: "daemon", port: 5173 }],
@@ -126,7 +149,7 @@ describe("buildWorkspaceServiceEnv", () => {
       buildWorkspaceServiceEnv({
         scriptName: "web",
         projectSlug: "paseo",
-        branchName: "feature-x",
+        workspaceId: "workspace-b",
         daemonPort: 6767,
         daemonListenHost: null,
         peers: [
@@ -137,11 +160,11 @@ describe("buildWorkspaceServiceEnv", () => {
     ).toEqual({
       HOST: "127.0.0.1",
       PASEO_PORT: "5173",
-      PASEO_URL: "http://web--feature-x--paseo.localhost:6767",
+      PASEO_URL: "http://web--workspace-b--paseo.localhost:6767",
       PASEO_SERVICE_API_PORT: "4000",
-      PASEO_SERVICE_API_URL: "http://api--feature-x--paseo.localhost:6767",
+      PASEO_SERVICE_API_URL: "http://api--workspace-b--paseo.localhost:6767",
       PASEO_SERVICE_WEB_PORT: "5173",
-      PASEO_SERVICE_WEB_URL: "http://web--feature-x--paseo.localhost:6767",
+      PASEO_SERVICE_WEB_URL: "http://web--workspace-b--paseo.localhost:6767",
     });
   });
 
@@ -150,7 +173,7 @@ describe("buildWorkspaceServiceEnv", () => {
       buildWorkspaceServiceEnv({
         scriptName: "web",
         projectSlug: "paseo",
-        branchName: "feature-x",
+        workspaceId: "workspace-b",
         daemonPort: 6767,
         daemonListenHost: null,
         serviceProxyPublicBaseUrl: "https://services.example.com",
@@ -160,9 +183,9 @@ describe("buildWorkspaceServiceEnv", () => {
         ],
       }),
     ).toMatchObject({
-      PASEO_URL: "https://web--feature-x--paseo.services.example.com",
-      PASEO_SERVICE_API_URL: "https://api--feature-x--paseo.services.example.com",
-      PASEO_SERVICE_WEB_URL: "https://web--feature-x--paseo.services.example.com",
+      PASEO_URL: "https://web--workspace-b--paseo.services.example.com",
+      PASEO_SERVICE_API_URL: "https://api--workspace-b--paseo.services.example.com",
+      PASEO_SERVICE_WEB_URL: "https://web--workspace-b--paseo.services.example.com",
     });
   });
 
@@ -171,7 +194,7 @@ describe("buildWorkspaceServiceEnv", () => {
       buildWorkspaceServiceEnv({
         scriptName: "app-server",
         projectSlug: "paseo",
-        branchName: "main",
+        workspaceId: "workspace-a",
         daemonPort: 6767,
         daemonListenHost: null,
         peers: [

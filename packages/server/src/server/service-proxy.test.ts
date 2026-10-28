@@ -84,6 +84,36 @@ function httpPost(port: number, host: string, requestPath: string, payload: stri
 }
 
 describe("service proxy subsystem shape", () => {
+  it("uses the persisted workspace identity for local and public service URLs", () => {
+    const serviceProxy = createServiceProxySubsystem({ logger });
+    const identity = {
+      workspaceId: "wks_243456e606a599cf",
+      projectSlug: "secret-santa-app",
+      scriptName: "payload",
+    };
+    serviceProxy.registerWorkspaceService({
+      ...identity,
+      port: 3000,
+      publicBaseUrl: "http://100-112-133-32.sslip.io:6768",
+    });
+
+    expect(
+      serviceProxy.projectWorkspaceServiceState({
+        ...identity,
+        daemonPort: 6768,
+        publicBaseUrl: "http://100-112-133-32.sslip.io:6768",
+      }),
+    ).toEqual({
+      hostname: "payload--wks-243456e606a599cf--secret-santa-app.localhost",
+      port: 3000,
+      localProxyUrl: "http://payload--wks-243456e606a599cf--secret-santa-app.localhost:6768",
+      publicProxyUrl:
+        "http://payload--wks-243456e606a599cf--secret-santa-app.100-112-133-32.sslip.io:6768",
+      proxyUrl:
+        "http://payload--wks-243456e606a599cf--secret-santa-app.100-112-133-32.sslip.io:6768",
+    });
+  });
+
   it("keeps production imports behind the service-proxy entrypoint", () => {
     const offenders: string[] = [];
     for (const filePath of readServerSourceFiles()) {
@@ -136,7 +166,7 @@ describe("service proxy subsystem shape", () => {
     serviceProxy.registerWorkspaceService({
       workspaceId: "workspace-a",
       projectSlug: "repo",
-      branchName: "main",
+
       scriptName: "api",
       port: 3000,
       publicBaseUrl: "https://services.example.com",
@@ -164,7 +194,7 @@ describe("service proxy subsystem shape", () => {
   it("uses the same hash-truncated service label for local and public hostnames", () => {
     const input = {
       projectSlug: "project-".repeat(10),
-      branchName: "branch-".repeat(10),
+      workspaceId: "workspace-".repeat(10),
       scriptName: "script-".repeat(10),
     };
     const label = buildServiceProxyLabel(input);
@@ -185,12 +215,12 @@ describe("service proxy subsystem shape", () => {
     const sharedPrefix = "service-".repeat(12);
     const first = buildServiceProxyLabel({
       projectSlug: "repo",
-      branchName: "feature/shared-prefix",
+      workspaceId: "workspace-a",
       scriptName: `${sharedPrefix}alpha`,
     });
     const second = buildServiceProxyLabel({
       projectSlug: "repo",
-      branchName: "feature/shared-prefix",
+      workspaceId: "workspace-a",
       scriptName: `${sharedPrefix}beta`,
     });
 
@@ -199,60 +229,79 @@ describe("service proxy subsystem shape", () => {
     expect(first.split("--").at(-1)).not.toBe(second.split("--").at(-1));
   });
 
-  it("rejects cross-service collisions without deleting the existing route", () => {
+  it("isolates services in distinct workspaces sharing the same project and script", () => {
     const serviceProxy = createServiceProxySubsystem({ logger });
-    serviceProxy.registerWorkspaceService({
+    const input = {
       workspaceId: "workspace-a",
       projectSlug: "repo",
-      branchName: "main",
-      scriptName: "api",
-      port: 3000,
-    });
-
-    expect(() =>
-      serviceProxy.registerWorkspaceService({
-        workspaceId: "workspace-b",
-        projectSlug: "repo",
-        branchName: "main",
-        scriptName: "api",
-        port: 4000,
-      }),
-    ).toThrow(ServiceProxyRouteCollisionError);
-
-    expect(serviceProxy.getHealthTargetForHostname("api--repo.localhost")).toMatchObject({
-      workspaceId: "workspace-a",
-      port: 3000,
-    });
-  });
-
-  it("rejects public alias collisions without deleting the existing route", () => {
-    const serviceProxy = createServiceProxySubsystem({ logger });
-    serviceProxy.registerWorkspaceService({
-      workspaceId: "workspace-a",
-      projectSlug: "repo",
-      branchName: "main",
       scriptName: "api",
       port: 3000,
       publicBaseUrl: "https://services.example.com",
+    };
+    const first = serviceProxy.registerWorkspaceService(input);
+    const second = serviceProxy.registerWorkspaceService({
+      ...input,
+      workspaceId: "workspace-b",
+      port: 4000,
     });
 
-    expect(() =>
-      serviceProxy.registerWorkspaceService({
-        workspaceId: "workspace-b",
-        projectSlug: "repo",
-        branchName: "main",
-        scriptName: "api",
-        port: 4000,
-        publicBaseUrl: "https://services.example.com",
-      }),
-    ).toThrow(ServiceProxyRouteCollisionError);
+    expect(first.hostname).toBe("api--workspace-a--repo.localhost");
+    expect(second.hostname).toBe("api--workspace-b--repo.localhost");
+    expect(serviceProxy.getHealthTargetForHostname(first.hostname)).toEqual({
+      workspaceId: "workspace-a",
+      scriptName: "api",
+      hostname: first.hostname,
+      port: 3000,
+    });
+    expect(
+      serviceProxy.getHealthTargetForHostname("api--workspace-b--repo.services.example.com"),
+    ).toEqual({
+      workspaceId: "workspace-b",
+      scriptName: "api",
+      hostname: second.hostname,
+      port: 4000,
+    });
+  });
 
-    expect(serviceProxy.getHealthTargetForHostname("api--repo.services.example.com")).toMatchObject(
-      {
-        workspaceId: "workspace-a",
-        port: 3000,
-      },
-    );
+  it("reconstructs the same public and local URLs after restarting a workspace service", () => {
+    const input = {
+      workspaceId: "wks_243456e606a599cf",
+      projectSlug: "secret-santa-app",
+      scriptName: "payload",
+      publicBaseUrl: "http://100-112-133-32.sslip.io:6768",
+    };
+    const projection = { ...input, daemonPort: 6768 };
+    const original = createServiceProxySubsystem({ logger });
+    original.registerWorkspaceService({ ...input, port: 3000 });
+    const before = original.projectWorkspaceServiceState(projection);
+    const reconstructed = createServiceProxySubsystem({ logger });
+
+    expect(reconstructed.projectWorkspaceServiceState(projection)).toEqual({
+      ...before,
+      port: null,
+    });
+    reconstructed.registerWorkspaceService({ ...input, port: 4000 });
+    expect(reconstructed.projectWorkspaceServiceState(projection)).toEqual({
+      ...before,
+      port: 4000,
+    });
+  });
+
+  it("rejects custom canonical hostname collisions without deleting the existing route", () => {
+    const serviceProxy = new ServiceProxyRouteRegistry();
+    const route = {
+      hostname: "api--custom--repo.localhost",
+      workspaceId: "workspace-a",
+      projectSlug: "repo",
+      scriptName: "api",
+      port: 3000,
+    };
+    serviceProxy.registerRoute(route);
+
+    expect(() =>
+      serviceProxy.registerRoute({ ...route, workspaceId: "workspace-b", port: 4000 }),
+    ).toThrow(ServiceProxyRouteCollisionError);
+    expect(serviceProxy.getRouteEntry(route.hostname)).toEqual(route);
   });
 
   it("rejects public alias collisions even when canonical hostnames differ", () => {
@@ -314,19 +363,21 @@ describe("service proxy subsystem shape", () => {
     serviceProxy.registerWorkspaceService({
       workspaceId: "workspace-a",
       projectSlug: "repo",
-      branchName: "main",
+
       scriptName: "api",
       port: 3000,
     });
     serviceProxy.registerWorkspaceService({
       workspaceId: "workspace-a",
       projectSlug: "repo",
-      branchName: "main",
+
       scriptName: "api",
       port: 4000,
     });
 
-    expect(serviceProxy.getHealthTargetForHostname("api--repo.localhost")).toMatchObject({
+    expect(
+      serviceProxy.getHealthTargetForHostname("api--workspace-a--repo.localhost"),
+    ).toMatchObject({
       port: 4000,
     });
   });
@@ -377,7 +428,7 @@ async function startForwardedHeadersFixture(upstreamHost = "127.0.0.1"): Promise
   const route = serviceProxy.registerWorkspaceService({
     workspaceId: "workspace-a",
     projectSlug: "repo",
-    branchName: "feature",
+
     scriptName: "api",
     port: upstreamPort,
   });

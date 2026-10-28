@@ -254,14 +254,16 @@ example by a service Paseo will attach to.
 
 ### Reverse proxy
 
-Every service is reachable through the daemon at a deterministic hostname:
+Every service is reachable through the daemon at a deterministic hostname based on its workspace ID:
 
 ```
-http://<script>--<branch>--<project>.localhost:<daemon-port>
-
-# on the default branch, the branch label is dropped:
-http://<script>--<project>.localhost:<daemon-port>
+http://<script>--<workspace-id>--<project>.localhost:<daemon-port>
 ```
+
+Workspace IDs are normalized for DNS: `wks_0123456789abcdef` becomes
+`wks-0123456789abcdef`. Renaming the workspace or its Git branch does not change the service URL.
+Public aliases use the same service label under your configured public domain, preserving its
+scheme and port.
 
 `*.localhost` resolves to `127.0.0.1` on modern systems, so these URLs work out of the box. The proxy supports WebSocket upgrades.
 
@@ -271,14 +273,16 @@ Services launched from the same workspace see each other's ports and proxy URLs.
 
 ```
 PASEO_PORT=3000                         # this service's port
-PASEO_URL=http://web--my-app.localhost:6767  # this service's proxy URL
+PASEO_URL=http://web--wks-0123456789abcdef--my-app.localhost:6767
 PASEO_SERVICE_API_PORT=51732
-PASEO_SERVICE_API_URL=http://api--my-app.localhost:6767
+PASEO_SERVICE_API_URL=http://api--wks-0123456789abcdef--my-app.localhost:6767
 PASEO_SERVICE_WEB_PORT=3000
-PASEO_SERVICE_WEB_URL=http://web--my-app.localhost:6767
+PASEO_SERVICE_WEB_URL=http://web--wks-0123456789abcdef--my-app.localhost:6767
 ```
 
-Script names are upper-cased and non-alphanumerics become `_`. Point your frontend at `$PASEO_SERVICE_API_URL` instead of hard-coding a port.
+`PASEO_URL` is this service's proxy URL. When a public proxy domain is configured, the URL variables
+use that public origin. Point your frontend at `$PASEO_SERVICE_API_URL` instead of hard-coding a port.
+Script names are upper-cased and non-alphanumerics become `_`.
 
 ## Terminals
 

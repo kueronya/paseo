@@ -10,7 +10,6 @@ import path from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Logger } from "pino";
 import { z } from "zod";
-import { createBranchChangeRouteHandler } from "./script-route-branch-handler.js";
 
 export type ListenTarget =
   | { type: "tcp"; host: string; port: number }
@@ -711,14 +710,6 @@ export async function createPaseoDaemon(
       serviceProxyPublicBaseUrl,
     }),
   });
-  const handleBranchChange = createBranchChangeRouteHandler({
-    serviceProxy,
-    onRoutesChanged: (workspaceId) => {
-      scriptHealthMonitor.invalidateWorkspace(workspaceId);
-    },
-    logger,
-  });
-
   // Service proxy classifies service hosts before daemon auth/route fallthrough.
   // Registered service hosts proxy directly; known service namespaces without a
   // route return 404 and never reach daemon APIs.
@@ -1766,7 +1757,7 @@ export async function createPaseoDaemon(
               checkoutDiffManager,
               serviceProxy,
               scriptRuntimeStore,
-              handleBranchChange,
+              undefined,
               () => (boundListenTarget?.type === "tcp" ? boundListenTarget.port : null),
               () => (boundListenTarget?.type === "tcp" ? boundListenTarget.host : null),
               (hostname) => scriptHealthMonitor.getHealthForHostname(hostname),

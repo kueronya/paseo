@@ -209,8 +209,8 @@ describe("buildSnapshot", () => {
 
     expect(service.buildSnapshot(workspace, project)[0]?.hostname).toBe(
       serviceProxy.projectWorkspaceService({
+        workspaceId: workspace.workspaceId,
         projectSlug: deriveProjectServiceSlug(project),
-        branchName: workspace.branch,
         scriptName: "app",
         daemonPort: 6767,
       }).hostname,
@@ -455,8 +455,8 @@ describe("start", () => {
     const started = spawnCalls[0]!;
     expect(snapshot[0]?.hostname).toBe(
       serviceProxy.projectWorkspaceService({
+        workspaceId: workspace.workspaceId,
         projectSlug: started.projectSlug,
-        branchName: started.branchName,
         scriptName: started.scriptName,
         daemonPort: started.daemonPort,
       }).hostname,

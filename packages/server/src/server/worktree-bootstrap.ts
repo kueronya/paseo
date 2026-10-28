@@ -833,9 +833,9 @@ async function setupServiceScriptRoute(params: {
   }
 
   const env = buildWorkspaceServiceEnv({
+    workspaceId,
     scriptName,
     projectSlug,
-    branchName,
     daemonPort,
     daemonListenHost,
     serviceProxyPublicBaseUrl,
@@ -846,7 +846,6 @@ async function setupServiceScriptRoute(params: {
     port,
     workspaceId,
     projectSlug,
-    branchName,
     scriptName,
     publicBaseUrl: serviceProxyPublicBaseUrl ?? null,
   });

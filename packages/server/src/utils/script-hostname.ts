@@ -2,26 +2,21 @@ import {
   buildLocalServiceHostname,
   buildPublicServiceHostname,
   buildPublicServiceProxyUrl,
+  type WorkspaceServiceIdentity,
 } from "../server/service-proxy.js";
 
 // Compatibility boundary for older tests/imports; new service proxy code owns hostname rules.
 
-interface BuildScriptHostnameOptions {
-  projectSlug: string;
-  branchName: string | null;
-  scriptName: string;
-}
-
-interface BuildPublicScriptHostnameOptions extends BuildScriptHostnameOptions {
+interface BuildPublicScriptHostnameOptions extends WorkspaceServiceIdentity {
   publicBaseUrl: string;
 }
 
 export function buildScriptHostname({
   projectSlug,
-  branchName,
+  workspaceId,
   scriptName,
-}: BuildScriptHostnameOptions): string {
-  return buildLocalServiceHostname({ projectSlug, branchName, scriptName });
+}: WorkspaceServiceIdentity): string {
+  return buildLocalServiceHostname({ projectSlug, workspaceId, scriptName });
 }
 
 export function buildPublicScriptHostname({

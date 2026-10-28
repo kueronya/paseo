@@ -6,9 +6,9 @@ export interface WorkspaceServicePeer {
 }
 
 export interface BuildWorkspaceServiceEnvOptions {
+  workspaceId: string;
   scriptName: string;
   projectSlug: string;
-  branchName: string | null;
   daemonPort: number | null | undefined;
   daemonListenHost: string | null | undefined;
   serviceProxyPublicBaseUrl?: string | null;
@@ -39,8 +39,8 @@ export function buildWorkspaceServiceEnv(
   };
 
   const selfProxyUrl = buildServiceProxyUrl({
+    workspaceId: options.workspaceId,
     projectSlug: options.projectSlug,
-    branchName: options.branchName,
     scriptName: options.scriptName,
     daemonPort: options.daemonPort,
     serviceProxyPublicBaseUrl: options.serviceProxyPublicBaseUrl,
@@ -54,8 +54,8 @@ export function buildWorkspaceServiceEnv(
     env[`PASEO_SERVICE_${envName}_PORT`] = String(peer.port);
 
     const peerProxyUrl = buildServiceProxyUrl({
+      workspaceId: options.workspaceId,
       projectSlug: options.projectSlug,
-      branchName: options.branchName,
       scriptName: peer.scriptName,
       daemonPort: options.daemonPort,
       serviceProxyPublicBaseUrl: options.serviceProxyPublicBaseUrl,
@@ -73,8 +73,8 @@ export function resolveServiceBindHost(daemonListenHost: string | null | undefin
 }
 
 interface BuildServiceProxyUrlOptions {
+  workspaceId: string;
   projectSlug: string;
-  branchName: string | null;
   scriptName: string;
   daemonPort: number | null | undefined;
   serviceProxyPublicBaseUrl?: string | null;
@@ -82,8 +82,8 @@ interface BuildServiceProxyUrlOptions {
 
 function buildServiceProxyUrl(options: BuildServiceProxyUrlOptions): string | null {
   return projectServiceProxyUrls({
+    workspaceId: options.workspaceId,
     projectSlug: options.projectSlug,
-    branchName: options.branchName,
     scriptName: options.scriptName,
     daemonPort: options.daemonPort,
     publicBaseUrl: options.serviceProxyPublicBaseUrl,

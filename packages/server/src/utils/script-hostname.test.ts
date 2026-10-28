@@ -6,71 +6,54 @@ import {
 } from "./script-hostname.js";
 
 describe("buildScriptHostname", () => {
-  it("builds default branch hostnames with script and project labels", () => {
+  it("builds hostnames from script, workspace, and project identity", () => {
     expect(
       buildScriptHostname({
         projectSlug: "paseo",
-        branchName: null,
+        workspaceId: "workspace-a",
         scriptName: "web",
       }),
-    ).toBe("web--paseo.localhost");
+    ).toBe("web--workspace-a--paseo.localhost");
   });
 
-  it("omits the branch label for main and master", () => {
-    expect(
-      buildScriptHostname({
-        projectSlug: "paseo",
-        branchName: "main",
-        scriptName: "web",
-      }),
-    ).toBe("web--paseo.localhost");
-    expect(
-      buildScriptHostname({
-        projectSlug: "paseo",
-        branchName: "master",
-        scriptName: "web",
-      }),
-    ).toBe("web--paseo.localhost");
+  it("isolates workspace services sharing the same script and project", () => {
+    const input = { projectSlug: "paseo", scriptName: "web" };
+    expect(buildScriptHostname({ ...input, workspaceId: "workspace-a" })).toBe(
+      "web--workspace-a--paseo.localhost",
+    );
+    expect(buildScriptHostname({ ...input, workspaceId: "workspace-b" })).toBe(
+      "web--workspace-b--paseo.localhost",
+    );
   });
 
-  it("builds non-default branch hostnames with script, branch, and project labels", () => {
-    expect(
-      buildScriptHostname({
-        projectSlug: "paseo",
-        branchName: "feature-auth",
-        scriptName: "web",
-      }),
-    ).toBe("web--feature-auth--paseo.localhost");
-  });
-
-  it("slugifies script, default branch project, and non-default branch labels", () => {
+  it("normalizes script, workspace, and project labels", () => {
     expect(
       buildScriptHostname({
         projectSlug: "Paseo App",
-        branchName: "Feature/Auth Flow",
+        workspaceId: "Workspace_ID",
         scriptName: "Web/API @ Dev",
       }),
-    ).toBe("web-api-dev--feature-auth-flow--paseo-app.localhost");
+    ).toBe("web-api-dev--workspace-id--paseo-app.localhost");
   });
 
   it("accepts already slugified labels because slugify is idempotent", () => {
     expect(
       buildScriptHostname({
         projectSlug: "paseo-app",
-        branchName: "feature-auth-flow",
+        workspaceId: "workspace-id",
         scriptName: "web-api-dev",
       }),
-    ).toBe("web-api-dev--feature-auth-flow--paseo-app.localhost");
+    ).toBe("web-api-dev--workspace-id--paseo-app.localhost");
   });
 
   it("uses untitled as the hostname-label fallback when labels collapse to empty", () => {
     expect(
       buildScriptHostname({
         projectSlug: "日本語",
-        branchName: "***",
+        workspaceId: "workspace-a",
         scriptName: "---",
       }),
-    ).toBe("untitled--untitled--untitled.localhost");
+    ).toBe("untitled--workspace-a--untitled.localhost");
   });
 });
 
@@ -80,28 +63,17 @@ describe("buildPublicScriptHostname", () => {
       buildPublicScriptHostname({
         publicBaseUrl: "https://services.example.com",
         projectSlug: "paseo",
-        branchName: "feature-auth",
+        workspaceId: "workspace-a",
         scriptName: "web",
       }),
-    ).toBe("web--feature-auth--paseo.services.example.com");
-  });
-
-  it("omits default branch names from the public service label", () => {
-    expect(
-      buildPublicScriptHostname({
-        publicBaseUrl: "https://services.example.com",
-        projectSlug: "paseo",
-        branchName: "main",
-        scriptName: "web",
-      }),
-    ).toBe("web--paseo.services.example.com");
+    ).toBe("web--workspace-a--paseo.services.example.com");
   });
 
   it("caps the public service label to the DNS label length limit", () => {
     const hostname = buildPublicScriptHostname({
       publicBaseUrl: "https://services.example.com",
       projectSlug: "project-".repeat(10),
-      branchName: "branch-".repeat(10),
+      workspaceId: "workspace-a",
       scriptName: "script-".repeat(10),
     });
     const [serviceLabel] = hostname.split(".");
@@ -118,9 +90,20 @@ describe("buildPublicScriptProxyUrl", () => {
       buildPublicScriptProxyUrl({
         publicBaseUrl: "https://services.example.com:8443/base-is-ignored",
         projectSlug: "paseo",
-        branchName: "feature-auth",
+        workspaceId: "workspace-a",
         scriptName: "web",
       }),
-    ).toBe("https://web--feature-auth--paseo.services.example.com:8443");
+    ).toBe("https://web--workspace-a--paseo.services.example.com:8443");
+  });
+
+  it("preserves sslip public routes with a stable workspace prefix", () => {
+    expect(
+      buildPublicScriptProxyUrl({
+        publicBaseUrl: "http://100-112-133-32.sslip.io:6768",
+        projectSlug: "secret-santa-app",
+        workspaceId: "wks_243456e606a599cf",
+        scriptName: "payload",
+      }),
+    ).toBe("http://payload--wks-243456e606a599cf--secret-santa-app.100-112-133-32.sslip.io:6768");
   });
 });
