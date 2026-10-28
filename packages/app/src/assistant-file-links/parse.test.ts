@@ -310,6 +310,49 @@ describe("parseAssistantFileLink", () => {
     });
   });
 
+  it.each([
+    ["", undefined, undefined],
+    ["#L12-L20", 12, 20],
+    [":12-20", 12, 20],
+  ])("normalizes slash-prefixed Windows hrefs with suffix %s", (suffix, lineStart, lineEnd) => {
+    const href = `/C:/repo/artifacts/Wem.Server.Setup-0.2.1-win-x64.exe${suffix}`;
+    const target = parseAssistantFileLink(href, {
+      workspaceRoot: "C:/repo",
+      explicitLink: true,
+      decodeHref: true,
+    });
+    expect(target).toEqual({
+      raw: href,
+      path: "C:/repo/artifacts/Wem.Server.Setup-0.2.1-win-x64.exe",
+      lineStart,
+      lineEnd,
+    });
+    if (!target) throw new Error("Expected a parsed Windows file target");
+    expect(normalizeInlinePathTarget(target.path, "C:/repo")).toEqual({
+      directory: "artifacts",
+      file: "artifacts/Wem.Server.Setup-0.2.1-win-x64.exe",
+    });
+  });
+
+  it("preserves literal percent characters in slash-prefixed Windows path text", () => {
+    expect(parseAssistantFileLink("/C:/repo/my%20file.md:12")).toMatchObject({
+      path: "C:/repo/my%20file.md",
+      lineStart: 12,
+    });
+    expect(parseAssistantFileLink("/C:/repo/my%20file.md#L12", { decodeHref: true })).toMatchObject(
+      {
+        path: "C:/repo/my file.md",
+        lineStart: 12,
+      },
+    );
+  });
+
+  it("preserves POSIX paths whose first segment is not a Windows drive", () => {
+    for (const path of ["/C/repo/file.md", "/C:notes/file.md"]) {
+      expect(parseAssistantFileLink(path, { decodeHref: true })).toMatchObject({ path });
+    }
+  });
+
   it("parses absolute Windows hrefs with VS Code-style line suffixes inside the active workspace", () => {
     expect(
       parseAssistantFileLink("C:/repo/src/app.tsx:12-20", {

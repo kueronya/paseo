@@ -65,7 +65,8 @@ function normalizePathToken(value: string): string | null {
     return null;
   }
 
-  return trimmed.replace(/\\/g, "/");
+  // Markdown links can retain the leading slash from a Windows file URL pathname.
+  return trimmed.replace(/\\/g, "/").replace(/^\/([A-Za-z]:\/)/, "$1");
 }
 
 function parseLineFragment(value: string): Pick<InlinePathTarget, "lineStart" | "lineEnd"> | null {
