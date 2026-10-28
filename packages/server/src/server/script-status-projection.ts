@@ -73,8 +73,8 @@ function sortPayloads(payloads: WorkspaceScriptPayload[]): WorkspaceScriptPayloa
 
 type RuntimeEntry = ReturnType<WorkspaceScriptRuntimeStore["listForWorkspace"]>[number];
 interface BuildPayloadContext {
+  workspaceId: string;
   projectSlug: string;
-  branchName: string | null;
   daemonPort: number | null;
   serviceProxyPublicBaseUrl?: string | null;
   serviceProxy: ServiceProxySubsystem;
@@ -82,14 +82,12 @@ interface BuildPayloadContext {
 }
 
 function projectWorkspaceServiceState(params: {
-  workspaceId: string;
   scriptName: string;
   ctx: BuildPayloadContext;
 }): ServiceProxyWorkspaceScriptProjection {
   return params.ctx.serviceProxy.projectWorkspaceServiceState({
-    workspaceId: params.workspaceId,
+    workspaceId: params.ctx.workspaceId,
     projectSlug: params.ctx.projectSlug,
-    branchName: params.ctx.branchName,
     scriptName: params.scriptName,
     daemonPort: params.ctx.daemonPort,
     publicBaseUrl: params.ctx.serviceProxyPublicBaseUrl,
@@ -130,8 +128,8 @@ function buildConfiguredScriptPayload(
   const hostname = (
     serviceState ??
     ctx.serviceProxy.projectWorkspaceService({
+      workspaceId: ctx.workspaceId,
       projectSlug: ctx.projectSlug,
-      branchName: ctx.branchName,
       scriptName,
       daemonPort: ctx.daemonPort,
       publicBaseUrl: ctx.serviceProxyPublicBaseUrl,
@@ -141,8 +139,8 @@ function buildConfiguredScriptPayload(
   const urls =
     serviceState ??
     ctx.serviceProxy.projectUrls({
+      workspaceId: ctx.workspaceId,
       projectSlug: ctx.projectSlug,
-      branchName: ctx.branchName,
       scriptName,
       daemonPort: ctx.daemonPort,
       publicBaseUrl: ctx.serviceProxyPublicBaseUrl,
@@ -175,8 +173,8 @@ function buildOrphanRuntimePayload(
       ? (
           serviceState ??
           ctx.serviceProxy.projectWorkspaceService({
+            workspaceId: ctx.workspaceId,
             projectSlug: ctx.projectSlug,
-            branchName: ctx.branchName,
             scriptName: runtimeEntry.scriptName,
             daemonPort: ctx.daemonPort,
             publicBaseUrl: ctx.serviceProxyPublicBaseUrl,
@@ -186,8 +184,8 @@ function buildOrphanRuntimePayload(
   const urls =
     serviceState ??
     ctx.serviceProxy.projectUrls({
+      workspaceId: ctx.workspaceId,
       projectSlug: ctx.projectSlug,
-      branchName: ctx.branchName,
       scriptName: runtimeEntry.scriptName,
       daemonPort: ctx.daemonPort,
       publicBaseUrl: ctx.serviceProxyPublicBaseUrl,
@@ -218,7 +216,6 @@ export function buildWorkspaceScriptPayloads(
   const workspaceId = options.workspaceId;
   const workspaceDirectory = options.workspaceDirectory;
   const projectSlug = options.gitMetadata?.projectSlug ?? deriveProjectSlug(workspaceDirectory);
-  const branchName = options.gitMetadata?.currentBranch ?? null;
   const scriptConfigs = getScriptConfigs(options.paseoConfig);
   const runtimeEntries = new Map(
     options.runtimeStore
@@ -226,8 +223,8 @@ export function buildWorkspaceScriptPayloads(
       .map((entry) => [entry.scriptName, entry] as const),
   );
   const ctx: BuildPayloadContext = {
+    workspaceId,
     projectSlug,
-    branchName,
     daemonPort: options.daemonPort,
     serviceProxyPublicBaseUrl: options.serviceProxyPublicBaseUrl,
     serviceProxy: options.serviceProxy,
@@ -239,7 +236,7 @@ export function buildWorkspaceScriptPayloads(
   for (const [scriptName, config] of scriptConfigs.entries()) {
     const runtimeEntry = runtimeEntries.get(scriptName) ?? null;
     const serviceState = isServiceScript(config)
-      ? projectWorkspaceServiceState({ workspaceId, scriptName, ctx })
+      ? projectWorkspaceServiceState({ scriptName, ctx })
       : null;
     payloads.push(
       buildConfiguredScriptPayload(scriptName, config, runtimeEntry, serviceState, ctx),
@@ -252,7 +249,7 @@ export function buildWorkspaceScriptPayloads(
     }
     const serviceState =
       runtimeEntry.type === "service"
-        ? projectWorkspaceServiceState({ workspaceId, scriptName: runtimeEntry.scriptName, ctx })
+        ? projectWorkspaceServiceState({ scriptName: runtimeEntry.scriptName, ctx })
         : null;
     payloads.push(buildOrphanRuntimePayload(runtimeEntry, serviceState, ctx));
   }

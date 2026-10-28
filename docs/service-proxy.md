@@ -6,25 +6,28 @@ Paseo proxies HTTP traffic to services running inside your workspaces. Localhost
 
 When a `paseo.json` script of `"type": "service"` starts, Paseo assigns it a local port and registers a route in the service proxy. Incoming requests whose `Host` header matches the script's generated hostname are forwarded to that port. HTTP requests, WebSocket upgrades, and service health checks select the reachable IPv4 or IPv6 loopback address. Services can bind to `127.0.0.1` or `::1` without changing their proxy URL.
 
-The generated hostname is built from the script name, branch, and project:
+The generated hostname is built from the script name, workspace ID, and project:
 
 ```
-<script>--<branch>--<project>.localhost
+<script>--<workspace-id>--<project>.localhost
 ```
 
-If the branch is `main` or `master`, the branch segment is omitted:
+Workspace IDs are normalized for DNS, so `wks_0123456789abcdef` becomes
+`wks-0123456789abcdef`. A script named `dev` in that workspace's `miniweb` project
+would be reachable at:
 
 ```
-<script>--<project>.localhost
+dev--wks-0123456789abcdef--miniweb.localhost
 ```
 
-**Example:** a script named `dev` in the `miniweb` project on branch `feature/auth` would be reachable at:
+Workspace titles and Git branches can change without changing service hostnames. Public proxy
+URLs, `PASEO_URL`, peer-service URLs, and browser links share the same service identity. This keeps
+running services' startup origins valid after automatic naming or a branch rename.
 
-```
-dev--feature-auth--miniweb.localhost
-```
+When updating from branch-based hostnames, restart each affected workspace service and reopen its
+links once. Old branch-based addresses are not retained.
 
-Local and public routes use one combined leftmost label (`script--branch--project`). This keeps the hostname compatible with normal single-level wildcard DNS and TLS. If the combined label would exceed DNS's 63-character label limit, Paseo truncates it with a deterministic hash suffix to avoid collisions.
+Local and public routes use one combined leftmost label (`script--workspace-id--project`). This keeps the hostname compatible with normal single-level wildcard DNS and TLS. If the combined label would exceed DNS's 63-character label limit, Paseo truncates it with a deterministic hash suffix to avoid collisions.
 
 ## Managing workspace scripts
 
@@ -65,7 +68,7 @@ Add a `serviceProxy` block under `daemon` in `~/.paseo/config.json`:
 
 For generated URLs to be reachable, you need wildcard DNS pointing to the machine running the Paseo daemon.
 
-**Example:** to expose services at `https://dev--miniweb.paseoapps.my.domain.com` where the daemon host is `10.1.1.1`:
+**Example:** to expose services at `https://dev--wks-0123456789abcdef--miniweb.paseoapps.my.domain.com` where the daemon host is `10.1.1.1`:
 
 1. Configure a wildcard DNS record:
 

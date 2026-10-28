@@ -121,6 +121,7 @@ describe.skipIf(isPlatform("win32"))("worktree-bootstrap POSIX-only", () => {
         },
       );
 
+      const workspaceId = "wks-peer-env";
       const routeStore = new ScriptRouteStore();
       const runtimeStore = new WorkspaceScriptRuntimeStore();
       const terminalManager = createTerminalManager();
@@ -130,7 +131,7 @@ describe.skipIf(isPlatform("win32"))("worktree-bootstrap POSIX-only", () => {
         ["api", "web"].map((scriptName) =>
           spawnWorkspaceScript({
             repoRoot: repoDir,
-            workspaceId: repoDir,
+            workspaceId,
             projectSlug: "repo",
             branchName: "feature-peer-env",
             scriptName,
@@ -150,24 +151,16 @@ describe.skipIf(isPlatform("win32"))("worktree-bootstrap POSIX-only", () => {
       const apiEnv = readEnvFile(apiEnvPath);
       const webEnv = readEnvFile(webEnvPath);
 
-      expect(apiEnv.PASEO_SERVICE_API_URL).toBe(
-        "http://api--feature-peer-env--repo.localhost:6767",
-      );
-      expect(apiEnv.PASEO_SERVICE_WEB_URL).toBe(
-        "http://web--feature-peer-env--repo.localhost:6767",
-      );
+      expect(apiEnv.PASEO_SERVICE_API_URL).toBe("http://api--wks-peer-env--repo.localhost:6767");
+      expect(apiEnv.PASEO_SERVICE_WEB_URL).toBe("http://web--wks-peer-env--repo.localhost:6767");
       expect(apiEnv.PASEO_SERVICE_API_PORT).toEqual(expect.stringMatching(/^\d+$/));
       expect(apiEnv.PASEO_SERVICE_WEB_PORT).toEqual(expect.stringMatching(/^\d+$/));
       expect(apiEnv.PASEO_URL).toBe(apiEnv.PASEO_SERVICE_API_URL);
       expect(apiEnv.PASEO_PORT).toBe(apiEnv.PASEO_SERVICE_API_PORT);
       expect(apiEnv).not.toHaveProperty("PORT");
 
-      expect(webEnv.PASEO_SERVICE_API_URL).toBe(
-        "http://api--feature-peer-env--repo.localhost:6767",
-      );
-      expect(webEnv.PASEO_SERVICE_WEB_URL).toBe(
-        "http://web--feature-peer-env--repo.localhost:6767",
-      );
+      expect(webEnv.PASEO_SERVICE_API_URL).toBe("http://api--wks-peer-env--repo.localhost:6767");
+      expect(webEnv.PASEO_SERVICE_WEB_URL).toBe("http://web--wks-peer-env--repo.localhost:6767");
       expect(webEnv.PASEO_SERVICE_API_PORT).toBe(apiEnv.PASEO_SERVICE_API_PORT);
       expect(webEnv.PASEO_SERVICE_WEB_PORT).toBe(apiEnv.PASEO_SERVICE_WEB_PORT);
       expect(webEnv.PASEO_URL).toBe(webEnv.PASEO_SERVICE_WEB_URL);
@@ -180,16 +173,16 @@ describe.skipIf(isPlatform("win32"))("worktree-bootstrap POSIX-only", () => {
       expect(Number.isInteger(webPort)).toBe(true);
       expect(routeStore.listRoutes()).toEqual([
         {
-          hostname: "api--feature-peer-env--repo.localhost",
+          hostname: "api--wks-peer-env--repo.localhost",
           port: apiPort,
-          workspaceId: repoDir,
+          workspaceId,
           projectSlug: "repo",
           scriptName: "api",
         },
         {
-          hostname: "web--feature-peer-env--repo.localhost",
+          hostname: "web--wks-peer-env--repo.localhost",
           port: webPort,
-          workspaceId: repoDir,
+          workspaceId,
           projectSlug: "repo",
           scriptName: "web",
         },

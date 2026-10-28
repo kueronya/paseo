@@ -50,8 +50,16 @@ export interface ServiceProxyHealthTarget {
 export interface WorkspaceServiceIdentity {
   workspaceId: string;
   projectSlug: string;
-  branchName: string | null;
   scriptName: string;
+}
+
+export interface WorkspaceServiceProjectionOptions extends WorkspaceServiceIdentity {
+  daemonPort: number | null | undefined;
+  publicBaseUrl?: string | null;
+}
+
+interface PublicWorkspaceServiceIdentity extends WorkspaceServiceIdentity {
+  publicBaseUrl: string;
 }
 
 export interface RegisterWorkspaceServiceInput extends WorkspaceServiceIdentity {
@@ -122,63 +130,40 @@ function capDnsLabel(label: string): string {
 }
 
 export function buildServiceProxyLabel({
+  workspaceId,
   projectSlug,
-  branchName,
   scriptName,
-}: {
-  projectSlug: string;
-  branchName: string | null;
-  scriptName: string;
-}): string {
-  const labels = [toHostnameLabel(scriptName)];
-  const isDefaultBranch = branchName === null || branchName === "main" || branchName === "master";
-  if (!isDefaultBranch) {
-    labels.push(toHostnameLabel(branchName));
-  }
-  labels.push(toHostnameLabel(projectSlug));
+}: WorkspaceServiceIdentity): string {
+  const labels = [
+    toHostnameLabel(scriptName),
+    toHostnameLabel(workspaceId),
+    toHostnameLabel(projectSlug),
+  ];
   return capDnsLabel(labels.join("--"));
 }
 
-export function buildLocalServiceHostname(input: {
-  projectSlug: string;
-  branchName: string | null;
-  scriptName: string;
-}): string {
+export function buildLocalServiceHostname(input: WorkspaceServiceIdentity): string {
   return `${buildServiceProxyLabel(input)}.localhost`;
 }
 
 export function buildPublicServiceHostname({
   publicBaseUrl,
   ...service
-}: {
-  publicBaseUrl: string;
-  projectSlug: string;
-  branchName: string | null;
-  scriptName: string;
-}): string {
+}: PublicWorkspaceServiceIdentity): string {
   const base = new URL(publicBaseUrl);
   return `${buildServiceProxyLabel(service)}.${base.hostname}`;
 }
 
-export function buildPublicServiceProxyUrl(options: {
-  publicBaseUrl: string;
-  projectSlug: string;
-  branchName: string | null;
-  scriptName: string;
-}): string {
+export function buildPublicServiceProxyUrl(options: PublicWorkspaceServiceIdentity): string {
   const base = new URL(options.publicBaseUrl);
   const hostname = buildPublicServiceHostname(options);
   const port = base.port ? `:${base.port}` : "";
   return `${base.protocol}//${hostname}${port}`;
 }
 
-export function projectServiceProxyUrls(options: {
-  projectSlug: string;
-  branchName: string | null;
-  scriptName: string;
-  daemonPort: number | null | undefined;
-  publicBaseUrl?: string | null;
-}): ServiceProxyUrlProjection {
+export function projectServiceProxyUrls(
+  options: WorkspaceServiceProjectionOptions,
+): ServiceProxyUrlProjection {
   const localHostname = buildLocalServiceHostname(options);
   const localProxyUrl =
     options.daemonPort === null || options.daemonPort === undefined
@@ -186,8 +171,8 @@ export function projectServiceProxyUrls(options: {
       : `http://${localHostname}:${options.daemonPort}`;
   const publicProxyUrl = options.publicBaseUrl
     ? buildPublicServiceProxyUrl({
+        workspaceId: options.workspaceId,
         projectSlug: options.projectSlug,
-        branchName: options.branchName,
         scriptName: options.scriptName,
         publicBaseUrl: options.publicBaseUrl,
       })
@@ -199,13 +184,9 @@ export function projectServiceProxyUrls(options: {
   };
 }
 
-export function projectWorkspaceService(input: {
-  projectSlug: string;
-  branchName: string | null;
-  scriptName: string;
-  daemonPort: number | null | undefined;
-  publicBaseUrl?: string | null;
-}): ServiceProxyScriptProjection {
+export function projectWorkspaceService(
+  input: WorkspaceServiceProjectionOptions,
+): ServiceProxyScriptProjection {
   return {
     hostname: buildLocalServiceHostname(input),
     ...projectServiceProxyUrls(input),
@@ -411,9 +392,7 @@ export class ServiceProxyRouteCollisionError extends Error {
     public readonly existing: Pick<ServiceProxyRouteEntry, "workspaceId" | "scriptName">,
     public readonly incoming: Pick<ServiceProxyRouteEntry, "workspaceId" | "scriptName">,
   ) {
-    super(
-      `Another workspace is already serving "${incoming.scriptName}" at ${hostname}. Stop that service or run this one on a different branch to free the address.`,
-    );
+    super(`Another workspace is already serving "${incoming.scriptName}" at ${hostname}.`);
     this.name = "ServiceProxyRouteCollisionError";
   }
 }
@@ -468,55 +447,6 @@ export class ServiceProxyRouteRegistry {
     this.addHostnameToWorkspaceIndex(storedEntry.workspaceId, storedEntry.hostname);
   }
 
-  replaceWorkspaceBranchRoutes(params: { workspaceId: string; newBranch: string | null }): boolean {
-    const routes = this.listRoutesForWorkspace(params.workspaceId);
-    if (routes.length === 0) {
-      return false;
-    }
-    const updates = routes.map((route) => ({
-      oldHostname: route.hostname,
-      entry: this.toStoredEntry({
-        ...route,
-        hostname: buildLocalServiceHostname({
-          projectSlug: route.projectSlug,
-          branchName: params.newBranch,
-          scriptName: route.scriptName,
-        }),
-        publicHostname: route.publicBaseUrl
-          ? buildPublicServiceHostname({
-              projectSlug: route.projectSlug,
-              branchName: params.newBranch,
-              scriptName: route.scriptName,
-              publicBaseUrl: route.publicBaseUrl,
-            })
-          : null,
-      }),
-    }));
-
-    if (
-      updates.every(
-        ({ oldHostname, entry }) =>
-          oldHostname === entry.hostname &&
-          (this.routes.get(oldHostname)?.publicHostname ?? null) === (entry.publicHostname ?? null),
-      )
-    ) {
-      return false;
-    }
-
-    const replacingHostnames = new Set(routes.map((route) => route.hostname));
-    this.assertNoInternalCollisions(updates.map(({ entry }) => entry));
-    for (const { entry } of updates) {
-      this.assertCanRegister(entry, replacingHostnames);
-    }
-    for (const { oldHostname } of updates) {
-      this.removeRoute(oldHostname);
-    }
-    for (const { entry } of updates) {
-      this.registerRoute(entry);
-    }
-    return true;
-  }
-
   removeRoute(hostname: string): void {
     const canonicalHostname = this.hostnameAliases.get(normalizeHostHeader(hostname)) ?? hostname;
     const entry = this.routes.get(canonicalHostname);
@@ -544,34 +474,17 @@ export class ServiceProxyRouteRegistry {
     this.removeRouteForWorkspaceScript(params);
   }
 
-  projectUrls(input: {
-    projectSlug: string;
-    branchName: string | null;
-    scriptName: string;
-    daemonPort: number | null | undefined;
-    publicBaseUrl?: string | null;
-  }): ServiceProxyUrlProjection {
+  projectUrls(input: WorkspaceServiceProjectionOptions): ServiceProxyUrlProjection {
     return projectServiceProxyUrls(input);
   }
 
-  projectWorkspaceService(input: {
-    projectSlug: string;
-    branchName: string | null;
-    scriptName: string;
-    daemonPort: number | null | undefined;
-    publicBaseUrl?: string | null;
-  }): ServiceProxyScriptProjection {
+  projectWorkspaceService(input: WorkspaceServiceProjectionOptions): ServiceProxyScriptProjection {
     return projectWorkspaceService(input);
   }
 
-  projectWorkspaceServiceState(input: {
-    workspaceId: string;
-    projectSlug: string;
-    branchName: string | null;
-    scriptName: string;
-    daemonPort: number | null | undefined;
-    publicBaseUrl?: string | null;
-  }): ServiceProxyWorkspaceScriptProjection {
+  projectWorkspaceServiceState(
+    input: WorkspaceServiceProjectionOptions,
+  ): ServiceProxyWorkspaceScriptProjection {
     const route = this.listRoutesForWorkspace(input.workspaceId).find(
       (entry) => entry.scriptName === input.scriptName,
     );
@@ -672,32 +585,13 @@ export class ServiceProxyRouteRegistry {
     return routes;
   }
 
-  private assertCanRegister(
-    entry: ServiceProxyRouteEntry,
-    replacingHostnames = new Set<string>(),
-  ): void {
+  private assertCanRegister(entry: ServiceProxyRouteEntry): void {
     const incomingHostnames = this.getRouteHostnames(entry);
     for (const hostname of incomingHostnames) {
       const canonical = this.hostnameAliases.get(hostname) ?? hostname;
-      if (replacingHostnames.has(canonical)) {
-        continue;
-      }
       const existing = this.routes.get(canonical);
       if (existing && !sameRouteOwner(existing, entry)) {
         throw new ServiceProxyRouteCollisionError(hostname, existing, entry);
-      }
-    }
-  }
-
-  private assertNoInternalCollisions(entries: ServiceProxyRouteEntry[]): void {
-    const ownersByHostname = new Map<string, ServiceProxyRouteEntry>();
-    for (const entry of entries) {
-      for (const hostname of this.getRouteHostnames(entry)) {
-        const existing = ownersByHostname.get(hostname);
-        if (existing) {
-          throw new ServiceProxyRouteCollisionError(hostname, existing, entry);
-        }
-        ownersByHostname.set(hostname, entry);
       }
     }
   }
@@ -801,32 +695,14 @@ export interface ServiceProxySubsystem {
   registerWorkspaceService(input: RegisterWorkspaceServiceInput): ServiceProxyRouteEntry;
   removeWorkspaceService(params: { workspaceId: string; scriptName: string }): void;
   removeServiceRoutesByHostnames(hostnames: string[]): void;
-  replaceWorkspaceBranchRoutes(params: { workspaceId: string; newBranch: string | null }): boolean;
   getHealthCheckTargets(): ServiceProxyHealthTarget[];
   getWorkspaceHealthTargets(workspaceId: string): ServiceProxyHealthTarget[];
   getHealthTargetForHostname(hostname: string): ServiceProxyHealthTarget | null;
-  projectUrls(input: {
-    projectSlug: string;
-    branchName: string | null;
-    scriptName: string;
-    daemonPort: number | null | undefined;
-    publicBaseUrl?: string | null;
-  }): ServiceProxyUrlProjection;
-  projectWorkspaceService(input: {
-    projectSlug: string;
-    branchName: string | null;
-    scriptName: string;
-    daemonPort: number | null | undefined;
-    publicBaseUrl?: string | null;
-  }): ServiceProxyScriptProjection;
-  projectWorkspaceServiceState(input: {
-    workspaceId: string;
-    projectSlug: string;
-    branchName: string | null;
-    scriptName: string;
-    daemonPort: number | null | undefined;
-    publicBaseUrl?: string | null;
-  }): ServiceProxyWorkspaceScriptProjection;
+  projectUrls(input: WorkspaceServiceProjectionOptions): ServiceProxyUrlProjection;
+  projectWorkspaceService(input: WorkspaceServiceProjectionOptions): ServiceProxyScriptProjection;
+  projectWorkspaceServiceState(
+    input: WorkspaceServiceProjectionOptions,
+  ): ServiceProxyWorkspaceScriptProjection;
   middleware(): RequestHandler;
   upgradeHandler(options: {
     passthroughUnknown: boolean;
@@ -871,10 +747,6 @@ class NodeServiceProxySubsystem implements ServiceProxySubsystem {
     this.routes.removeServiceRoutesByHostnames(hostnames);
   }
 
-  replaceWorkspaceBranchRoutes(params: { workspaceId: string; newBranch: string | null }): boolean {
-    return this.routes.replaceWorkspaceBranchRoutes(params);
-  }
-
   getHealthCheckTargets(): ServiceProxyHealthTarget[] {
     return this.routes.getHealthCheckTargets();
   }
@@ -887,34 +759,17 @@ class NodeServiceProxySubsystem implements ServiceProxySubsystem {
     return this.routes.getHealthTargetForHostname(hostname);
   }
 
-  projectUrls(input: {
-    projectSlug: string;
-    branchName: string | null;
-    scriptName: string;
-    daemonPort: number | null | undefined;
-    publicBaseUrl?: string | null;
-  }): ServiceProxyUrlProjection {
+  projectUrls(input: WorkspaceServiceProjectionOptions): ServiceProxyUrlProjection {
     return projectServiceProxyUrls(input);
   }
 
-  projectWorkspaceService(input: {
-    projectSlug: string;
-    branchName: string | null;
-    scriptName: string;
-    daemonPort: number | null | undefined;
-    publicBaseUrl?: string | null;
-  }): ServiceProxyScriptProjection {
+  projectWorkspaceService(input: WorkspaceServiceProjectionOptions): ServiceProxyScriptProjection {
     return projectWorkspaceService(input);
   }
 
-  projectWorkspaceServiceState(input: {
-    workspaceId: string;
-    projectSlug: string;
-    branchName: string | null;
-    scriptName: string;
-    daemonPort: number | null | undefined;
-    publicBaseUrl?: string | null;
-  }): ServiceProxyWorkspaceScriptProjection {
+  projectWorkspaceServiceState(
+    input: WorkspaceServiceProjectionOptions,
+  ): ServiceProxyWorkspaceScriptProjection {
     return this.routes.projectWorkspaceServiceState(input);
   }
 

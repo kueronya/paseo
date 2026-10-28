@@ -7,7 +7,6 @@ import {
 import { describe, expect, test, vi } from "vitest";
 import path from "node:path";
 import type pino from "pino";
-import { createBranchChangeRouteHandler } from "./script-route-branch-handler.js";
 import { createServiceProxySubsystem, type ServiceProxySubsystem } from "./service-proxy.js";
 import { Session, type SessionOptions } from "./session.js";
 import { OWNER_PERMISSIONS } from "./authorization/index.js";
@@ -451,14 +450,14 @@ describe("workspace git watch targets", () => {
     await session.cleanup();
   });
 
-  test("updates running service script URLs when the git branch changes", async () => {
+  test("preserves running public service routes when the git branch changes", async () => {
     const serviceProxy = createServiceProxySubsystem({ logger: createTestLogger() });
-    serviceProxy.registerWorkspaceService({
+    const route = serviceProxy.registerWorkspaceService({
       port: 4321,
       workspaceId: "ws-10",
       projectSlug: "paseo",
-      branchName: "old-branch",
       scriptName: "app",
+      publicBaseUrl: "http://100-112-133-32.sslip.io:6768",
     });
     const runtimeStore = new WorkspaceScriptRuntimeStore();
     runtimeStore.set({
@@ -470,15 +469,10 @@ describe("workspace git watch targets", () => {
       exitCode: null,
     });
 
-    const handleBranchChange = createBranchChangeRouteHandler({
-      serviceProxy,
-      onRoutesChanged: vi.fn(),
-    });
     const { session, projects, workspaces, subscriptions } = createSessionForWorkspaceGitWatchTests(
       {
         serviceProxy,
         scriptRuntimeStore: runtimeStore,
-        onBranchChanged: handleBranchChange,
       },
     );
     seedGitWorkspace({
@@ -507,10 +501,18 @@ describe("workspace git watch targets", () => {
 
     expect(serviceProxy.getWorkspaceHealthTargets("ws-10")).toEqual([
       expect.objectContaining({
-        hostname: "app--new-branch--paseo.localhost",
+        hostname: "app--ws-10--paseo.localhost",
         scriptName: "app",
       }),
     ]);
+    expect(
+      serviceProxy.getHealthTargetForHostname("app--ws-10--paseo.100-112-133-32.sslip.io"),
+    ).toEqual({
+      workspaceId: "ws-10",
+      scriptName: "app",
+      hostname: route.hostname,
+      port: 4321,
+    });
     await session.cleanup();
   });
 

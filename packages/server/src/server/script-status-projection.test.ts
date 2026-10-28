@@ -141,11 +141,11 @@ describe("script-status-projection", () => {
         {
           scriptName: "web",
           type: "service",
-          hostname: "web--repo.localhost",
+          hostname: "web--workspace-plain-and-service--repo.localhost",
           port: 3000,
-          localProxyUrl: "http://web--repo.localhost:6767",
+          localProxyUrl: "http://web--workspace-plain-and-service--repo.localhost:6767",
           publicProxyUrl: null,
-          proxyUrl: "http://web--repo.localhost:6767",
+          proxyUrl: "http://web--workspace-plain-and-service--repo.localhost:6767",
           lifecycle: "stopped",
           health: null,
           exitCode: null,
@@ -157,7 +157,7 @@ describe("script-status-projection", () => {
     }
   });
 
-  it("builds service hostnames from service-provided git metadata", async () => {
+  it("builds service hostnames from workspace identity and the supplied project", async () => {
     const workspaceId = "workspace-service-metadata";
     const workspace = createWorkspaceRepo({
       branchName: "local-branch-that-should-not-be-read",
@@ -187,11 +187,11 @@ describe("script-status-projection", () => {
         {
           scriptName: "web",
           type: "service",
-          hostname: "web--feature-from-service--service-provided.localhost",
+          hostname: "web--workspace-service-metadata--service-provided.localhost",
           port: 3000,
-          localProxyUrl: "http://web--feature-from-service--service-provided.localhost:6767",
+          localProxyUrl: "http://web--workspace-service-metadata--service-provided.localhost:6767",
           publicProxyUrl: null,
-          proxyUrl: "http://web--feature-from-service--service-provided.localhost:6767",
+          proxyUrl: "http://web--workspace-service-metadata--service-provided.localhost:6767",
           lifecycle: "stopped",
           health: null,
           exitCode: null,
@@ -230,11 +230,11 @@ describe("script-status-projection", () => {
         {
           scriptName: "web",
           type: "service",
-          hostname: "web--feature-card--repo.localhost",
+          hostname: "web--workspace-public-service--repo.localhost",
           port: 3000,
-          localProxyUrl: "http://web--feature-card--repo.localhost:6767",
-          publicProxyUrl: "https://web--feature-card--repo.services.example.com",
-          proxyUrl: "https://web--feature-card--repo.services.example.com",
+          localProxyUrl: "http://web--workspace-public-service--repo.localhost:6767",
+          publicProxyUrl: "https://web--workspace-public-service--repo.services.example.com",
+          proxyUrl: "https://web--workspace-public-service--repo.services.example.com",
           lifecycle: "stopped",
           health: null,
           exitCode: null,
@@ -277,6 +277,88 @@ describe("script-status-projection", () => {
         { label: "Site", path: "/" },
         { label: "Admin", path: "/admin" },
       ]);
+    } finally {
+      workspace.cleanup();
+    }
+  });
+
+  it("keeps public and local service URLs after branch naming and registry reconstruction", async () => {
+    const workspaceId = "wks_243456e606a599cf";
+    const workspace = createWorkspaceRepo({
+      branchName: "electric-jaguar",
+      paseoConfig: {
+        scripts: {
+          web: { type: "service", command: "npm run web", port: 3000 },
+        },
+      },
+    });
+    const routeStore = new ScriptRouteStore();
+    const runtimeStore = new WorkspaceScriptRuntimeStore();
+    runtimeStore.set({
+      workspaceId,
+      scriptName: "web",
+      type: "service",
+      lifecycle: "running",
+      terminalId: "term-web",
+      exitCode: null,
+    });
+    const options = {
+      workspaceId,
+      workspaceDirectory: workspace.repoDir,
+      runtimeStore,
+      daemonPort: 6767,
+      serviceProxyPublicBaseUrl: "http://100-112-133-32.sslip.io:6768",
+    };
+    const registration = {
+      workspaceId,
+      projectSlug: "repo",
+      scriptName: "web",
+      port: 3000,
+      publicBaseUrl: options.serviceProxyPublicBaseUrl,
+    };
+
+    try {
+      const initial = await buildPayloads({
+        ...options,
+        routeStore,
+        gitMetadata: { projectSlug: "repo", currentBranch: "electric-jaguar" },
+      });
+      expect(initial[0]).toMatchObject({
+        hostname: "web--wks-243456e606a599cf--repo.localhost",
+        localProxyUrl: "http://web--wks-243456e606a599cf--repo.localhost:6767",
+        publicProxyUrl: "http://web--wks-243456e606a599cf--repo.100-112-133-32.sslip.io:6768",
+        proxyUrl: "http://web--wks-243456e606a599cf--repo.100-112-133-32.sslip.io:6768",
+      });
+
+      routeStore.registerWorkspaceService(registration);
+      execFileSync("git", ["branch", "-m", "consolidate-game-card-avatar-menu"], {
+        cwd: workspace.repoDir,
+        stdio: "pipe",
+      });
+      const renamedMetadata = {
+        projectSlug: "repo",
+        currentBranch: "consolidate-game-card-avatar-menu",
+      };
+      expect(await buildPayloads({ ...options, routeStore, gitMetadata: renamedMetadata })).toEqual(
+        initial,
+      );
+
+      const reconstructed = new ScriptRouteStore();
+      expect(
+        await buildPayloads({
+          ...options,
+          routeStore: reconstructed,
+          gitMetadata: renamedMetadata,
+        }),
+      ).toEqual(initial);
+      reconstructed.registerWorkspaceService(registration);
+      expect(
+        await buildPayloads({
+          ...options,
+          routeStore: reconstructed,
+          gitMetadata: renamedMetadata,
+        }),
+      ).toEqual(initial);
     } finally {
       workspace.cleanup();
     }

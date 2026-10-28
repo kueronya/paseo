@@ -1,8 +1,11 @@
 import { resolveDaemonVersion } from "../daemon-version.js";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { WebSocket } from "ws";
 import { createPaseoClient, type PaseoClient } from "@getpaseo/client";
 import { DaemonClient } from "../test-utils/daemon-client.js";
 import { createTestPaseoDaemon, type TestPaseoDaemon } from "../test-utils/paseo-daemon.js";
@@ -14,7 +17,9 @@ let sdk: PaseoClient;
 
 beforeEach(async () => {
   cwd = await mkdtemp(path.join(tmpdir(), "terminal-workspace-sdk-"));
-  daemon = await createTestPaseoDaemon();
+  daemon = await createTestPaseoDaemon({
+    serviceProxy: { publicBaseUrl: "http://127-0-0-1.sslip.io:6768" },
+  });
   client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
   await client.connect();
   sdk = createPaseoClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
@@ -122,6 +127,180 @@ test("automatically starts configured services and delivers links after their in
     running.scripts?.[0].terminalId,
   ]);
 }, 30_000);
+
+test("public service HTTP and WebSocket origins survive branch naming without restarting the process", async () => {
+  execFileSync("git", ["init", "-b", "electric-jaguar"], { cwd, stdio: "pipe" });
+  await writeFile(
+    path.join(cwd, "origin-service.cjs"),
+    `const http = require('node:http');
+const { createHash } = require('node:crypto');
+const startupUrl = process.env.PASEO_URL;
+const server = http.createServer((_req, res) => {
+  res.setHeader('x-service-process', String(process.pid));
+  res.end(startupUrl);
+});
+server.on('upgrade', (req, socket) => {
+  socket.on('error', () => socket.destroy());
+  if (req.headers.origin !== startupUrl) {
+    socket.end('HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n');
+    return;
+  }
+  const accept = createHash('sha1')
+    .update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+    .digest('base64');
+  socket.write('HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: ' + accept + '\\r\\n\\r\\n');
+});
+server.listen(Number(process.env.PASEO_PORT), '127.0.0.1');
+`,
+  );
+  await writeFile(
+    path.join(cwd, "paseo.json"),
+    JSON.stringify({
+      scripts: {
+        web: {
+          type: "service",
+          command: "node origin-service.cjs",
+          startOn: "workspace-ready",
+        },
+      },
+    }),
+  );
+  execFileSync("git", ["add", "."], { cwd, stdio: "pipe" });
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@test.com",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-m",
+      "initial",
+    ],
+    { cwd, stdio: "pipe" },
+  );
+
+  const proxyTarget = await daemon.daemon.serviceProxy.startStandalone({
+    listenTarget: { type: "tcp", host: "127.0.0.1", port: 0 },
+  });
+  if (proxyTarget.type !== "tcp") throw new Error("Service proxy did not expose a TCP listener");
+  const workspaceId = await createWorkspace("Public service origin");
+  const workspaces = client.observeWorkspaces();
+  await workspaces.ready;
+  try {
+    await expect
+      .poll(
+        async () =>
+          (await client.listWorkspaceScripts(workspaceId)).scripts?.map((script) => ({
+            lifecycle: script.lifecycle,
+            health: script.health,
+          })),
+        { timeout: 20_000 },
+      )
+      .toEqual([{ lifecycle: "running", health: "healthy" }]);
+    const running = (await client.listWorkspaceScripts(workspaceId)).scripts?.[0];
+    const publicUrl = running?.publicProxyUrl;
+    if (!running || !publicUrl) throw new Error("Running service has no public URL");
+    const publicAddress = new URL(publicUrl);
+    expect(publicAddress.hostname.endsWith(".127-0-0-1.sslip.io")).toBe(true);
+    expect(publicAddress.port).toBe("6768");
+    expect(publicAddress.protocol).toBe("http:");
+    const publicTarget = { publicUrl, proxyPort: proxyTarget.port };
+    const initial = await requestPublicService(publicTarget);
+    expect(initial).toMatchObject({ status: 200, body: publicUrl });
+    expect(initial.processId).toMatch(/^\d+$/);
+    await openPublicServiceWebSocket(publicTarget);
+    await expect(
+      openPublicServiceWebSocket({ ...publicTarget, origin: "http://untrusted.invalid" }),
+    ).rejects.toThrow("403");
+
+    expect(
+      await client.renameBranch({ cwd, branch: "consolidate-game-card-avatar-menu" }),
+    ).toMatchObject({
+      success: true,
+      currentBranch: "consolidate-game-card-avatar-menu",
+      error: null,
+    });
+    const renamed = (await client.listWorkspaceScripts(workspaceId)).scripts?.[0];
+    expect(renamed).toMatchObject({
+      publicProxyUrl: publicUrl,
+      proxyUrl: publicUrl,
+      localProxyUrl: running.localProxyUrl,
+      terminalId: running.terminalId,
+      lifecycle: "running",
+    });
+    expect(await requestPublicService(publicTarget)).toEqual(initial);
+    await openPublicServiceWebSocket(publicTarget);
+  } finally {
+    await workspaces.release();
+  }
+}, 30_000);
+
+interface PublicServiceResponse {
+  status: number;
+  body: string;
+  processId: string;
+}
+
+interface PublicServiceTarget {
+  publicUrl: string;
+  proxyPort: number;
+}
+
+interface PublicServiceWebSocketOptions extends PublicServiceTarget {
+  origin?: string;
+}
+
+function requestPublicService({
+  publicUrl,
+  proxyPort,
+}: PublicServiceTarget): Promise<PublicServiceResponse> {
+  const address = new URL(publicUrl);
+  return new Promise((resolve, reject) => {
+    const request = http.get(
+      { hostname: "127.0.0.1", port: proxyPort, path: "/", headers: { host: address.host } },
+      (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => {
+          body += chunk;
+        });
+        response.on("end", () =>
+          resolve({
+            status: response.statusCode ?? 0,
+            body,
+            processId: String(response.headers["x-service-process"] ?? ""),
+          }),
+        );
+        response.on("error", reject);
+      },
+    );
+    request.setTimeout(5_000, () => request.destroy(new Error("Public service request timed out")));
+    request.on("error", reject);
+  });
+}
+
+function openPublicServiceWebSocket({
+  publicUrl,
+  proxyPort,
+  origin,
+}: PublicServiceWebSocketOptions): Promise<void> {
+  const address = new URL(publicUrl);
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${proxyPort}/_next/hmr`, {
+      headers: { host: address.host },
+      origin: origin ?? address.origin,
+      handshakeTimeout: 5_000,
+    });
+    socket.once("open", () => {
+      socket.terminate();
+      resolve();
+    });
+    socket.once("error", reject);
+  });
+}
 
 test("SDK creates a command terminal and sends literal input and key tokens", async () => {
   const workspaceId = await createWorkspace("Input");

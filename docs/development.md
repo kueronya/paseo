@@ -452,7 +452,7 @@ Every `scripts` entry with `"type": "service"` receives these environment variab
 | `PASEO_PORT`                | Self alias for `PASEO_SERVICE_<SELF>_PORT`.                                                                               |
 | `HOST`                      | Bind host for the service process.                                                                                        |
 
-Service proxy hostnames use the double-dash shape: `web--feature-auth--project.localhost` or, on the default branch, `web--project.localhost`. Optional public aliases use the same leftmost label under the configured public base host.
+Service hostname rules and public aliases are documented in [Service Proxy](service-proxy.md#how-it-works).
 
 Service quick links are paths under the route selected in the Scripts menu. Without configured links,
 the app keeps the existing root open action. Configured links replace that action, so include `/`
