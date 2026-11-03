@@ -1,10 +1,16 @@
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { createDaemonTestContext, type DaemonTestContext } from "../test-utils/index.js";
-import type { SessionOutboundMessage } from "../messages.js";
+import {
+  createDaemonTestContext,
+  DaemonClient,
+  type DaemonTestContext,
+} from "../test-utils/index.js";
+import { createTestAgentClients } from "../test-utils/fake-agent-client.js";
+import type { QueuedAgentMessage, SessionOutboundMessage } from "../messages.js";
 
 function tmpCwd(): string {
   return mkdtempSync(path.join(tmpdir(), "daemon-e2e-"));
@@ -132,6 +138,174 @@ describe("daemon E2E - persistence", () => {
     }
   }, 30_000);
 });
+
+test("durable queue synchronizes clients, admits one concurrent steer, and survives daemon restart", async () => {
+  const root = path.resolve(mkdtempSync(path.join(tmpdir(), "paseo-durable-queue-")));
+  const tempRoot = path.resolve(tmpdir());
+  if (path.dirname(root) !== tempRoot || !path.basename(root).startsWith("paseo-durable-queue-")) {
+    throw new Error(`Refusing unexpected test directory: ${root}`);
+  }
+  const cwd = path.join(root, "workspace");
+  const staticDir = path.join(root, "static");
+  mkdirSync(cwd);
+  mkdirSync(staticDir);
+  const finish = Promise.withResolvers<void>();
+  const startedPrompts: string[] = [];
+  const steeredPrompts: string[] = [];
+  let interrupts = 0;
+  let context: DaemonTestContext | null = null;
+  let observer: DaemonClient | null = null;
+  let unsubscribeObserver: (() => void) | null = null;
+  const failures: unknown[] = [];
+  const clients = () =>
+    createTestAgentClients({
+      beforeTurnComplete: () => finish.promise,
+      onStartTurn: (prompt) => {
+        startedPrompts.push(String(prompt));
+      },
+      steerActiveTurn: async (prompt) => {
+        steeredPrompts.push(String(prompt));
+        return { status: "accepted" };
+      },
+      onInterrupt: () => {
+        interrupts += 1;
+      },
+    });
+  try {
+    context = await createDaemonTestContext({
+      paseoHomeRoot: root,
+      staticDir,
+      cleanup: false,
+      agentClients: clients(),
+    });
+    expect(context.client.supportsDurableAgentQueue()).toBe(true);
+    const agent = await context.client.createAgent({
+      provider: "codex",
+      cwd,
+      title: "Durable queue",
+      modeId: "full-access",
+    });
+    await context.client.sendAgentMessage(agent.id, "Keep working on the main task");
+    const running = await context.client.waitForAgentUpsert(
+      agent.id,
+      (snapshot) => snapshot.status === "running",
+      5_000,
+    );
+    const originalTurnId = running.activeTurn?.turnId;
+    expect(originalTurnId).toBeTruthy();
+
+    observer = new DaemonClient({
+      url: `ws://127.0.0.1:${context.daemon.port}/ws`,
+      appVersion: "0.13.2",
+      reconnect: { enabled: false },
+    });
+    const updates: QueuedAgentMessage[][] = [];
+    unsubscribeObserver = observer.subscribeRawMessages((message) => {
+      if (
+        message.type === "agent_update" &&
+        message.payload.kind === "upsert" &&
+        message.payload.agent.id === agent.id
+      ) {
+        updates.push(message.payload.agent.promptQueue ?? []);
+      }
+    });
+    await observer.connect();
+    await observer.fetchAgents({ subscribe: {} });
+    const queued: QueuedAgentMessage = {
+      id: "queued-steer",
+      text: "Adjust the current approach",
+      createdAt: new Date().toISOString(),
+      status: "queued",
+      error: null,
+    };
+    const admitted = await context.client.mutateAgentQueue(agent.id, {
+      kind: "enqueue",
+      message: queued,
+    });
+    expect(admitted).toEqual([queued]);
+    await expect
+      .poll(() => updates.at(-1)?.map((message) => message.id), { timeout: 5_000 })
+      .toEqual([queued.id]);
+
+    const promotions = await Promise.allSettled([
+      context.client.mutateAgentQueue(agent.id, {
+        kind: "send",
+        messageId: queued.id,
+        behavior: "steer",
+      }),
+      observer.mutateAgentQueue(agent.id, {
+        kind: "send",
+        messageId: queued.id,
+        behavior: "steer",
+      }),
+    ]);
+    expect(promotions.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(promotions.filter((result) => result.status === "rejected")).toHaveLength(1);
+    expect(steeredPrompts).toEqual([queued.text]);
+    expect(startedPrompts).toEqual(["Keep working on the main task"]);
+    expect(interrupts).toBe(0);
+    expect((await observer.fetchAgent({ agentId: agent.id }))?.agent.activeTurn?.turnId).toBe(
+      originalTurnId,
+    );
+    await expect.poll(() => updates.at(-1), { timeout: 5_000 }).toEqual([]);
+
+    const remaining: QueuedAgentMessage = {
+      id: "after-restart",
+      text: "Run the final review",
+      createdAt: new Date().toISOString(),
+      status: "queued",
+      error: null,
+    };
+    await observer.mutateAgentQueue(agent.id, { kind: "enqueue", message: remaining });
+    await expect
+      .poll(() => updates.at(-1)?.map((message) => message.id), { timeout: 5_000 })
+      .toEqual([remaining.id]);
+    unsubscribeObserver();
+    unsubscribeObserver = null;
+    await observer.close();
+    observer = null;
+    await context.cleanup();
+    context = null;
+
+    context = await createDaemonTestContext({
+      paseoHomeRoot: root,
+      staticDir,
+      cleanup: false,
+      agentClients: clients(),
+    });
+    const restored = await context.client.fetchAgent({ agentId: agent.id });
+    expect(restored?.agent.status).toBe("closed");
+    expect(restored?.agent.promptQueue).toEqual([remaining]);
+    expect(steeredPrompts).toEqual([queued.text]);
+    expect(startedPrompts).toEqual(["Keep working on the main task"]);
+    expect(
+      await context.client.mutateAgentQueue(agent.id, { kind: "remove", messageId: remaining.id }),
+    ).toEqual([]);
+  } catch (error) {
+    failures.push(error);
+  } finally {
+    try {
+      unsubscribeObserver?.();
+      await observer?.close();
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      await context?.cleanup();
+    } catch (error) {
+      failures.push(error);
+    }
+    finish.resolve();
+    try {
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1)
+    throw new AggregateError(failures, "Durable queue test and cleanup failed");
+}, 30_000);
 
 function extractAssistantText(queue: SessionOutboundMessage[], agentId: string): string {
   const parts: string[] = [];

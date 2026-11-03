@@ -96,6 +96,20 @@ older cancellation from settling a newer turn. If interruption is rejected or ti
 keeps its active foreground turn and replacement, reload, rewind, and Stop report the failure.
 Accepting new work after an ambiguous interruption would create a split-brain session.
 
+## Human message queue
+
+The daemon owns the queue shared by connected clients. Closing the app does not cancel
+queued work. Automatic dispatch waits for a loaded, idle agent without pending permissions;
+it does not open a closed provider session. A manual send chooses steer or interrupt
+independently of the composer's default send behavior.
+
+Persist admission before clearing the draft. Persist the dispatch claim before calling the
+provider. A crash between provider acceptance and local acknowledgment leaves the outcome
+unknown: retain the message as failed and require the user to inspect the conversation before
+queuing it again. Never retry an uncertain dispatch automatically.
+
+This queue is separate from the short agent-to-agent coalescing window described below.
+
 ## Relationships
 
 Agents can launch other agents via the agent-scoped `create_agent` MCP tool. Agent-scoped creation is always asynchronous and always stamps `paseo.parent-agent-id`, pointing back at the caller. Omit `workspaceId` to use the caller's workspace, or pass an existing workspace ID returned by `create_workspace`. Placement never changes parentage.

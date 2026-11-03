@@ -122,3 +122,13 @@ export function applySlashCommandReplacement(input: ApplySlashCommandReplacement
   const replacement = `${before}/${input.commandName}${after}`;
   return input.command.end === input.text.length ? `${replacement} ` : replacement;
 }
+
+export function commitProviderSlashCommand(input: {
+  text: string;
+  command: SlashCommandRange | null;
+  commandName: string;
+  onCommit?: (name: string, remainingText: string) => boolean;
+}): boolean {
+  if (!input.onCommit || input.command?.position !== "start") return false;
+  return input.onCommit(input.commandName, input.text.slice(input.command.end).trimStart());
+}

@@ -8,9 +8,15 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { useStore } from "zustand";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { QueuedPromptList, type QueuedPromptAction } from "./prompt-queue";
+import { AgentGoalAttachment } from "@/agent-goals/track";
+import { ComposerModeProvider, useComposerModes, type ComposerMode } from "./modes";
+import { PLAN_MODE_FEATURE_ID } from "@/agent-controls/policy";
+import { AgentGoalEditor } from "@/agent-goals/editor";
+import { useMutation } from "@tanstack/react-query";
+import { splitComposerAttachmentsForSubmit } from "./attachments/submit";
 import {
   View,
-  Pressable,
   Text,
   StyleSheet as RNStyleSheet,
   type PressableStateCallbackType,
@@ -35,9 +41,7 @@ import { usePanelStore } from "@/stores/panel-store";
 import { useHasFinePointer } from "@/hooks/use-fine-pointer";
 import { useShallow } from "zustand/shallow";
 import {
-  ArrowUp,
   Square,
-  Pencil,
   AudioLines,
   CircleDot,
   FileText,
@@ -45,6 +49,7 @@ import {
   Image as ImageIcon,
   ClipboardPaste,
   Paperclip,
+  Target,
 } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import { FOOTER_HEIGHT } from "@/constants/layout";
@@ -76,20 +81,21 @@ import { encodeImages } from "@/utils/encode-images";
 import { focusWithRetries } from "@/utils/web-focus";
 import {
   cancelComposerAgent,
+  mutateLocalComposerQueue,
   dispatchComposerAgentMessage,
-  editQueuedComposerMessage,
   findForgeItemByOption,
   isAttachmentSelectedForForgeItem,
   openComposerAttachment,
   pickAndPersistImages,
   queueComposerMessage,
+  prepareComposerQueueAdmission,
   removeComposerAttachmentAtIndex,
   sendQueuedComposerMessageNow,
   toggleForgeAttachmentFromPicker,
   uploadFileAttachments,
   type AttachmentPersister,
   type QueueWriter,
-  type QueuedComposerMessage,
+  type ComposerQueueAdmission,
 } from "@/composer/actions";
 import { useVoiceOptional } from "@/contexts/voice-context";
 import { useToast } from "@/contexts/toast-context";
@@ -130,6 +136,7 @@ import { RenderProfile } from "@/utils/render-profiler";
 import { AfterPaintPublication } from "@/composer/after-paint-publication";
 import { isWeb, isNative } from "@/constants/platform";
 import type { ForgeSearchItem } from "@getpaseo/protocol/messages";
+import { generateMessageId } from "@/types/stream";
 import type {
   AttachmentMetadata,
   ComposerAttachment,
@@ -182,7 +189,7 @@ const composerImageAttachmentPersister: Pick<
   persistFromFileUri: persistAttachmentFromFileUri,
 };
 
-type QueuedMessage = QueuedComposerMessage;
+type QueuedMessage = import("./actions").QueuedComposerMessage;
 
 type AttachmentListUpdater =
   | UserComposerAttachment[]
@@ -367,34 +374,6 @@ function renderAttachmentTray(args: RenderAttachmentTrayArgs): ReactElement | nu
             subtitle={getFileTypeLabel(file.fileName) ?? ""}
           />
         </AttachmentFrame>
-      ))}
-    </View>
-  );
-}
-
-interface RenderQueueTrackArgs {
-  queuedMessages: readonly QueuedMessage[];
-  handleEditQueuedMessage: (id: string) => void;
-  handleSendQueuedNow: (id: string) => Promise<void>;
-  editLabel: string;
-  sendNowLabel: string;
-}
-
-function renderQueueTrack(args: RenderQueueTrackArgs): ReactElement | null {
-  const { queuedMessages, handleEditQueuedMessage, handleSendQueuedNow, editLabel, sendNowLabel } =
-    args;
-  if (queuedMessages.length === 0) return null;
-  return (
-    <View style={styles.queueTrack}>
-      {queuedMessages.map((item) => (
-        <QueuedMessageRow
-          key={item.id}
-          item={item}
-          onEdit={handleEditQueuedMessage}
-          onSendNow={handleSendQueuedNow}
-          editLabel={editLabel}
-          sendNowLabel={sendNowLabel}
-        />
       ))}
     </View>
   );
@@ -660,54 +639,6 @@ function resolveMessageInputPassthroughAction(
     default:
       return null;
   }
-}
-
-interface QueuedMessageRowProps {
-  item: QueuedMessage;
-  onEdit: (id: string) => void;
-  onSendNow: (id: string) => void;
-  editLabel: string;
-  sendNowLabel: string;
-}
-
-function QueuedMessageRow({
-  item,
-  onEdit,
-  onSendNow,
-  editLabel,
-  sendNowLabel,
-}: QueuedMessageRowProps) {
-  const handleEdit = useCallback(() => {
-    onEdit(item.id);
-  }, [onEdit, item.id]);
-  const handleSendNow = useCallback(() => {
-    onSendNow(item.id);
-  }, [onSendNow, item.id]);
-  return (
-    <View style={styles.queueItem}>
-      <Text style={styles.queueText} numberOfLines={2} ellipsizeMode="tail">
-        {item.text}
-      </Text>
-      <View style={styles.queueActions}>
-        <Pressable
-          onPress={handleEdit}
-          style={styles.queueActionButton}
-          accessibilityLabel={editLabel}
-          accessibilityRole="button"
-        >
-          <ThemedPencil size={ICON_SIZE.sm} uniProps={iconForegroundMapping} />
-        </Pressable>
-        <Pressable
-          onPress={handleSendNow}
-          style={[styles.queueActionButton, styles.queueSendButton]}
-          accessibilityLabel={sendNowLabel}
-          accessibilityRole="button"
-        >
-          <ThemedArrowUp size={ICON_SIZE.sm} uniProps={iconAccentForegroundMapping} />
-        </Pressable>
-      </View>
-    </View>
-  );
 }
 
 interface ImageAttachmentPillProps {
@@ -1300,11 +1231,40 @@ function ComposerContentImpl({
   const { settings: appSettings } = useAppSettings();
 
   const agentState = useSessionStore(useShallow(buildAgentStateSelector(serverId, agentId)));
+  const { goal, canControlGoal, goalAgentProvider, agentFeatures } = useSessionStore(
+    useShallow((state) => {
+      const session = state.sessions[serverId];
+      const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+      return {
+        goal: agent?.goal ?? null,
+        goalAgentProvider: agent?.provider ?? null,
+        agentFeatures: agent?.features,
+        canControlGoal:
+          session?.serverInfo?.features?.agentGoals === true &&
+          agent?.capabilities?.supportsGoalControl === true,
+      };
+    }),
+  );
+  const { isActiveComposer } = useComposerKeyboardScope();
+  const [isGoalEditorOpen, setIsGoalEditorOpen] = useState(false);
+  const openGoalEditor = useCallback(() => setIsGoalEditorOpen(true), []);
+  useEffect(() => {
+    setIsGoalEditorOpen(false);
+  }, [serverId, agentId, isActiveComposer]);
 
   const queuedMessagesRaw = useSessionStore((state) =>
     state.sessions[serverId]?.queuedMessages?.get(agentId),
   );
   const queuedMessages = queuedMessagesRaw ?? EMPTY_ARRAY;
+  const daemonQueuedMessages = useSessionStore((state) => {
+    const session = state.sessions[serverId];
+    const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+    return agent?.promptQueue;
+  });
+  // COMPAT(localPromptQueueUpgrade): added in v0.13.3, remove after 2027-04-28 once the daemon floor supports durableAgentQueue.
+  // Finish a pre-upgrade client queue before changing its admission and dispatch owner.
+  const usesDaemonQueue =
+    client?.supportsDurableAgentQueue() === true && queuedMessages.length === 0;
 
   const setQueuedMessages = useSessionStore((state) => state.setQueuedMessages);
 
@@ -1377,13 +1337,45 @@ function ComposerContentImpl({
   const autocompleteRef = useRef<ComposerAutocompleteHandle>(null);
   const recall = useMemo(() => new ComposerRecall(), []);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isQueueing, setIsQueueing] = useState(false);
+  const pendingQueueAdmission = useRef<ComposerQueueAdmission | null>(null);
   const [pendingFiles, setPendingFiles] = useState<PendingFileAttachment[]>([]);
   const nextPendingFileId = useRef(0);
   const isUploadingFile = pendingFiles.length > 0;
   const [pendingNativeImagePastes, setPendingNativeImagePastes] = useState(0);
   const editingSession = useComposerEditingSession(inputMode, providedEditingSession);
+  const provider = agentControls?.selectedProvider ?? goalAgentProvider;
+  const goalTarget = `${serverId}:${agentId}:${provider}`;
   const isFullscreen = useComposerFullscreen(editingSession);
   const [sendError, setSendError] = useState<string | null>(null);
+  const planFeature = (agentControls?.features ?? agentFeatures)?.find(
+    (feature) => feature.id === PLAN_MODE_FEATURE_ID && feature.type === "toggle",
+  );
+  const setPlanEnabled = useCallback(
+    async (enabled: boolean) => {
+      if (!planFeature) return;
+      if (agentControls) {
+        agentControls.onSetFeature?.(PLAN_MODE_FEATURE_ID, enabled);
+        return;
+      }
+      if (!client) throw new Error(t("workspace.terminal.hostDisconnected"));
+      await client.setAgentFeature(agentId, PLAN_MODE_FEATURE_ID, enabled);
+    },
+    [agentControls, agentId, client, planFeature, t],
+  );
+  const composerModes = useComposerModes({
+    session: editingSession,
+    provider: inputMode === "chat" ? provider : null,
+    planEnabled: planFeature?.value === true,
+    setPlanEnabled,
+    onError: setSendError,
+  });
+  const {
+    mode: composerMode,
+    select: selectComposerMode,
+    isPending: isModeChanging,
+  } = composerModes;
+  const isGoalInput = composerMode === "goal";
   const [isMessageInputFocused, setIsMessageInputFocused] = useState(false);
   const [isGithubPickerOpen, setIsGithubPickerOpen] = useState(false);
   const [githubSearchQuery, setGithubSearchQuery] = useState("");
@@ -1403,7 +1395,6 @@ function ComposerContentImpl({
     workspaceId,
     agentId,
   });
-  const isComposerLocked = resolveIsComposerLocked(submitBehavior, isSubmitLoading);
   const keyboardHandlerIdRef = useRef(
     `message-input:${serverId}:${agentId}:${Math.random().toString(36).slice(2)}`,
   );
@@ -1418,6 +1409,66 @@ function ComposerContentImpl({
     },
     [onChangeText],
   );
+
+  const changeComposerMode = useCallback(
+    (next: ComposerMode | null) => {
+      selectComposerMode(next);
+      setSendError(null);
+      messageInputRef.current?.focus();
+    },
+    [selectComposerMode],
+  );
+  const leaveComposerMode = useCallback(() => changeComposerMode(null), [changeComposerMode]);
+  const commitProviderSlashCommand = useCallback(
+    (name: string, remainingText: string): boolean => {
+      if ((name !== "goal" && name !== "plan") || inputMode !== "chat" || !provider) return false;
+      if (name === "goal" && !canControlGoal && commandDraft === undefined) return false;
+      if (name === "plan" && !planFeature) return false;
+      selectComposerMode(name);
+      replaceUserInput(remainingText);
+      setSendError(null);
+      return true;
+    },
+    [
+      canControlGoal,
+      commandDraft,
+      inputMode,
+      planFeature,
+      provider,
+      replaceUserInput,
+      selectComposerMode,
+    ],
+  );
+  const goalSubmission = useMutation({
+    mutationFn: async (submission: {
+      objective: string;
+      target: string;
+      session: ComposerEditingSession;
+      clear: typeof clearDraft;
+    }) => {
+      if (onSubmitMessage) {
+        await onSubmitMessage({ text: `/goal ${submission.objective}`, attachments: [], cwd });
+        return;
+      }
+      if (!client) throw new Error(t("workspace.terminal.hostDisconnected"));
+      await client.setAgentGoal(agentId, { objective: submission.objective, status: "active" });
+    },
+    onSuccess: (_data, submission) => {
+      submission.clear("sent");
+      submission.session.setMode(null);
+      if (submission.target === goalTarget) replaceUserInput("");
+    },
+    onError: (error, submission) => {
+      if (submission.target === goalTarget) setSendError(error.message);
+    },
+  });
+  const { mutate: submitGoal } = goalSubmission;
+  const isGoalSubmitting = goalSubmission.isPending;
+  const isComposerLocked =
+    resolveIsComposerLocked(submitBehavior, isSubmitLoading) ||
+    isQueueing ||
+    isGoalSubmitting ||
+    isModeChanging;
 
   const runClientSlashCommand = useCallback(
     (command: ClientSlashCommand): boolean => {
@@ -1629,19 +1680,45 @@ function ComposerContentImpl({
   );
 
   const queueMessage = useCallback(
-    (queuedMessage: string, queuedAttachments: ComposerAttachment[]) => {
-      const result = queueComposerMessage({
-        agentId,
-        text: queuedMessage,
-        attachments: queuedAttachments,
-        queue: queueWriter,
-      });
-      if (!result.queued) return;
-
-      replaceUserInput("");
-      setSelectedAttachments([]);
-      resetSuppression();
-      clearSentAttachments(queuedAttachments);
+    async (queuedMessage: string, queuedAttachments: ComposerAttachment[]) => {
+      setIsQueueing(true);
+      setSendError(null);
+      try {
+        if (usesDaemonQueue && client) {
+          const split = splitComposerAttachmentsForSubmit(queuedAttachments);
+          const images = await encodeImages(split.images);
+          const admission = prepareComposerQueueAdmission({
+            previous: pendingQueueAdmission.current,
+            targetKey: `${serverId}:${agentId}`,
+            content: { text: queuedMessage, images, attachments: split.attachments },
+            createIdentity: () => ({
+              id: generateMessageId(),
+              createdAt: new Date().toISOString(),
+            }),
+          });
+          pendingQueueAdmission.current = admission;
+          await client.mutateAgentQueue(agentId, { kind: "enqueue", message: admission.message });
+          pendingQueueAdmission.current = null;
+        } else {
+          // COMPAT(localPromptQueue): added in v0.13.3, remove after 2027-04-28 once the daemon floor supports durableAgentQueue.
+          const result = queueComposerMessage({
+            agentId,
+            text: queuedMessage,
+            attachments: queuedAttachments,
+            queue: queueWriter,
+          });
+          if (!result.queued) return;
+        }
+        replaceUserInput("");
+        setSelectedAttachments([]);
+        resetSuppression();
+        clearSentAttachments(queuedAttachments);
+      } catch (error) {
+        setSendError(error instanceof Error ? error.message : t("composer.errors.failedToSend"));
+        throw error;
+      } finally {
+        setIsQueueing(false);
+      }
     },
     [
       agentId,
@@ -1650,6 +1727,10 @@ function ComposerContentImpl({
       resetSuppression,
       setSelectedAttachments,
       replaceUserInput,
+      client,
+      usesDaemonQueue,
+      serverId,
+      t,
     ],
   );
 
@@ -1670,9 +1751,8 @@ function ComposerContentImpl({
         // Parent-managed submits are still valid submit paths even when the
         // transport is disconnected, because the parent decides the failure mode.
         canSubmit: Boolean(sendAgentMessageRef.current || onSubmitMessageRef.current),
-        queueMessage: ({ message: queuedText, attachments: queuedAttachments }) => {
-          queueMessage(queuedText, queuedAttachments);
-        },
+        queueMessage: ({ message: queuedText, attachments: queuedAttachments }) =>
+          queueMessage(queuedText, queuedAttachments),
         submitMessage: async ({ message: submitText, attachments: submitAttachments }) => {
           if (submitBehavior !== "preserve-and-lock") {
             beginSubmit(submitAttachments);
@@ -1714,6 +1794,23 @@ function ComposerContentImpl({
 
   const handleSubmit = useCallback(
     (payload: MessagePayload) => {
+      const bareCommand = payload.text.trim();
+      if (
+        (bareCommand === "/goal" || bareCommand === "/plan") &&
+        commitProviderSlashCommand(bareCommand.slice(1), "")
+      )
+        return;
+      if (isGoalInput) {
+        const objective = payload.text.trim();
+        if (!objective || isGoalSubmitting) return;
+        if (selectedAttachments.length > 0) {
+          setSendError(t("agentGoals.textOnly"));
+          return;
+        }
+        setSendError(null);
+        submitGoal({ objective, target: goalTarget, session: editingSession, clear: clearDraft });
+        return;
+      }
       const outgoingAttachments = buildOutgoingAttachments(attachments);
       const clientSlashCommand = resolveClientSlashCommand({
         text: payload.text,
@@ -1728,7 +1825,6 @@ function ComposerContentImpl({
         commands: pluginClientSlashCommands,
       });
       if (pluginSlashCommand && runPluginClientSlashCommand(pluginSlashCommand)) return;
-
       if (blurOnSubmit) {
         messageInputRef.current?.blur();
       }
@@ -1742,6 +1838,15 @@ function ComposerContentImpl({
       pluginClientSlashCommands,
       runPluginClientSlashCommand,
       sendMessageWithContent,
+      isGoalInput,
+      isGoalSubmitting,
+      selectedAttachments,
+      submitGoal,
+      goalTarget,
+      editingSession,
+      clearDraft,
+      commitProviderSlashCommand,
+      t,
     ],
   );
 
@@ -1932,37 +2037,29 @@ function ComposerContentImpl({
     });
   }, [agentId, hasAgent, isConnected, serverId, voice]);
 
-  const handleEditQueuedMessage = useCallback(
-    (id: string) => {
-      const result = editQueuedComposerMessage({
-        agentId,
-        messageId: id,
-        queue: queueWriter,
-      });
-      if (!result) return;
-      replaceUserInput(result.text);
-      setSelectedAttachments(result.attachments);
-    },
-    [agentId, queueWriter, replaceUserInput, setSelectedAttachments],
-  );
-
-  const handleSendQueuedNow = useCallback(
-    async (id: string) => {
-      if (!sendAgentMessageRef.current && !onSubmitMessageRef.current) return;
-      // Reuse the regular send path; server-side send atomically interrupts any active run.
+  const handleQueuedPromptAction = useCallback(
+    async (action: QueuedPromptAction) => {
+      if (usesDaemonQueue && client) {
+        await client.mutateAgentQueue(agentId, action);
+        return;
+      }
+      if (action.kind !== "send") {
+        mutateLocalComposerQueue({ agentId, mutation: action, queue: queueWriter });
+        return;
+      }
+      const send = sendAgentMessageRef.current;
+      if (!send) throw new Error(t("workspace.terminal.hostDisconnected"));
       const result = await sendQueuedComposerMessageNow({
         agentId,
-        messageId: id,
+        messageId: action.messageId,
         queue: queueWriter,
         submitMessage: ({ text, attachments: queuedAttachments }) =>
-          submitMessage(text, queuedAttachments),
+          send(agentId, text, queuedAttachments, action.behavior),
         failedToSendMessage: t("composer.errors.failedToSend"),
       });
-      if (result.status === "failed") {
-        setSendError(result.errorMessage);
-      }
+      if (result.status === "failed") throw new Error(result.errorMessage);
     },
-    [agentId, queueWriter, submitMessage, t],
+    [agentId, queueWriter, client, usesDaemonQueue, t],
   );
 
   const handleQueue = useCallback(
@@ -1981,7 +2078,7 @@ function ComposerContentImpl({
         commands: pluginClientSlashCommands,
       });
       if (pluginSlashCommand && runPluginClientSlashCommand(pluginSlashCommand)) return;
-      queueMessage(payload.text, outgoingAttachments);
+      void queueMessage(payload.text, outgoingAttachments).catch(() => undefined);
     },
     [
       attachments,
@@ -1999,6 +2096,12 @@ function ComposerContentImpl({
   const handleCommandKeyPress = useCallback(
     (event: ComposerKeyPressEvent) => {
       if (autocompleteRef.current?.onKeyPress(event)) return true;
+      const leaveEmptyGoal = event.key === "Backspace" && event.input.text.length === 0;
+      if (composerMode && (event.key === "Escape" || leaveEmptyGoal)) {
+        event.preventDefault();
+        leaveComposerMode();
+        return true;
+      }
       const recalledText = recall.handleKeyPress(event, () =>
         selectAgentSentMessages(useSessionStore.getState().sessions[serverId], agentId),
       );
@@ -2007,7 +2110,7 @@ function ComposerContentImpl({
       replaceUserInput(recalledText);
       return true;
     },
-    [agentId, recall, replaceUserInput, serverId],
+    [agentId, recall, replaceUserInput, serverId, composerMode, leaveComposerMode],
   );
 
   const cancelButtonStyle = useMemo(
@@ -2198,13 +2301,25 @@ function ComposerContentImpl({
         },
       },
     );
+    if (canControlGoal && inputMode === "chat") {
+      items.push({
+        id: "goal",
+        label: t(goal ? "agentGoals.edit" : "agentGoals.set"),
+        icon: <ThemedTarget size={ICON_SIZE.md} uniProps={iconForegroundMutedMapping} />,
+        onSelect: openGoalEditor,
+      });
+    }
     return items;
   }, [
+    canControlGoal,
     forgePresentation,
+    goal,
     handlePasteImage,
     handlePickFile,
     handlePickImage,
     pluginAttachments.menuItems,
+    inputMode,
+    openGoalEditor,
     t,
   ]);
 
@@ -2223,18 +2338,36 @@ function ComposerContentImpl({
     [attachments, setSelectedAttachments, setGithubSearchQuery, setIsGithubPickerOpen],
   );
 
-  const leftContent = useMemo(
-    () =>
-      renderLeftContent({
-        agentControls,
-        agentId,
-        serverId,
-        focusInput,
-        isCompactLayout,
-        showAgentControls: mode.showAgentControls,
-      }),
-    [agentControls, agentId, focusInput, isCompactLayout, mode.showAgentControls, serverId],
-  );
+  const leftContent = useMemo(() => {
+    const controls = renderLeftContent({
+      agentControls,
+      agentId,
+      serverId,
+      focusInput,
+      isCompactLayout,
+      showAgentControls: mode.showAgentControls,
+    });
+    return (
+      <ComposerModeProvider
+        mode={composerMode}
+        select={changeComposerMode}
+        disabled={isGoalSubmitting || isModeChanging}
+      >
+        {controls}
+      </ComposerModeProvider>
+    );
+  }, [
+    agentControls,
+    agentId,
+    focusInput,
+    isCompactLayout,
+    mode.showAgentControls,
+    serverId,
+    composerMode,
+    isGoalSubmitting,
+    isModeChanging,
+    changeComposerMode,
+  ]);
 
   const handleAttachButtonRef = useCallback((node: View | null) => {
     attachButtonRef.current = node;
@@ -2350,16 +2483,53 @@ function ComposerContentImpl({
     ],
   );
 
-  const queueList = useMemo(
+  const queuePresentation = useMemo(() => {
+    if (usesDaemonQueue) return daemonQueuedMessages ?? [];
+    return queuedMessages.map((message) => ({
+      id: message.id,
+      text: message.text,
+      status: "queued" as const,
+      error: null,
+    }));
+  }, [daemonQueuedMessages, queuedMessages, usesDaemonQueue]);
+  const attachedContent = useMemo(
     () =>
-      renderQueueTrack({
-        queuedMessages,
-        handleEditQueuedMessage,
-        handleSendQueuedNow,
-        editLabel: t("composer.attachments.editQueuedMessage"),
-        sendNowLabel: t("composer.attachments.sendQueuedMessageNow"),
-      }),
-    [handleEditQueuedMessage, handleSendQueuedNow, queuedMessages, t],
+      inputMode === "chat" && (queuePresentation.length > 0 || goal !== null) ? (
+        <View style={styles.attachedContent} testID="composer-attached-content">
+          <QueuedPromptList
+            messages={queuePresentation}
+            onAction={handleQueuedPromptAction}
+            isActive={isActiveComposer && !isFullscreen}
+          />
+          {goal !== null ? (
+            <View style={queuePresentation.length > 0 ? styles.goalDivider : undefined}>
+              <AgentGoalAttachment
+                serverId={serverId}
+                agentId={agentId}
+                goal={goal}
+                canControl={canControlGoal}
+                client={client}
+                disabled={!isConnected}
+                onEdit={openGoalEditor}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null,
+    [
+      inputMode,
+      queuePresentation,
+      goal,
+      handleQueuedPromptAction,
+      isActiveComposer,
+      isFullscreen,
+      serverId,
+      agentId,
+      canControlGoal,
+      client,
+      isConnected,
+      openGoalEditor,
+    ],
   );
 
   const autocompleteConfiguration = useMemo(
@@ -2370,6 +2540,8 @@ function ComposerContentImpl({
       draft: commandDraft,
       canExecuteClientSlashCommand: buildOutgoingAttachments(attachments).length === 0,
       onClientSlashCommand: runClientSlashCommand,
+      onProviderSlashCommand: commitProviderSlashCommand,
+      planModeAvailable: planFeature !== undefined,
       pluginClientSlashCommands,
     }),
     [
@@ -2380,12 +2552,20 @@ function ComposerContentImpl({
       buildOutgoingAttachments,
       attachments,
       runClientSlashCommand,
+      commitProviderSlashCommand,
+      planFeature,
       pluginClientSlashCommands,
     ],
   );
 
   const isSubmitLoadingVisible =
-    isProcessing || isSubmitLoading || isUploadingFile || pendingNativeImagePastes > 0;
+    isProcessing ||
+    isGoalSubmitting ||
+    isModeChanging ||
+    isQueueing ||
+    isSubmitLoading ||
+    isUploadingFile ||
+    pendingNativeImagePastes > 0;
   const isSubmitDisabled =
     isSubmitLoadingVisible || (waitForForgeAutoAttachOnSubmit && isForgeResolving);
 
@@ -2429,6 +2609,16 @@ function ComposerContentImpl({
         focusMessageInputForKeyboardAction={focusMessageInputForKeyboardAction}
         isMessageInputFocused={isMessageInputFocused}
       />
+      <AgentGoalEditor
+        serverId={serverId}
+        agentId={agentId}
+        goal={goal}
+        canControl={canControlGoal}
+        client={client}
+        disabled={!isConnected}
+        open={isGoalEditorOpen && isActiveComposer && !isFullscreen}
+        onOpenChange={setIsGoalEditorOpen}
+      />
       <View
         style={
           isFullscreen ? animatedStaticStyles.fullscreenContainer : animatedStaticStyles.container
@@ -2438,7 +2628,6 @@ function ComposerContentImpl({
         {/* Input area */}
         <View style={inputAreaContainerStyle}>
           <View style={inputAreaContentStyle}>
-            {isFullscreen ? null : queueList}
             {!isFullscreen && sendErrorNode}
 
             <ComposerAutocompleteBinding
@@ -2468,13 +2657,13 @@ function ComposerContentImpl({
                   onChangeText={setUserInput}
                   onSubmit={handleSubmit}
                   hasExternalContent={hasExternalContent}
-                  allowEmptySubmit={allowEmptySubmit}
+                  allowEmptySubmit={allowEmptySubmit && !isGoalInput}
                   submitButtonAccessibilityLabel={submitButtonAccessibilityLabel}
                   submitButtonTestID={submitButtonTestID}
                   submitIcon={submitIcon}
                   isSubmitDisabled={isSubmitDisabled}
                   isSubmitLoading={isSubmitLoadingVisible}
-                  preserveHeightOnSubmit={submitBehavior === "preserve-and-lock"}
+                  preserveHeightOnSubmit={isGoalInput || submitBehavior === "preserve-and-lock"}
                   attachments={selectedAttachments}
                   cwd={cwd}
                   attachmentMenuItems={attachmentMenuItems}
@@ -2483,10 +2672,18 @@ function ComposerContentImpl({
                   onPasteImages={handleNativePasteImages}
                   client={client}
                   isReadyForDictation={isDictationReady}
-                  placeholder={messagePlaceholder}
+                  placeholder={
+                    composerMode
+                      ? t(
+                          composerMode === "goal"
+                            ? "agentGoals.placeholder"
+                            : "composerModes.placeholder",
+                        )
+                      : messagePlaceholder
+                  }
                   autoFocus={messageInputAutoFocus}
                   autoFocusKey={`${serverId}:${agentId}:${autoFocusKey ?? ""}`}
-                  disabled={isSubmitLoading}
+                  disabled={isSubmitLoading || isQueueing || isGoalSubmitting || isModeChanging}
                   leftContent={leftContent}
                   beforeVoiceContent={beforeVoiceContent}
                   rightContent={rightContent}
@@ -2494,9 +2691,9 @@ function ComposerContentImpl({
                   voiceServerId={serverId}
                   voiceAgentId={agentId}
                   isAgentRunning={isAgentRunning}
-                  defaultSendBehavior={activeSendBehavior}
+                  defaultSendBehavior={isGoalInput ? "steer" : activeSendBehavior}
                   sendShortcut={appSettings.sendShortcut}
-                  onQueue={handleQueue}
+                  onQueue={isGoalInput ? handleSubmit : handleQueue}
                   onSubmitLoadingPress={submitLoadingPressHandler}
                   onKeyPress={handleCommandKeyPress}
                   onSelectionChange={handleSelectionChange}
@@ -2504,6 +2701,7 @@ function ComposerContentImpl({
                   onHeightChange={onComposerHeightChange}
                   inputWrapperStyle={inputWrapperStyle}
                   attachmentSlot={attachmentTray}
+                  attachedContent={attachedContent}
                   inputMode={inputMode}
                   readOnly={readOnly}
                   textReplacement={textReplacement}
@@ -2555,6 +2753,23 @@ const animatedStaticStyles = RNStyleSheet.create({
 });
 
 const styles = StyleSheet.create((theme: Theme) => ({
+  attachedContent: {
+    flexShrink: 1,
+    marginHorizontal: theme.spacing[4],
+    marginBottom: -theme.spacing[4],
+    paddingBottom: theme.spacing[4],
+    paddingTop: theme.spacing[1],
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.borderAccent,
+    borderTopLeftRadius: theme.borderRadius["2xl"],
+    borderTopRightRadius: theme.borderRadius["2xl"],
+    backgroundColor: theme.colors.surface1,
+    overflow: "hidden",
+  },
+  goalDivider: {
+    borderTopWidth: theme.borderWidth[1],
+    borderTopColor: theme.colors.border,
+  },
   borderSeparator: {
     height: theme.borderWidth[1],
     backgroundColor: theme.colors.border,
@@ -2652,43 +2867,6 @@ const styles = StyleSheet.create((theme: Theme) => ({
   buttonDisabled: {
     opacity: 0.5,
   },
-  queueTrack: {
-    flexDirection: "column",
-    gap: theme.spacing[2],
-  },
-  queueItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: theme.spacing[3],
-    paddingVertical: theme.spacing[2],
-    backgroundColor: theme.colors.surface1,
-    borderRadius: theme.borderRadius.lg,
-    borderWidth: theme.borderWidth[1],
-    borderColor: theme.colors.border,
-    gap: theme.spacing[2],
-  },
-  queueText: {
-    flex: 1,
-    color: theme.colors.foreground,
-    fontSize: theme.fontSize.base,
-  },
-  queueActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[2],
-  },
-  queueActionButton: {
-    width: 32,
-    height: 32,
-    borderRadius: theme.borderRadius.full,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.surface2,
-  },
-  queueSendButton: {
-    backgroundColor: theme.colors.accent,
-  },
   sendErrorText: {
     color: theme.colors.palette.red[500],
     fontSize: theme.fontSize.base,
@@ -2696,18 +2874,16 @@ const styles = StyleSheet.create((theme: Theme) => ({
 })) as unknown as Record<string, object>;
 
 const ThemedAttachmentSpinner = withUnistyles(LoadingSpinner);
-const ThemedPencil = withUnistyles(Pencil);
-const ThemedArrowUp = withUnistyles(ArrowUp);
 const ThemedGitPullRequest = withUnistyles(GitPullRequest);
 const ThemedCircleDot = withUnistyles(CircleDot);
 const ThemedAudioLines = withUnistyles(AudioLines);
 const ThemedPaperclip = withUnistyles(Paperclip);
+const ThemedTarget = withUnistyles(Target);
 const ThemedImageIcon = withUnistyles(ImageIcon);
 const ThemedClipboardPaste = withUnistyles(ClipboardPaste);
 const ThemedFileText = withUnistyles(FileText);
 const iconForegroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const iconForegroundMutedMapping = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
-const iconAccentForegroundMapping = (theme: Theme) => ({ color: theme.colors.accentForeground });
 
 function renderForgeAttachmentIcon(icon: string): ReactElement {
   return (

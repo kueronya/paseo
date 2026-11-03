@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { AgentGoalSchema, type AgentGoal } from "@getpaseo/protocol/agent-goals";
 
 import type { AgentTimelineItem, ToolCallIconName } from "../../agent-sdk-types.js";
 import {
@@ -23,6 +24,7 @@ export type OmpRuntimeEventMapping =
   | {
       handled: true;
       item: AgentTimelineItem;
+      goal?: AgentGoal | null;
     }
   | {
       handled: true;
@@ -86,10 +88,15 @@ function mapGoalUpdatedEvent(event: unknown): OmpRuntimeEventMapping {
     return { handled: true, item: null, logReason: "malformed_omp_goal_updated" };
   }
   const goal = resolveGoal(parsed.data);
+  const snapshot = AgentGoalSchema.safeParse(goal);
+  let observedGoal: AgentGoal | null | undefined;
+  if (goal === null) observedGoal = null;
+  else if (snapshot.success) observedGoal = snapshot.data;
   const label = goal?.status ? `OMP goal ${goal.status}` : "OMP goal updated";
   const text = formatGoalText(parsed.data, goal);
   return {
     handled: true,
+    ...(observedGoal === undefined ? {} : { goal: observedGoal }),
     item: buildStatusLineItem({
       callId: `omp-goal:${goal?.id ?? hashParts(text)}`,
       name: "omp_goal_updated",
@@ -267,7 +274,8 @@ function buildStatusLineItem(input: StatusLineInput): OmpTelemetryToolCallItem {
 }
 
 function resolveGoal(event: OmpGoalUpdatedEvent): OmpGoal | null {
-  return event.goal ?? event.state?.goal ?? null;
+  if (event.goal !== undefined) return event.goal;
+  return event.state?.goal ?? null;
 }
 
 function formatGoalText(event: OmpGoalUpdatedEvent, goal: OmpGoal | null): string {

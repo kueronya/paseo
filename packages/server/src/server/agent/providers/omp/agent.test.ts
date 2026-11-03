@@ -39,6 +39,30 @@ const ABORTED_TERMINAL_RESPONSE: OmpAgentMessage = {
   errorMessage: "Interrupted by user",
 };
 
+test("OMP exposes goal lifecycle events alongside its timeline notices", async () => {
+  const runtime = new FakeOmp();
+  const client = new OmpAgentClient({ logger: createTestLogger(), runtime });
+  const session = await client.createSession({ provider: "omp", cwd: process.cwd() });
+  onTestFinished(() => session.close());
+  const events: AgentStreamEvent[] = [];
+  session.subscribe((event) => events.push(event));
+  runtime.latestSession().emit({
+    type: "goal_updated",
+    goal: { objective: "Ship it", status: "active", tokensUsed: 123 },
+  });
+  runtime.latestSession().emit({ type: "goal_updated", goal: null });
+  await waitForImmediate();
+  expect(events.filter((event) => event.type === "goal_updated")).toEqual([
+    {
+      type: "goal_updated",
+      provider: "omp",
+      goal: { objective: "Ship it", status: "active", tokensUsed: 123 },
+    },
+    { type: "goal_updated", provider: "omp", goal: null },
+  ]);
+  expect(session.capabilities.supportsGoalControl).not.toBe(true);
+});
+
 test("an idle follow-up is submitted as a prompt so OMP can start a turn", async () => {
   const runtime = new FakeOmp();
   const client = new OmpAgentClient({ logger: createTestLogger(), runtime });

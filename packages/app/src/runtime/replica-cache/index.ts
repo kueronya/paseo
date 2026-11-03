@@ -6,6 +6,7 @@ import {
   WorkspaceGitHubRuntimePayloadSchema,
 } from "@getpaseo/protocol/messages";
 import { AgentProviderSchema } from "@getpaseo/protocol/provider-manifest";
+import { AgentGoalSchema } from "@getpaseo/protocol/agent-goals";
 import type { PluginTimelineData } from "@getpaseo/plugin";
 import {
   normalizeProjectDescriptor,
@@ -182,6 +183,7 @@ const AgentCapabilitiesSchema = z.strictObject({
   supportsRewindConversation: z.boolean().optional(),
   supportsRewindFiles: z.boolean().optional(),
   supportsRewindBoth: z.boolean().optional(),
+  supportsGoalControl: z.boolean().optional(),
 });
 
 const StoredProjectCheckoutSchema = z.union([
@@ -240,6 +242,7 @@ const StoredAgentSnapshotSchema = z.strictObject({
     .nullable()
     .optional(),
   capabilities: AgentCapabilitiesSchema,
+  goal: AgentGoalSchema.nullable().optional(),
   currentModeId: z.string().nullable(),
   availableModes: z.array(z.never()).max(0),
   pendingPermissions: z.array(z.never()).max(0),
@@ -642,6 +645,7 @@ function serializeAgent(agent: Agent): StoredAgent {
       supportsMcpServers: agent.capabilities.supportsMcpServers,
       supportsReasoningStream: agent.capabilities.supportsReasoningStream,
       supportsToolInvocations: agent.capabilities.supportsToolInvocations,
+      supportsGoalControl: agent.capabilities.supportsGoalControl,
       ...(agent.capabilities.supportsRewindConversation !== undefined
         ? { supportsRewindConversation: agent.capabilities.supportsRewindConversation }
         : {}),
@@ -653,6 +657,7 @@ function serializeAgent(agent: Agent): StoredAgent {
         : {}),
     },
     currentModeId: agent.currentModeId,
+    goal: agent.goal,
     availableModes: [],
     pendingPermissions: [],
     persistence: null,

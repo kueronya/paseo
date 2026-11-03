@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
+import type { AgentGoal } from "@getpaseo/protocol/agent-goals";
 
 import type {
   AgentClient,
@@ -5577,6 +5578,9 @@ describe("Codex app-server provider", () => {
         if (method === "thread/loaded/list") {
           return { data: ["test-thread"] };
         }
+        if (method === "thread/goal/set") {
+          return { goal: { objective: "ship feature", status: "active" } };
+        }
         return {};
       }),
     };
@@ -5593,6 +5597,7 @@ describe("Codex app-server provider", () => {
         threadId: "test-thread",
         objective: "ship feature",
         status: "active",
+        origin: "user",
       },
     });
     expect(events).toEqual([
@@ -7179,6 +7184,126 @@ describe("Codex denied plan approvals", () => {
   });
 });
 
+test("Codex goals hydrate native state, track lifecycle events, and preserve an active turn", async () => {
+  let goal: AgentGoal | null = {
+    objective: "Ship the feature",
+    status: "active",
+    tokenBudget: 8000,
+    tokensUsed: 123,
+    timeUsedSeconds: 9,
+  };
+  const appServer = createFakeCodexAppServer({
+    "thread/goal/get": () => ({ goal }),
+    "thread/goal/set": () => {
+      goal = {
+        objective: "Ship the feature",
+        status: "paused",
+        tokenBudget: 12000,
+        tokensUsed: 123,
+        timeUsedSeconds: 9,
+      };
+      return { goal };
+    },
+    "thread/goal/clear": () => {
+      goal = null;
+      return {};
+    },
+  });
+  const session = new CodexAppServerAgentSession(
+    createConfig(),
+    null,
+    createTestLogger(),
+    async () => appServer.child,
+    {},
+    false,
+    true,
+  );
+  const events: AgentStreamEvent[] = [];
+  const cleared = deferred<void>();
+  session.subscribe((event) => {
+    events.push(event);
+    if (event.type === "goal_updated" && event.goal === null) cleared.resolve();
+  });
+  try {
+    expect(session.capabilities.supportsGoalControl).toBe(true);
+    const { turnId } = await session.startTurn("Continue working");
+    await appServer.waitForTurnStart();
+    expect(await session.getGoal()).toEqual(goal);
+    expect(await session.setGoal({ status: "paused", tokenBudget: 12000 })).toEqual(goal);
+    appServer.updatesGoal({
+      threadId: "unrelated-child",
+      goal: { objective: "Another goal", status: "complete" },
+    });
+    appServer.updatesGoal({
+      threadId: "thread-1",
+      goal: {
+        objective: "Ship the feature",
+        status: "budgetLimited",
+        tokenBudget: 12000,
+        tokensUsed: 12001,
+      },
+    });
+    appServer.clearsGoal("thread-1");
+    await cleared.promise;
+    expect(events.filter((event) => event.type === "goal_updated")).toEqual([
+      {
+        type: "goal_updated",
+        provider: "codex",
+        turnId,
+        goal: {
+          objective: "Ship the feature",
+          status: "paused",
+          tokenBudget: 12000,
+          tokensUsed: 123,
+          timeUsedSeconds: 9,
+        },
+      },
+      {
+        type: "goal_updated",
+        provider: "codex",
+        turnId,
+        goal: {
+          objective: "Ship the feature",
+          status: "budgetLimited",
+          tokenBudget: 12000,
+          tokensUsed: 12001,
+        },
+      },
+      { type: "goal_updated", provider: "codex", turnId, goal: null },
+    ]);
+    await session.clearGoal();
+    expect(await session.getGoal()).toBeNull();
+    expect(
+      appServer.requests().find((request) => request.method === "thread/goal/set"),
+    ).toMatchObject({
+      params: { threadId: "thread-1", status: "paused", tokenBudget: 12000, origin: "user" },
+    });
+    expect(
+      appServer.requests().find((request) => request.method === "thread/goal/clear"),
+    ).toMatchObject({ params: { threadId: "thread-1", origin: "user" } });
+    expect(appServer.requests().some((request) => request.method === "turn/interrupt")).toBe(false);
+    appServer.assertNoErrors();
+  } finally {
+    await session.close();
+  }
+});
+
+test("older Codex runtimes do not advertise or dispatch goal controls", async () => {
+  const appServer = createFakeCodexAppServer();
+  const session = new CodexAppServerAgentSession(
+    createConfig(),
+    null,
+    createTestLogger(),
+    async () => appServer.child,
+  );
+  expect(session.capabilities.supportsGoalControl).toBe(false);
+  await expect(session.getGoal()).resolves.toBeNull();
+  await expect(session.setGoal({ objective: "Ship it" })).rejects.toThrow("does not support goals");
+  await expect(session.clearGoal()).rejects.toThrow("does not support goals");
+  expect(appServer.requests()).toEqual([]);
+  await session.close();
+});
+
 describe("Codex interactive resume startup", () => {
   test("delivers an autonomous turn that starts during resume to the first subscriber", async () => {
     const appServer = createFakeCodexAppServer({
@@ -7269,6 +7394,115 @@ describe("Codex interactive resume startup", () => {
       }
     },
   );
+});
+
+test("lists paged Codex background tasks and controls them in their owning thread", async () => {
+  const appServer = createFakeCodexAppServer({
+    "thread/backgroundTerminals/list": (params) => {
+      if (
+        typeof params === "object" &&
+        params !== null &&
+        "cursor" in params &&
+        params.cursor === "page-2"
+      )
+        return {
+          data: [{ processId: "shell-2", command: "npm run build", cwd: "/project" }],
+          nextCursor: null,
+        };
+      return {
+        data: [
+          {
+            processId: "shell-1",
+            command: "npm run dev",
+            cwd: "/project",
+            osPid: 42,
+            cpuPercent: 2,
+            rssKb: 1024,
+          },
+        ],
+        nextCursor: "page-2",
+      };
+    },
+    "thread/backgroundTerminals/terminate": () => ({}),
+    "thread/backgroundTerminals/clean": () => ({}),
+  });
+  const session = new CodexAppServerAgentSession(
+    createConfig(),
+    null,
+    createTestLogger(),
+    async () => appServer.child,
+  );
+  try {
+    await session.startTurn("hello");
+    await appServer.waitForTurnStart();
+    await session.terminateBackgroundTask("shell-1");
+    expect(await session.listBackgroundTasks()).toEqual({
+      supported: true,
+      tasks: [
+        {
+          id: "shell-1",
+          command: "npm run dev",
+          cwd: "/project",
+          pid: 42,
+          cpuPercent: 2,
+          memoryKb: 1024,
+        },
+        { id: "shell-2", command: "npm run build", cwd: "/project" },
+      ],
+    });
+    await session.terminateBackgroundTask("shell-1");
+    await session.cleanBackgroundTasks();
+    expect(
+      appServer
+        .requests()
+        .findLast((request) => request.method === "thread/backgroundTerminals/list"),
+    ).toMatchObject({ params: { threadId: "thread-1", cursor: "page-2" } });
+    expect(
+      appServer
+        .requests()
+        .findLast((request) => request.method === "thread/backgroundTerminals/terminate"),
+    ).toMatchObject({ params: { threadId: "thread-1", processId: "shell-1" } });
+    expect(
+      appServer
+        .requests()
+        .findLast((request) => request.method === "thread/backgroundTerminals/clean"),
+    ).toMatchObject({ params: { threadId: "thread-1" } });
+    appServer.assertNoErrors();
+  } finally {
+    await session.close();
+  }
+});
+
+test("background task discovery disables unsupported Codex runtimes without masking other errors", async () => {
+  let response: unknown = { __jsonRpcError: { code: -32603, message: "temporary failure" } };
+  const appServer = createFakeCodexAppServer({ "thread/backgroundTerminals/list": () => response });
+  const session = new CodexAppServerAgentSession(
+    createConfig(),
+    null,
+    createTestLogger(),
+    async () => appServer.child,
+  );
+  try {
+    await session.startTurn("hello");
+    await appServer.waitForTurnStart();
+    await expect(session.listBackgroundTasks()).rejects.toThrow("temporary failure");
+    response = { data: [], nextCursor: null };
+    expect(await session.listBackgroundTasks()).toEqual({ supported: true, tasks: [] });
+    response = { __jsonRpcError: { code: -32601, message: "Method not found" } };
+    expect(await session.listBackgroundTasks()).toEqual({ supported: false, tasks: [] });
+    const requestCount = appServer.requests().length;
+    expect(await session.listBackgroundTasks()).toEqual({ supported: false, tasks: [] });
+    expect(appServer.requests()).toHaveLength(requestCount);
+    await expect(session.terminateBackgroundTask("shell-1")).rejects.toThrow(
+      "Background tasks are unavailable",
+    );
+    await expect(session.cleanBackgroundTasks()).rejects.toThrow(
+      "Background tasks are unavailable",
+    );
+    appServer.assertNoErrors();
+  } finally {
+    await session.close();
+  }
 });
 
 test("Codex runtime safety queries live terminals and retains unsupported app servers", async () => {

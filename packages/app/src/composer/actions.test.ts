@@ -22,6 +22,8 @@ import {
   cancelComposerAgent,
   dispatchComposerAgentMessage,
   editQueuedComposerMessage,
+  mutateLocalComposerQueue,
+  prepareComposerQueueAdmission,
   findForgeItemByOption,
   isAttachmentSelectedForForgeItem,
   openComposerAttachment,
@@ -291,6 +293,85 @@ function createFakeQueue(
 
 const passthroughEncodeImages = async (images: AttachmentMetadata[]) =>
   images.map((image) => ({ data: image.id, mimeType: image.mimeType }));
+
+it("reuses durable admission identity after an unknown enqueue outcome until content changes", () => {
+  let identities = 0;
+  const createIdentity = () => ({
+    id: `admission-${++identities}`,
+    createdAt: "2026-10-28T12:00:00.000Z",
+  });
+  const content = {
+    text: "Queued guidance",
+    images: [{ data: "image-content", mimeType: "image/png" }],
+    attachments: [{ type: "text", mimeType: "text/plain", text: "context" }],
+  };
+  const first = prepareComposerQueueAdmission({
+    previous: null,
+    targetKey: "host:agent",
+    content,
+    createIdentity,
+  });
+  const retry = prepareComposerQueueAdmission({
+    previous: first,
+    targetKey: "host:agent",
+    content: structuredClone(content),
+    createIdentity,
+  });
+  expect(retry).toBe(first);
+  expect(identities).toBe(1);
+  const edited = prepareComposerQueueAdmission({
+    previous: retry,
+    targetKey: "host:agent",
+    content: { ...content, text: "Updated guidance" },
+    createIdentity,
+  });
+  expect(edited.message.id).not.toBe(first.message.id);
+  const differentImage = prepareComposerQueueAdmission({
+    previous: edited,
+    targetKey: "host:agent",
+    content: {
+      ...content,
+      text: "Updated guidance",
+      images: [{ data: "new-content", mimeType: "image/png" }],
+    },
+    createIdentity,
+  });
+  expect(differentImage.message.id).not.toBe(edited.message.id);
+  const otherAgent = prepareComposerQueueAdmission({
+    previous: differentImage,
+    targetKey: "host:other-agent",
+    content,
+    createIdentity,
+  });
+  expect(otherAgent.message.id).not.toBe(differentImage.message.id);
+});
+
+it("edits and reorders local queued messages without dropping their attachments", () => {
+  const first: QueuedComposerMessage = {
+    id: "first",
+    text: "First",
+    attachments: [{ kind: "image", metadata: imageMetadata }],
+  };
+  const second: QueuedComposerMessage = { id: "second", text: "Second", attachments: [] };
+  const queue = createFakeQueue(new Map([["agent", [first, second]]]));
+  mutateLocalComposerQueue({
+    agentId: "agent",
+    mutation: { kind: "edit", messageId: "first", text: "Updated" },
+    queue,
+  });
+  mutateLocalComposerQueue({
+    agentId: "agent",
+    mutation: { kind: "move", messageId: "second", direction: "up" },
+    queue,
+  });
+  expect(queue.read("agent")).toEqual([second, { ...first, text: "Updated" }]);
+  mutateLocalComposerQueue({
+    agentId: "agent",
+    mutation: { kind: "remove", messageId: "second" },
+    queue,
+  });
+  expect(queue.read("agent")).toEqual([{ ...first, text: "Updated" }]);
+});
 
 describe("cancelComposerAgent", () => {
   function baseInput(): {

@@ -1,6 +1,7 @@
 import { promises as fs, type Dirent } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { AgentGoalSchema } from "@getpaseo/protocol/agent-goals";
 import type { Logger } from "pino";
 
 import { writeJsonFileAtomic } from "../atomic-file.js";
@@ -55,6 +56,7 @@ const STORED_AGENT_SCHEMA = z.object({
   labels: z.record(z.string(), z.string()).default({}),
   lastStatus: AgentStatusSchema.default("closed"),
   lastModeId: z.string().nullable().optional(),
+  goal: AgentGoalSchema.nullable().optional(),
   config: SERIALIZABLE_CONFIG_SCHEMA,
   runtimeInfo: z
     .object({
@@ -100,6 +102,7 @@ export class AgentStorage {
   private pathsById: Map<string, Set<string>> = new Map();
   private pendingWrites: Map<string, Promise<void>> = new Map();
   private deleting: Set<string> = new Set();
+  private readonly removalListeners = new Set<(agentId: string) => Promise<void>>();
   private daemonAgentIdsByExecution: Map<string, string> = new Map();
   private daemonExecutionKeysByAgentId: Map<string, string> = new Map();
   private loaded = false;
@@ -210,6 +213,15 @@ export class AgentStorage {
     this.deleting.add(agentId);
   }
 
+  isDeleting(agentId: string): boolean {
+    return this.deleting.has(agentId);
+  }
+
+  subscribeRemovals(listener: (agentId: string) => Promise<void>): () => void {
+    this.removalListeners.add(listener);
+    return () => this.removalListeners.delete(listener);
+  }
+
   async remove(agentId: string): Promise<void> {
     await this.load();
     this.beginDelete(agentId);
@@ -235,6 +247,7 @@ export class AgentStorage {
     this.removeOwnerIndex(agentId);
     this.pathById.delete(agentId);
     this.pathsById.delete(agentId);
+    await Promise.all(Array.from(this.removalListeners, (listener) => listener(agentId)));
   }
 
   async applySnapshot(

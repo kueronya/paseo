@@ -1,6 +1,9 @@
 import type { AttachedAgentTool, PluginAgentToolsRuntime } from "../plugins/agent-tools.js";
+import type { AgentGoal, AgentGoalUpdate } from "@getpaseo/protocol/agent-goals";
 import type { AgentToolResult } from "@getpaseo/plugin/server";
 import type { RuntimeCleanupCandidate } from "./idle-runtime-cleanup/index.js";
+import { AgentBackgroundTasksUnavailableError } from "./background-tasks.js";
+import type { AgentBackgroundTasks } from "@getpaseo/protocol/agent-background-tasks";
 import { ensureAgentLoaded } from "./agent-loading.js";
 import { projectTimelineRows } from "./timeline-projection.js";
 import type { PluginLifecycle } from "../plugins/lifecycle/index.js";
@@ -440,6 +443,7 @@ interface ManagedAgentBase {
   activeTurnId: string | null;
   activeTurnStartedAt: Date | null;
   lastUsage?: AgentUsage;
+  goal?: AgentGoal | null;
   lastError?: string;
   attention: AttentionState;
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
@@ -1280,6 +1284,28 @@ export class AgentManager {
   getAgent(id: string): ManagedAgent | null {
     const agent = this.agents.get(id);
     return agent ? { ...agent } : null;
+  }
+
+  async listBackgroundTasks(agentId: string): Promise<AgentBackgroundTasks> {
+    const agent = this.requirePublicAgent(agentId);
+    if (!agent.session?.listBackgroundTasks) return { supported: false, tasks: [] };
+    return agent.session.listBackgroundTasks();
+  }
+
+  async terminateBackgroundTask(agentId: string, taskId: string): Promise<void> {
+    const agent = this.requirePublicAgent(agentId);
+    if (!agent.session?.terminateBackgroundTask) {
+      throw new AgentBackgroundTasksUnavailableError(agentId);
+    }
+    await agent.session.terminateBackgroundTask(taskId);
+  }
+
+  async cleanBackgroundTasks(agentId: string): Promise<void> {
+    const agent = this.requirePublicAgent(agentId);
+    if (!agent.session?.cleanBackgroundTasks) {
+      throw new AgentBackgroundTasksUnavailableError(agentId);
+    }
+    await agent.session.cleanBackgroundTasks();
   }
 
   async waitForAgentClose(agentId: string): Promise<void> {
@@ -2169,6 +2195,7 @@ export class AgentManager {
         historyPrimed: true,
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
         lastUsage: undefined,
+        goal: record.goal,
         lastError: record.lastError ?? undefined,
         attention,
         internal: record.internal,
@@ -2256,6 +2283,40 @@ export class AgentManager {
     await agent.session.setFeature(featureId, value);
     await this.drainSessionEvents(agentId);
     agent.config.featureValues = { ...agent.config.featureValues, [featureId]: value };
+    this.touchUpdatedAt(agent);
+    this.emitState(agent);
+  }
+
+  async getAgentGoal(agentId: string): Promise<AgentGoal | null> {
+    const agent = this.requireSessionAgent(agentId);
+    if (!agent.session.getGoal) throw new Error("Agent session does not support goals");
+    agent.goal = await agent.session.getGoal();
+    await this.drainSessionEvents(agentId);
+    this.touchUpdatedAt(agent);
+    this.emitState(agent);
+    return agent.goal;
+  }
+
+  async setAgentGoal(agentId: string, update: AgentGoalUpdate): Promise<AgentGoal | null> {
+    const agent = this.requireSessionAgent(agentId);
+    if (!agent.session.setGoal || !agent.capabilities.supportsGoalControl) {
+      throw new Error("Agent session does not support goal controls");
+    }
+    agent.goal = await agent.session.setGoal(update);
+    await this.drainSessionEvents(agentId);
+    this.touchUpdatedAt(agent);
+    this.emitState(agent);
+    return agent.goal;
+  }
+
+  async clearAgentGoal(agentId: string): Promise<void> {
+    const agent = this.requireSessionAgent(agentId);
+    if (!agent.session.clearGoal || !agent.capabilities.supportsGoalControl) {
+      throw new Error("Agent session does not support goal controls");
+    }
+    await agent.session.clearGoal();
+    await this.drainSessionEvents(agentId);
+    agent.goal = null;
     this.touchUpdatedAt(agent);
     this.emitState(agent);
   }
@@ -3793,6 +3854,7 @@ export class AgentManager {
         durableTimelineHasRows,
         options,
       });
+      managed.goal = (await this.registry?.get(resolvedAgentId))?.goal;
 
       // Read history before publishing the agent: a provider failure must leave the
       // session unregistered so the registration catch closes it.
@@ -4267,6 +4329,9 @@ export class AgentManager {
     }
 
     this.syncFeaturesFromSession(agent);
+    if (agent.session.getGoal && agent.capabilities.supportsGoalControl) {
+      agent.goal = await agent.session.getGoal();
+    }
     await this.refreshRuntimeInfo(agent, options);
   }
 
@@ -4624,6 +4689,11 @@ export class AgentManager {
     const { agent, event, options, isForegroundEvent, eventTurnId, terminalDisposition, flags } =
       params;
     switch (event.type) {
+      case "goal_updated":
+        agent.goal = event.goal;
+        flags.shouldDispatchEvent = false;
+        this.emitState(agent);
+        return undefined;
       case "thread_started":
         this.onStreamThreadStarted(agent);
         return undefined;

@@ -7,6 +7,7 @@ import {
 import { messageTooLargeError } from "./daemon-client-transport-utils.js";
 import type { HostAdd, HostUpdate, HostDirectory } from "@getpaseo/protocol/hosts";
 import { legacyUsageIcon } from "./legacy-usage-icons.js";
+import type { AgentGoal, AgentGoalUpdate } from "@getpaseo/protocol/agent-goals";
 import { subscribeTimeline, type TimelineMessage } from "./timeline-subscription/index.js";
 import { ProviderSnapshotUpdates } from "./provider-snapshots/index.js";
 import {
@@ -122,6 +123,8 @@ import type {
   SessionInboundMessage,
   SessionOutboundMessage,
   SendAgentMessageRequest,
+  AgentQueueMutation,
+  QueuedAgentMessage,
   PaseoConfigRaw,
   PaseoConfigRevision,
   WorkspaceCreateRequest,
@@ -675,6 +678,10 @@ type ScheduleUpdatePayload = Extract<
 >["payload"];
 export type FetchAgentTimelinePayload = FetchAgentTimelineResponseMessage["payload"];
 export type AgentForkContextPayload = AgentForkContextResponseMessage["payload"];
+export type AgentBackgroundTasksPayload = Extract<
+  SessionOutboundMessage,
+  { type: "agent.background_tasks.list.response" }
+>["payload"];
 
 export type FetchAgentTimelineDirection = FetchAgentTimelinePayload["direction"];
 export type FetchAgentTimelineProjection = FetchAgentTimelinePayload["projection"];
@@ -3765,9 +3772,73 @@ export class DaemonClient {
     return payload;
   }
 
+  async listAgentBackgroundTasks(agentId: string): Promise<AgentBackgroundTasksPayload> {
+    this.requireBackgroundTasksSupport();
+    const payload = await this.sendCorrelatedSessionRequest({
+      message: { type: "agent.background_tasks.list.request", agentId },
+      responseType: "agent.background_tasks.list.response",
+    });
+    if (payload.error) throw new Error(payload.error);
+    return payload;
+  }
+
+  async terminateAgentBackgroundTask(agentId: string, taskId: string): Promise<void> {
+    this.requireBackgroundTasksSupport();
+    const payload = await this.sendCorrelatedSessionRequest({
+      message: { type: "agent.background_tasks.terminate.request", agentId, taskId },
+      responseType: "agent.background_tasks.terminate.response",
+    });
+    if (payload.error) throw new Error(payload.error);
+  }
+
+  async cleanAgentBackgroundTasks(agentId: string): Promise<void> {
+    this.requireBackgroundTasksSupport();
+    const payload = await this.sendCorrelatedSessionRequest({
+      message: { type: "agent.background_tasks.clean.request", agentId },
+      responseType: "agent.background_tasks.clean.response",
+    });
+    if (payload.error) throw new Error(payload.error);
+  }
+
+  private requireBackgroundTasksSupport(): void {
+    if (this.lastServerInfoMessage?.features?.agentBackgroundTasks !== true) {
+      throw new Error("Update the Paseo host to manage agent background tasks.");
+    }
+  }
+
   // ============================================================================
   // Agent Interaction
   // ============================================================================
+
+  supportsDurableAgentQueue(): boolean {
+    return this.lastServerInfoMessage?.features?.durableAgentQueue === true;
+  }
+
+  async mutateAgentQueue(
+    agentId: string,
+    mutation: AgentQueueMutation,
+  ): Promise<QueuedAgentMessage[]> {
+    if (!this.supportsDurableAgentQueue())
+      throw new Error("Update the Paseo host to manage a durable message queue.");
+    const requestId = this.createRequestId();
+    const message = SessionInboundMessageSchema.parse({
+      type: "agent.queue.mutate.request",
+      requestId,
+      agentId,
+      mutation,
+    });
+    const payload = await this.sendRequest({
+      requestId,
+      message,
+      options: { skipQueue: true },
+      select: (response) =>
+        response.type === "agent.queue.mutate.response" && response.payload.requestId === requestId
+          ? response.payload
+          : null,
+    });
+    if (payload.error) throw new Error(payload.error);
+    return payload.messages;
+  }
 
   async sendAgentMessage(
     agentId: string,
@@ -3969,6 +4040,59 @@ export class DaemonClient {
     if (!payload.accepted) {
       throw new Error(payload.error ?? "setAgentFeature rejected");
     }
+  }
+
+  async getAgentGoal(agentId: string): Promise<AgentGoal | null> {
+    return this.requestAgentGoal({
+      type: "agent.goal.get.request",
+      agentId,
+      requestId: this.createRequestId(),
+    });
+  }
+
+  async setAgentGoal(agentId: string, update: AgentGoalUpdate): Promise<AgentGoal | null> {
+    return this.requestAgentGoal({
+      type: "agent.goal.set.request",
+      agentId,
+      update,
+      requestId: this.createRequestId(),
+    });
+  }
+
+  async clearAgentGoal(agentId: string): Promise<void> {
+    await this.requestAgentGoal({
+      type: "agent.goal.clear.request",
+      agentId,
+      requestId: this.createRequestId(),
+    });
+  }
+
+  private async requestAgentGoal(
+    message: Extract<
+      SessionInboundMessage,
+      {
+        type: "agent.goal.get.request" | "agent.goal.set.request" | "agent.goal.clear.request";
+      }
+    >,
+  ): Promise<AgentGoal | null> {
+    const requestId = message.requestId;
+    const payload = await this.sendRequest({
+      requestId,
+      message: SessionInboundMessageSchema.parse(message),
+      options: { skipQueue: true },
+      select: (msg) => {
+        if (
+          msg.type !== "agent.goal.get.response" &&
+          msg.type !== "agent.goal.set.response" &&
+          msg.type !== "agent.goal.clear.response"
+        )
+          return null;
+        if (msg.payload.requestId !== requestId) return null;
+        return msg.payload;
+      },
+    });
+    if (!payload.accepted) throw new Error(payload.error ?? "Goal operation rejected");
+    return payload.goal;
   }
 
   async setAgentThinkingOption(

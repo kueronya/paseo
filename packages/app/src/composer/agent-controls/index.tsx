@@ -92,6 +92,8 @@ import {
   type DraftAgentProfileControls,
 } from "@/agent-profiles";
 import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { ComposerModeControl, useComposerModeControls } from "@/composer/modes";
+import { PLAN_MODE_FEATURE_ID } from "@/agent-controls/policy";
 
 interface AgentControlOption {
   id: string;
@@ -893,6 +895,7 @@ const DESKTOP_SEARCH_THRESHOLD = 6;
 function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
+  const composerModes = useComposerModeControls();
   const {
     provider,
     providerOptions,
@@ -900,7 +903,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     selectedModelId,
     thinkingOptions,
     selectedThinkingOptionId,
-    features,
+    features: allFeatures,
     onSetFeature,
     onApplyAgentProfile,
     onEditAgentProfiles,
@@ -944,6 +947,9 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     handleCloseSheet,
     modelSelectorServerId,
   } = props;
+  const features = composerModes
+    ? allFeatures?.filter((feature) => feature.id !== PLAN_MODE_FEATURE_ID)
+    : allFeatures;
   const modelToolbar = useMemo(
     () => ({ glyphSize, showCaret: presentation.showCarets }),
     [glyphSize, presentation.showCarets],
@@ -1102,6 +1108,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
           />
         ))
       )}
+      <ComposerModeControl disabled={disabled} />
     </>
   );
 }
@@ -1150,11 +1157,12 @@ interface SheetAgentControlsContentProps {
 
 function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
   const { t } = useTranslation();
+  const composerModes = useComposerModeControls();
   const {
     provider,
     selectedModelId,
     selectedThinkingOptionId,
-    features,
+    features: allFeatures,
     onSetFeature,
     onApplyAgentProfile,
     onEditAgentProfiles,
@@ -1186,6 +1194,9 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     modelSelectorServerId,
     canSwitchProvider,
   } = props;
+  const features = composerModes
+    ? allFeatures?.filter((feature) => feature.id !== PLAN_MODE_FEATURE_ID)
+    : allFeatures;
 
   const thinkingAnchorRef = useRef<View | null>(null);
 
@@ -1251,31 +1262,36 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     </View>
   );
 
-  return canSelectModel ? (
-    <CompactModelSheet
-      providers={modelSelectorProviders}
-      selectedProvider={provider}
-      selectedModel={selectedModelId ?? ""}
-      thinkingLabel={hasThinking ? displayThinking : null}
-      onSelect={handleSheetModelSelect}
-      profiles={agentProfiles}
-      onApplyProfile={onApplyAgentProfile}
-      onEditProfiles={onEditAgentProfiles}
-      onCreateProfile={onCreateAgentProfile}
-      onEditProfile={onEditAgentProfile}
-      isLoading={isModelLoading}
-      disabled={modelDisabled}
-      onOpen={onModelSelectorOpen}
-      onClose={onDropdownClose}
-      onRetryProvider={onRetryModelProvider}
-      isRetryingProvider={isRetryingModelProvider}
-      serverId={modelSelectorServerId}
-      glyphSize={glyphSize}
-      canSwitchProvider={canSwitchProvider}
-    >
-      {sheetControls}
-    </CompactModelSheet>
-  ) : null;
+  return (
+    <>
+      {canSelectModel ? (
+        <CompactModelSheet
+          providers={modelSelectorProviders}
+          selectedProvider={provider}
+          selectedModel={selectedModelId ?? ""}
+          thinkingLabel={hasThinking ? displayThinking : null}
+          onSelect={handleSheetModelSelect}
+          profiles={agentProfiles}
+          onApplyProfile={onApplyAgentProfile}
+          onEditProfiles={onEditAgentProfiles}
+          onCreateProfile={onCreateAgentProfile}
+          onEditProfile={onEditAgentProfile}
+          isLoading={isModelLoading}
+          disabled={modelDisabled}
+          onOpen={onModelSelectorOpen}
+          onClose={onDropdownClose}
+          onRetryProvider={onRetryModelProvider}
+          isRetryingProvider={isRetryingModelProvider}
+          serverId={modelSelectorServerId}
+          glyphSize={glyphSize}
+          canSwitchProvider={canSwitchProvider}
+        >
+          {sheetControls}
+        </CompactModelSheet>
+      ) : null}
+      <ComposerModeControl disabled={disabled} />
+    </>
+  );
 }
 
 function DesktopFeatureItem({

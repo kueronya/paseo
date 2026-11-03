@@ -1727,6 +1727,9 @@ export class OmpAgentSession implements AgentSession {
       return false;
     }
     if (mappedEvent.item) {
+      if (mappedEvent.goal !== undefined) {
+        this.emit({ type: "goal_updated", provider: this.provider, goal: mappedEvent.goal });
+      }
       this.emit({
         type: "timeline",
         provider: this.provider,

@@ -30,10 +30,17 @@ export interface ComposerRetainedEditor {
  */
 export class ComposerEditingSession {
   private fullscreen = false;
+  private mode: { kind: "plan" | "goal"; provider: string } | null = null;
   private retained: ComposerRetainedEditor | null = null;
   private listeners = new Set<() => void>();
   constructor(private readonly onChange?: () => void) {}
   getFullscreen = () => this.fullscreen;
+  getMode = () => this.mode;
+  setMode(mode: { kind: "plan" | "goal"; provider: string } | null) {
+    if (mode?.kind === this.mode?.kind && mode?.provider === this.mode?.provider) return;
+    this.mode = mode;
+    for (const listener of this.listeners) listener();
+  }
   /** Called by the unmounting editor; the next mount of this session takes it. */
   retainEditor(retained: ComposerRetainedEditor) {
     this.retained = retained;

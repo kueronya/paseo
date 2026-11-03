@@ -2,6 +2,7 @@ import type { SelectedFile } from "@/attachments/selected-file";
 import { FILE_UPLOAD_MAX_BYTES } from "@/attachments/upload-limit";
 import type { ForgeSearchItem } from "@getpaseo/protocol/messages";
 import type { ActiveTurnBehavior } from "@getpaseo/protocol/messages";
+import type { AgentQueueMutation, QueuedAgentMessage } from "@getpaseo/protocol/messages";
 import type {
   AttachmentMetadata,
   ComposerAttachment,
@@ -24,6 +25,30 @@ export interface QueuedComposerMessage {
   id: string;
   text: string;
   attachments: ComposerAttachment[];
+}
+
+export interface ComposerQueueAdmission {
+  fingerprint: string;
+  message: QueuedAgentMessage;
+}
+
+interface PrepareQueueAdmissionInput {
+  previous: ComposerQueueAdmission | null;
+  targetKey: string;
+  content: Pick<QueuedAgentMessage, "text" | "images" | "attachments">;
+  createIdentity(): Pick<QueuedAgentMessage, "id" | "createdAt">;
+}
+
+export function prepareComposerQueueAdmission(
+  input: PrepareQueueAdmissionInput,
+): ComposerQueueAdmission {
+  const content = { ...input.content, text: input.content.text.trim() };
+  const fingerprint = JSON.stringify({ targetKey: input.targetKey, ...content });
+  if (input.previous?.fingerprint === fingerprint) return input.previous;
+  return {
+    fingerprint,
+    message: { ...content, ...input.createIdentity(), status: "queued", error: null },
+  };
 }
 
 export interface AttachmentPersister {
@@ -265,6 +290,29 @@ export interface EditQueuedComposerMessageInput {
   agentId: string;
   messageId: string;
   queue: QueueWriter;
+}
+
+export function mutateLocalComposerQueue(input: {
+  agentId: string;
+  mutation: Exclude<AgentQueueMutation, { kind: "enqueue" | "send" }>;
+  queue: QueueWriter;
+}): void {
+  const { agentId, mutation, queue } = input;
+  const current = queue.read(agentId);
+  const index = current.findIndex((message) => message.id === mutation.messageId);
+  if (index < 0) throw new Error("The queued message was already sent or removed.");
+  const next = current.slice();
+  const message = next[index]!;
+  if (mutation.kind === "edit") next[index] = { ...message, text: mutation.text };
+  if (mutation.kind === "remove") next.splice(index, 1);
+  if (mutation.kind === "move") {
+    const target = index + (mutation.direction === "up" ? -1 : 1);
+    if (target >= 0 && target < next.length) {
+      next[index] = next[target]!;
+      next[target] = message;
+    }
+  }
+  queue.write((previous) => new Map(previous).set(agentId, next));
 }
 
 export interface EditQueuedComposerMessageResult {

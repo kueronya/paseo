@@ -185,6 +185,53 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+test("goal RPCs return authoritative state and surface rejected controls", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "goal_test",
+    transportFactory: () => mock.transport,
+    reconnect: { enabled: false },
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen({ features: { agentGoals: true } });
+  await connected;
+  const update = { objective: "Ship it", tokenBudget: 9000 };
+  const setting = client.setAgentGoal("agent-1", update);
+  const request = parseSentFrame(mock.sent.at(-1));
+  expect(request).toMatchObject({ type: "agent.goal.set.request", agentId: "agent-1", update });
+  const goal = { ...update, status: "active", tokensUsed: 123 };
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.goal.set.response",
+      payload: {
+        requestId: request.requestId,
+        agentId: "agent-1",
+        accepted: true,
+        goal,
+        error: null,
+      },
+    }),
+  );
+  await expect(setting).resolves.toEqual(goal);
+  const clearing = client.clearAgentGoal("agent-1");
+  const clearRequest = parseSentFrame(mock.sent.at(-1));
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.goal.clear.response",
+      payload: {
+        requestId: clearRequest.requestId,
+        agentId: "agent-1",
+        accepted: false,
+        goal: null,
+        error: "Native clear failed",
+      },
+    }),
+  );
+  await expect(clearing).rejects.toThrow("Native clear failed");
+});
+
 test("traces WebSocket frames, message types, and JSON parse duration", async () => {
   const mock = createMockTransport();
   const recorder = createTraceRecorder();
@@ -7709,6 +7756,93 @@ test("uses modern usage RPC when both capabilities are advertised", async () => 
   );
   expect(await result).toStrictEqual(payload);
   expect(updates).toEqual([report]);
+});
+
+test("background task operations require host support before sending", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen({ features: {} });
+  await connected;
+  await expect(client.listAgentBackgroundTasks("agent-1")).rejects.toThrow("Update the Paseo host");
+  await expect(client.terminateAgentBackgroundTask("agent-1", "task-1")).rejects.toThrow(
+    "Update the Paseo host",
+  );
+  await expect(client.cleanAgentBackgroundTasks("agent-1")).rejects.toThrow(
+    "Update the Paseo host",
+  );
+  expect(mock.sent).toEqual([]);
+});
+
+test("background task operations correlate inventory and surface rejected stop requests", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "clsk_unit_test",
+    logger: createMockLogger(),
+    reconnect: { enabled: false },
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen({ features: { agentBackgroundTasks: true } });
+  await connected;
+  const inventory = client.listAgentBackgroundTasks("agent-1");
+  const listRequest = parseSentFrame(mock.sent.at(-1));
+  expect(listRequest).toMatchObject({
+    type: "agent.background_tasks.list.request",
+    agentId: "agent-1",
+  });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.background_tasks.list.response",
+      payload: {
+        requestId: listRequest.requestId,
+        agentId: "agent-1",
+        supported: true,
+        tasks: [{ id: "task-1", command: "npm run dev", cwd: "/project" }],
+        error: null,
+      },
+    }),
+  );
+  expect((await inventory).tasks).toEqual([
+    { id: "task-1", command: "npm run dev", cwd: "/project" },
+  ]);
+  const stop = client.terminateAgentBackgroundTask("agent-1", "task-1");
+  const stopRequest = parseSentFrame(mock.sent.at(-1));
+  expect(stopRequest).toMatchObject({
+    type: "agent.background_tasks.terminate.request",
+    agentId: "agent-1",
+    taskId: "task-1",
+  });
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.background_tasks.terminate.response",
+      payload: {
+        requestId: stopRequest.requestId,
+        agentId: "agent-1",
+        taskId: "task-1",
+        error: "Process could not be stopped",
+      },
+    }),
+  );
+  await expect(stop).rejects.toThrow("Process could not be stopped");
+  const clean = client.cleanAgentBackgroundTasks("agent-1");
+  const cleanRequest = parseSentFrame(mock.sent.at(-1));
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.background_tasks.clean.response",
+      payload: { requestId: cleanRequest.requestId, agentId: "agent-1", error: null },
+    }),
+  );
+  await expect(clean).resolves.toBeUndefined();
 });
 
 test("rejects usage requests when the host has neither capability", async () => {
