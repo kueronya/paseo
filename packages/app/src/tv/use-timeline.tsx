@@ -54,10 +54,6 @@ export function useTVTimeline(serverId: string, agentId: string) {
       fetchPage: (id, request) => runtime.fetchAgentTimeline(serverId, id, request),
       fetchLatestTail: (id) => runtime.fetchAgentTimeline(serverId, id, planTimelineTailFetch()),
       reportError: (error) => console.warn("[TV] Timeline synchronization failed", error),
-      schedule: (task, delayMs) => {
-        const timer = setTimeout(task, delayMs);
-        return () => clearTimeout(timer);
-      },
     });
     useSessionStore.getState().setViewedTimelineSync(serverId, sync);
     setOwner(sync);

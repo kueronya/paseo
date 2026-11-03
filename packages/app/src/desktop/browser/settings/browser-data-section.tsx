@@ -65,7 +65,6 @@ export function BrowserDataSection({ project }: { project: DesktopBrowserProject
           </View>
           <Button
             variant="outline"
-            size="sm"
             loading={isClearing}
             disabled={isClearing}
             onPress={handleClear}

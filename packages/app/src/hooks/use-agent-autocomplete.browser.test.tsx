@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Autocomplete } from "@/components/ui/autocomplete";
 import { i18n } from "@/i18n/i18next";
-import { agentCommandsQueryKey } from "./agent-commands-query";
+import { agentCommandsQueryKey } from "@/agent-commands/cache";
 import { useAgentAutocomplete } from "./use-agent-autocomplete";
 
 vi.mock("@/runtime/host-runtime", () => ({

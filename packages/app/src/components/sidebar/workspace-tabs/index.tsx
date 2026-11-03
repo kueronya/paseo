@@ -66,7 +66,7 @@ export function SidebarWorkspaceDisclosure({ workspaceKey }: { workspaceKey: str
   return (
     <Button
       variant="ghost"
-      size="xs"
+      size="sm"
       onPress={onPress}
       onPressIn={stopPropagation}
       onLongPress={stopPropagation}
@@ -221,7 +221,7 @@ function SidebarTab({ serverId, workspaceId, tab, presentation, selected }: Side
       {showClose ? (
         <Button
           variant="ghost"
-          size="xs"
+          size="sm"
           onPress={onClose}
           style={styles.close}
           accessibilityRole="button"

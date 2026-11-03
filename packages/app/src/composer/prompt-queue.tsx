@@ -173,7 +173,7 @@ function QueuedPromptRow({
           <View style={styles.actions}>
             <Button
               variant="ghost"
-              size={isCompact ? "sm" : "xs"}
+              size={isCompact ? "md" : "sm"}
               leftIcon={CornerDownRight}
               disabled={!canSend}
               loading={locked}

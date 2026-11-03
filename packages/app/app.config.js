@@ -107,7 +107,7 @@ const variants = {
 
 const variant = variants[appVariant] ?? variants.production;
 const nativeReleaseVersion = getNativeReleaseVersion(pkg.version);
-const orientation = isTvBuild ? "landscape" : "portrait";
+const orientation = isTvBuild ? "landscape" : "default";
 const scheme = isTvBuild ? variant.packageId : "paseo";
 const cloudConfig = isTvBuild
   ? {}
