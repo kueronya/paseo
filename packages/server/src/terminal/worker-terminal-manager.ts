@@ -63,6 +63,9 @@ import type {
 } from "./terminal-worker-protocol.js";
 
 const REQUEST_TIMEOUT_MS = 10000;
+// Creation waits for PTY startup and process identity recording; Windows inspection
+// alone has a 15-second deadline, so it cannot share the ordinary RPC deadline.
+const CREATE_TERMINAL_TIMEOUT_MS = 30000;
 
 type RequiredWorkerTerminalInfo = WorkerTerminalInfo & { workspaceId: string };
 
@@ -169,6 +172,7 @@ export function createWorkerTerminalManager(
   let detached = false;
   let reconnecting: Promise<void> | null = null;
   const requestTimeoutMs = managerOptions.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+  const createTerminalTimeoutMs = managerOptions.requestTimeoutMs ?? CREATE_TERMINAL_TIMEOUT_MS;
   const resolveCreateEnvironment =
     managerOptions.resolveCreateEnvironment ?? resolveDaemonTerminalCreateEnvironment;
   const replaySinks = new Map<string, TerminalReplaySink>();
@@ -683,10 +687,13 @@ export function createWorkerTerminalManager(
     if (sink) replaySinks.set(requestId, sink);
     const message = { ...input, requestId } as TerminalWorkerRequest;
     const request = new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
-        pendingRequests.delete(requestId);
-        reject(new Error(`Terminal worker request timed out: ${input.type}`));
-      }, requestTimeoutMs);
+      const timeout = setTimeout(
+        () => {
+          pendingRequests.delete(requestId);
+          reject(new Error(`Terminal worker request timed out: ${input.type}`));
+        },
+        input.type === "createTerminal" ? createTerminalTimeoutMs : requestTimeoutMs,
+      );
       pendingRequests.set(requestId, { resolve, reject, timeout });
       connection.send(message, (error) => {
         if (!error) {

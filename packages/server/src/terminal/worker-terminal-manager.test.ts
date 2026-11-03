@@ -12,7 +12,7 @@ import type { SessionOutboundMessage } from "../server/messages.js";
 import { createConnection } from "node:net";
 import { attachFramedSocket } from "./terminal-worker-frames.js";
 import xterm from "@xterm/headless";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { isPlatform } from "../test-utils/platform.js";
 import { EventEmitter } from "node:events";
 import {
@@ -632,6 +632,40 @@ it("captures terminal output from the worker authority", async () => {
 
   expect(capture.lines.join("\n")).toContain("hello world");
   expect(capture.totalLines).toBeGreaterThan(0);
+});
+
+it("waits for terminal creation to finish Windows process inspection", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const worker = new FakeTerminalWorker();
+  const terminalManager = createWorkerTerminalManager({ worker });
+  try {
+    const terminal = {
+      id: "terminal-slow",
+      name: "Terminal",
+      cwd: process.cwd(),
+      workspaceId: "ws-test",
+    };
+    const creation = terminalManager.createTerminal(terminal).then(
+      (session) => ({ id: session.id }),
+      (error: unknown) => ({ error }),
+    );
+    const request = worker.sentMessages.find((message) => message.type === "createTerminal");
+    if (!request) throw new Error("Terminal creation request was not sent");
+
+    // Windows process inspection alone can take up to 15 seconds after PTY startup.
+    await vi.advanceTimersByTimeAsync(15000);
+    worker.emitWorkerMessage({
+      type: "terminalCreated",
+      terminal,
+      state: createTerminalState(),
+    });
+    worker.emitWorkerMessage({ type: "response", requestId: request.requestId, ok: true });
+
+    expect(await creation).toEqual({ id: terminal.id });
+  } finally {
+    worker.disconnect();
+    vi.useRealTimers();
+  }
 });
 
 it("does not surface fire-and-forget send timeouts as unhandled rejections", async () => {
