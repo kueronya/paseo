@@ -1,6 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
+import type { AgentGoal } from "@getpaseo/protocol/agent-goals";
 
 import type { AgentSession, AgentStreamEvent } from "../../../agent-sdk-types.js";
 
@@ -63,6 +64,8 @@ export interface FakeCodexAppServer {
   startsTurn(params: { threadId: string; turnId?: string }): void;
   startsCompaction(params: { threadId: string; itemId: string }): void;
   updatesPlan(params: { threadId: string; steps: string[] }): void;
+  updatesGoal(params: { threadId: string; goal: AgentGoal }): void;
+  clearsGoal(threadId: string): void;
   completeTurn(params?: {
     threadId?: string;
     status?: "completed" | "failed" | "interrupted";
@@ -385,6 +388,12 @@ export function createFakeCodexAppServer(
           },
         })}\n`,
       );
+    },
+    updatesGoal(params) {
+      writeNotification("thread/goal/updated", params);
+    },
+    clearsGoal(threadId) {
+      writeNotification("thread/goal/cleared", { threadId });
     },
     completeTurn(params = {}) {
       child.stdout.write(

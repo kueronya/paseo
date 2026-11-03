@@ -2,6 +2,7 @@ import type pino from "pino";
 import { v4 as uuidv4 } from "uuid";
 import { getErrorMessage, getErrorMessageOr } from "@getpaseo/protocol/error-utils";
 import type { AgentConfigApply } from "@getpaseo/protocol/messages";
+import type { AgentGoal, AgentGoalUpdate } from "@getpaseo/protocol/agent-goals";
 import type { AgentProviderNotice } from "../../agent/agent-sdk-types.js";
 import type { SessionInboundMessage, SessionOutboundMessage } from "../../messages.js";
 
@@ -13,6 +14,17 @@ type AgentActionResponsePayload = Extract<
   SessionOutboundMessage,
   { type: "set_agent_mode_response" }
 >["payload"];
+
+type GoalRequest = Extract<
+  SessionInboundMessage,
+  {
+    type: "agent.goal.get.request" | "agent.goal.set.request" | "agent.goal.clear.request";
+  }
+>;
+type GoalResponseType =
+  | "agent.goal.get.response"
+  | "agent.goal.set.response"
+  | "agent.goal.clear.response";
 
 export interface AgentConfigSessionHost {
   emit(msg: SessionOutboundMessage): void;
@@ -29,6 +41,9 @@ export interface AgentConfigOperations {
   setMode(agentId: string, modeId: string): Promise<AgentProviderNotice | null>;
   setModel(agentId: string, modelId: string | null): Promise<void>;
   setFeature(agentId: string, featureId: string, value: unknown): Promise<void>;
+  getGoal(agentId: string): Promise<AgentGoal | null>;
+  setGoal(agentId: string, update: AgentGoalUpdate): Promise<AgentGoal | null>;
+  clearGoal(agentId: string): Promise<void>;
   setThinking(
     agentId: string,
     thinkingOptionId: string | null,
@@ -82,6 +97,58 @@ export class AgentConfigSession {
       run: () => this.operations.setMode(agentId, modeId),
       emitResponse: (payload) => this.host.emit({ type: "set_agent_mode_response", payload }),
     });
+  }
+
+  async handleGoalRequest(msg: GoalRequest): Promise<void> {
+    let responseType: GoalResponseType;
+    switch (msg.type) {
+      case "agent.goal.get.request":
+        responseType = "agent.goal.get.response";
+        break;
+      case "agent.goal.set.request":
+        responseType = "agent.goal.set.response";
+        break;
+      case "agent.goal.clear.request":
+        responseType = "agent.goal.clear.response";
+        break;
+    }
+    try {
+      await this.operations.ensureLoaded(msg.agentId);
+      let goal: AgentGoal | null = null;
+      switch (msg.type) {
+        case "agent.goal.get.request":
+          goal = await this.operations.getGoal(msg.agentId);
+          break;
+        case "agent.goal.set.request":
+          goal = await this.operations.setGoal(msg.agentId, msg.update);
+          break;
+        case "agent.goal.clear.request":
+          await this.operations.clearGoal(msg.agentId);
+          break;
+      }
+      this.host.emit({
+        type: responseType,
+        payload: {
+          requestId: msg.requestId,
+          agentId: msg.agentId,
+          accepted: true,
+          goal,
+          error: null,
+        },
+      });
+    } catch (error) {
+      this.logger.error({ err: error, agentId: msg.agentId }, "Agent goal operation failed");
+      this.host.emit({
+        type: responseType,
+        payload: {
+          requestId: msg.requestId,
+          agentId: msg.agentId,
+          accepted: false,
+          goal: null,
+          error: getErrorMessageOr(error, "Failed to update goal"),
+        },
+      });
+    }
   }
 
   handleSetAgentModelRequest(

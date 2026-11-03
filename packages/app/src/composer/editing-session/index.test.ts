@@ -25,6 +25,26 @@ describe("composer editing sessions", () => {
   const workspace = "server:workspace";
   const target = JSON.stringify({ kind: "agent", agentId: "a" });
 
+  it("retains goal entry across editor remounts without sharing it with another tab or target", () => {
+    const sessions = new ComposerEditingSessions();
+    const chat = sessions.get(workspace, "tab-1", target, "chat");
+    chat.setMode({ kind: "goal", provider: "codex" });
+    expect(sessions.get(workspace, "tab-1", target, "chat").getMode()).toEqual({
+      kind: "goal",
+      provider: "codex",
+    });
+    expect(sessions.get(workspace, "tab-2", target, "chat").getMode()).toBeNull();
+    expect(sessions.get(workspace, "tab-1", target, "terminal").getMode()).toBeNull();
+    chat.setMode(null);
+    expect(chat.getMode()).toBeNull();
+    chat.setMode({ kind: "plan", provider: "codex" });
+    expect(sessions.get(workspace, "tab-1", target, "chat").getMode()).toEqual({
+      kind: "plan",
+      provider: "codex",
+    });
+    expect(sessions.get(workspace, "tab-1", "another-agent", "chat").getMode()).toBeNull();
+  });
+
   it("keeps one session per tab and purpose until the tab target changes", () => {
     const sessions = new ComposerEditingSessions();
     const chat = sessions.get(workspace, "tab-1", target, "chat");

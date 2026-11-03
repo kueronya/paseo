@@ -1,4 +1,11 @@
 import { validateProviderOptions } from "../provider-options.js";
+import type { AgentBackgroundTasks } from "@getpaseo/protocol/agent-background-tasks";
+import { AgentBackgroundTasksUnavailableError } from "../background-tasks.js";
+import {
+  AgentGoalSchema,
+  type AgentGoal,
+  type AgentGoalUpdate,
+} from "@getpaseo/protocol/agent-goals";
 import {
   getAgentStreamEventTurnId,
   type AgentPermissionAction,
@@ -116,6 +123,20 @@ import {
   CodexProviderOptionsSchema,
   type CodexProviderOptions,
 } from "./codex/options.js";
+
+const CodexBackgroundTerminalsResponseSchema = z.object({
+  data: z.array(
+    z.object({
+      processId: z.string(),
+      command: z.string(),
+      cwd: z.string(),
+      osPid: z.number().int().nonnegative().nullable().optional(),
+      cpuPercent: z.number().nonnegative().nullable().optional(),
+      rssKb: z.number().nonnegative().nullable().optional(),
+    }),
+  ),
+  nextCursor: z.string().nullable().optional(),
+});
 
 function assertChildWithPipes(
   child: ChildProcess,
@@ -3428,7 +3449,12 @@ interface ConsumedRootCompaction {
 
 export class CodexAppServerAgentSession implements AgentSession {
   readonly provider = CODEX_PROVIDER;
-  readonly capabilities = CODEX_APP_SERVER_CAPABILITIES;
+  get capabilities(): AgentCapabilityFlags {
+    return {
+      ...CODEX_APP_SERVER_CAPABILITIES,
+      supportsGoalControl: this.goalsEnabled && this.initialResumePurpose !== "history",
+    };
+  }
 
   private readonly logger: Logger;
   private readonly config: AgentSessionConfig;
@@ -3511,6 +3537,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   private connectionState: "disconnected" | "history-ready" | "connected" = "disconnected";
   private connectionPromise: Promise<void> | null = null;
   private closed = false;
+  private backgroundTasksSupported: boolean | null = null;
   private collaborationModes: Array<{
     name: string;
     mode?: string | null;
@@ -5033,6 +5060,68 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
+  async listBackgroundTasks(): Promise<AgentBackgroundTasks> {
+    if (this.closed || this.backgroundTasksSupported === false)
+      return { supported: false, tasks: [] };
+    if (!this.client || !this.currentThreadId) return { supported: true, tasks: [] };
+    const tasks: AgentBackgroundTasks["tasks"] = [];
+    let cursor: string | null = null;
+    try {
+      do {
+        const page = CodexBackgroundTerminalsResponseSchema.parse(
+          await this.client.request(
+            "thread/backgroundTerminals/list",
+            {
+              threadId: this.currentThreadId,
+              ...(cursor ? { cursor } : {}),
+            },
+            10_000,
+          ),
+        );
+        for (const task of page.data) {
+          tasks.push({
+            id: task.processId,
+            command: task.command,
+            cwd: task.cwd,
+            pid: task.osPid,
+            cpuPercent: task.cpuPercent,
+            memoryKb: task.rssKb,
+          });
+        }
+        cursor = page.nextCursor ?? null;
+      } while (cursor !== null);
+      this.backgroundTasksSupported = true;
+      return { supported: true, tasks };
+    } catch (error) {
+      if (error instanceof CodexAppServerRpcError && error.code === -32601) {
+        this.backgroundTasksSupported = false;
+        return { supported: false, tasks: [] };
+      }
+      throw error;
+    }
+  }
+
+  async terminateBackgroundTask(taskId: string): Promise<void> {
+    if (this.backgroundTasksSupported === null) await this.listBackgroundTasks();
+    if (!this.client || !this.currentThreadId || this.backgroundTasksSupported !== true) {
+      throw new AgentBackgroundTasksUnavailableError(this.id ?? "codex");
+    }
+    await this.client.request("thread/backgroundTerminals/terminate", {
+      threadId: this.currentThreadId,
+      processId: taskId,
+    });
+  }
+
+  async cleanBackgroundTasks(): Promise<void> {
+    if (this.backgroundTasksSupported === null) await this.listBackgroundTasks();
+    if (!this.client || !this.currentThreadId || this.backgroundTasksSupported !== true) {
+      throw new AgentBackgroundTasksUnavailableError(this.id ?? "codex");
+    }
+    await this.client.request("thread/backgroundTerminals/clean", {
+      threadId: this.currentThreadId,
+    });
+  }
+
   async canStopRuntime(): Promise<boolean> {
     if (
       !this.client ||
@@ -5203,47 +5292,76 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
+  async getGoal(): Promise<AgentGoal | null> {
+    if (!this.goalsEnabled || !this.currentThreadId || this.initialResumePurpose === "history") {
+      return null;
+    }
+    await this.connect();
+    await this.ensureThreadLoaded();
+    if (!this.client) throw new Error("Codex thread is not available");
+    const response = z
+      .object({ goal: AgentGoalSchema.nullish() })
+      .parse(await this.client.request("thread/goal/get", { threadId: this.currentThreadId }));
+    return response.goal ?? null;
+  }
+
+  async setGoal(update: AgentGoalUpdate): Promise<AgentGoal> {
+    if (!this.goalsEnabled) throw new Error("This Codex runtime does not support goals");
+    const objective = update.objective?.trim();
+    if (objective === "") throw new Error("A goal needs an objective");
+    if (Object.keys(update).length === 0) throw new Error("A goal update cannot be empty");
+    await this.connect();
+    if (this.currentThreadId) await this.ensureThreadLoaded();
+    else await this.ensureThread();
+    if (!this.client || !this.currentThreadId) throw new Error("Codex thread is not available");
+    const response = z.object({ goal: AgentGoalSchema }).parse(
+      await this.client.request("thread/goal/set", {
+        ...update,
+        ...(objective === undefined ? {} : { objective }),
+        threadId: this.currentThreadId,
+        origin: "user",
+      }),
+    );
+    this.emitEvent({ type: "goal_updated", provider: CODEX_PROVIDER, goal: response.goal });
+    return response.goal;
+  }
+
+  async clearGoal(): Promise<void> {
+    if (!this.goalsEnabled) throw new Error("This Codex runtime does not support goals");
+    await this.connect();
+    if (this.currentThreadId) await this.ensureThreadLoaded();
+    else await this.ensureThread();
+    if (!this.client || !this.currentThreadId) throw new Error("Codex thread is not available");
+    await this.client.request("thread/goal/clear", {
+      threadId: this.currentThreadId,
+      origin: "user",
+    });
+    this.emitEvent({ type: "goal_updated", provider: CODEX_PROVIDER, goal: null });
+  }
+
   private async executeGoalSubcommand(subcommand: GoalSubcommand): Promise<string> {
     if (subcommand.kind === "usage") {
       return "Usage: /goal <objective>|pause|resume|clear";
     }
     try {
-      await this.connect();
-      if (this.currentThreadId) {
-        await this.ensureThreadLoaded();
-      } else {
-        await this.ensureThread();
-      }
-      if (!this.client || !this.currentThreadId) {
-        throw new Error("Codex thread is not available");
-      }
       switch (subcommand.kind) {
         case "set": {
-          await this.client.request("thread/goal/set", {
-            threadId: this.currentThreadId,
+          await this.setGoal({
             objective: subcommand.objective,
             status: "active",
           });
           return `Goal set: ${subcommand.objective}`;
         }
         case "pause": {
-          await this.client.request("thread/goal/set", {
-            threadId: this.currentThreadId,
-            status: "paused",
-          });
+          await this.setGoal({ status: "paused" });
           return "Goal paused.";
         }
         case "resume": {
-          await this.client.request("thread/goal/set", {
-            threadId: this.currentThreadId,
-            status: "active",
-          });
+          await this.setGoal({ status: "active" });
           return "Goal resumed.";
         }
         case "clear": {
-          await this.client.request("thread/goal/clear", {
-            threadId: this.currentThreadId,
-          });
+          await this.clearGoal();
           return "Goal cleared.";
         }
       }
@@ -5456,6 +5574,28 @@ export class CodexAppServerAgentSession implements AgentSession {
   }
 
   private async processNotification(method: string, params: unknown): Promise<void> {
+    if (method === "thread/goal/updated") {
+      const parsed = z.object({ threadId: z.string(), goal: AgentGoalSchema }).safeParse(params);
+      if (!parsed.success) {
+        this.warnInvalidNotificationPayload(method, params);
+        return;
+      }
+      if (parsed.data.threadId === this.currentThreadId) {
+        this.emitEvent({ type: "goal_updated", provider: CODEX_PROVIDER, goal: parsed.data.goal });
+      }
+      return;
+    }
+    if (method === "thread/goal/cleared") {
+      const parsed = z.object({ threadId: z.string() }).safeParse(params);
+      if (!parsed.success) {
+        this.warnInvalidNotificationPayload(method, params);
+        return;
+      }
+      if (parsed.data.threadId === this.currentThreadId) {
+        this.emitEvent({ type: "goal_updated", provider: CODEX_PROVIDER, goal: null });
+      }
+      return;
+    }
     const notificationParams = toObjectRecord(params);
     if (method === "serverRequest/resolved" && typeof notificationParams?.requestId === "number") {
       const requestId = this.mcpElicitationPermissionIds.get(notificationParams.requestId);

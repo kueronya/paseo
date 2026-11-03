@@ -1,5 +1,13 @@
 import { AgentMessageSchema } from "./agent-message.js";
 import {
+  AgentBackgroundTasksListRequestSchema,
+  AgentBackgroundTasksListResponseSchema,
+  AgentBackgroundTasksTerminateRequestSchema,
+  AgentBackgroundTasksTerminateResponseSchema,
+  AgentBackgroundTasksCleanRequestSchema,
+  AgentBackgroundTasksCleanResponseSchema,
+} from "./agent-background-tasks.js";
+import {
   HostsListRequestSchema,
   HostsAddRequestSchema,
   HostsUpdateRequestSchema,
@@ -36,6 +44,15 @@ export {
   type PluginSource,
 } from "./plugin-config.js";
 import { TerminalProfileSchema } from "./terminal-profile.js";
+import {
+  AgentGoalSchema,
+  AgentGoalGetRequestSchema,
+  AgentGoalSetRequestSchema,
+  AgentGoalClearRequestSchema,
+  AgentGoalGetResponseSchema,
+  AgentGoalSetResponseSchema,
+  AgentGoalClearResponseSchema,
+} from "./agent-goals.js";
 export { TerminalProfileSchema, type TerminalProfile } from "./terminal-profile.js";
 import { z } from "zod";
 import { TerminalActivitySchema } from "./terminal-activity.js";
@@ -424,6 +441,7 @@ const AgentCapabilityFlagsSchema: z.ZodType<AgentCapabilityFlags> = z
     supportsRewindFiles: z.boolean().optional().default(false),
     // COMPAT(rewind): added in v0.1.X, drop when floor >= v0.1.X.
     supportsRewindBoth: z.boolean().optional().default(false),
+    supportsGoalControl: z.boolean().optional(),
   })
   .catchall(z.boolean());
 
@@ -854,6 +872,47 @@ const AgentActiveTurnPayloadSchema = z.object({
   startedAt: z.string().nullable(),
 });
 
+export const QueuedAgentMessageSchema = z.object({
+  id: z.string().min(1),
+  text: z.string(),
+  images: z.array(z.object({ data: z.string(), mimeType: z.string() })).optional(),
+  attachments: z.array(z.unknown()).optional(),
+  createdAt: z.string(),
+  status: z.enum(["queued", "dispatching", "failed"]),
+  error: z.string().nullable(),
+});
+export type QueuedAgentMessage = z.infer<typeof QueuedAgentMessageSchema>;
+
+export const AgentQueueMutationSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("enqueue"), message: QueuedAgentMessageSchema }),
+  z.object({ kind: z.literal("edit"), messageId: z.string(), text: z.string() }),
+  z.object({ kind: z.literal("remove"), messageId: z.string() }),
+  z.object({ kind: z.literal("move"), messageId: z.string(), direction: z.enum(["up", "down"]) }),
+  z.object({
+    kind: z.literal("send"),
+    messageId: z.string(),
+    behavior: z.enum(["steer", "interrupt"]),
+  }),
+]);
+export type AgentQueueMutation = z.infer<typeof AgentQueueMutationSchema>;
+
+export const AgentQueueMutateRequestSchema = z.object({
+  type: z.literal("agent.queue.mutate.request"),
+  requestId: z.string(),
+  agentId: z.string(),
+  mutation: AgentQueueMutationSchema,
+});
+
+export const AgentQueueMutateResponseSchema = z.object({
+  type: z.literal("agent.queue.mutate.response"),
+  payload: z.object({
+    requestId: z.string(),
+    agentId: z.string(),
+    messages: z.array(QueuedAgentMessageSchema),
+    error: z.string().nullable(),
+  }),
+});
+
 export const AgentSnapshotPayloadSchema = z.object({
   id: z.string(),
   provider: AgentProviderSchema,
@@ -868,6 +927,7 @@ export const AgentSnapshotPayloadSchema = z.object({
   lastUserMessageAt: z.string().nullable(),
   status: AgentStatusSchema,
   activeTurn: AgentActiveTurnPayloadSchema.nullable().optional(),
+  promptQueue: z.array(QueuedAgentMessageSchema).optional(),
   capabilities: AgentCapabilityFlagsSchema,
   currentModeId: z.string().nullable(),
   availableModes: z.array(AgentModeSchema),
@@ -875,6 +935,7 @@ export const AgentSnapshotPayloadSchema = z.object({
   persistence: AgentPersistenceHandleSchema.nullable(),
   runtimeInfo: AgentRuntimeInfoSchema.optional(),
   lastUsage: AgentUsageSchema.optional(),
+  goal: AgentGoalSchema.nullable().optional(),
   lastError: z.string().optional(),
   title: z.string().nullable(),
   labels: z.record(z.string(), z.string()).default({}),
@@ -3278,6 +3339,7 @@ export const SubscriptionReleaseResponseSchema = z.object({
 });
 
 export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
+  AgentQueueMutateRequestSchema,
   HostsListRequestSchema,
   HostsAddRequestSchema,
   HostsUpdateRequestSchema,
@@ -3383,10 +3445,16 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   ProviderSubagentTimelineRequestMessageSchema,
   SetAgentTimelineSubscriptionRequestMessageSchema,
   AgentForkContextRequestMessageSchema,
+  AgentBackgroundTasksListRequestSchema,
+  AgentBackgroundTasksTerminateRequestSchema,
+  AgentBackgroundTasksCleanRequestSchema,
   SetAgentModeRequestMessageSchema,
   SetAgentModelRequestMessageSchema,
   SetAgentThinkingRequestMessageSchema,
   SetAgentFeatureRequestMessageSchema,
+  AgentGoalGetRequestSchema,
+  AgentGoalSetRequestSchema,
+  AgentGoalClearRequestSchema,
   AgentConfigApplyRequestMessageSchema,
   AgentDetachRequestMessageSchema,
   AgentRewindRequestMessageSchema,
@@ -3677,6 +3745,7 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(workspaceRequestReceipts): added in v0.8.0; remove gate after 2027-03-07.
         workspaceRequestReceipts: z.boolean().optional(),
         creationLifecycle: z.boolean().optional(),
+        durableAgentQueue: z.boolean().optional(),
         // COMPAT(hubAgentRpc): added in v0.8.0; remove gate after 2027-03-05.
         hubAgentRpc: z.boolean().optional(),
         // COMPAT(internalAgents): added in v0.9.0; remove gate after 2027-03-17.
@@ -3784,6 +3853,8 @@ export const ServerInfoStatusPayloadSchema = z
         providerUsageList: z.boolean().optional(),
         // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.
         agentDetach: z.boolean().optional(),
+        agentGoals: z.boolean().optional(),
+        agentBackgroundTasks: z.boolean().optional(),
         // COMPAT(agentThinkingUpdate): added in v0.2.4, remove gate after 2027-01-28.
         agentThinkingUpdate: z.boolean().optional(),
         // COMPAT(daemonDiagnostics): added in v0.1.100, remove gate after 2026-12-25 once daemon floor >= v0.1.100.
@@ -7019,6 +7090,7 @@ export const AgentSkillsImportLegacySelectionResponseSchema = z.object({
 });
 
 export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
+  AgentQueueMutateResponseSchema,
   HostsListResponseSchema,
   HostsChangedSchema,
   HostsAddResponseSchema,
@@ -7120,6 +7192,9 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   SetAgentTimelineSubscriptionResponseMessageSchema,
   AgentAttentionRequiredMessageSchema,
   AgentForkContextResponseMessageSchema,
+  AgentBackgroundTasksListResponseSchema,
+  AgentBackgroundTasksTerminateResponseSchema,
+  AgentBackgroundTasksCleanResponseSchema,
   CancelAgentResponseMessageSchema,
   ClearAgentAttentionResponseMessageSchema,
   WorkspaceCreateResponseSchema,
@@ -7147,6 +7222,9 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   SetAgentModelResponseMessageSchema,
   SetAgentThinkingResponseMessageSchema,
   SetAgentFeatureResponseMessageSchema,
+  AgentGoalGetResponseSchema,
+  AgentGoalSetResponseSchema,
+  AgentGoalClearResponseSchema,
   AgentConfigApplyResponseMessageSchema,
   AgentDetachResponseMessageSchema,
   AgentRewindResponseMessageSchema,

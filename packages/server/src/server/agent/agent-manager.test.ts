@@ -22,6 +22,7 @@ import {
 import { AgentStorage } from "./agent-storage.js";
 import { InMemoryAgentTimelineStore } from "./agent-timeline-store.js";
 import { toAgentPayload } from "./agent-projections.js";
+import type { AgentGoal, AgentGoalUpdate } from "@getpaseo/protocol/agent-goals";
 import { projectTimelineRows } from "./timeline-projection.js";
 import { getOpenAgentTabLabel, PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { startAgentRun } from "./agent-prompt.js";
@@ -668,6 +669,75 @@ async function startAndSteerThroughManager(
   });
   return { manager, agentId: agent.id, workdir };
 }
+
+test("goal state hydrates, persists, and updates without changing the foreground lifecycle", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-goals-"));
+  const storage = new AgentStorage(workdir, logger);
+  class GoalSession extends TestAgentSession {
+    override readonly capabilities = { ...TEST_CAPABILITIES, supportsGoalControl: true };
+    goal: AgentGoal | null = {
+      objective: "Ship it",
+      status: "active",
+      tokenBudget: 6000,
+      tokensUsed: 10,
+    };
+    async getGoal(): Promise<AgentGoal | null> {
+      return this.goal;
+    }
+    async setGoal(update: AgentGoalUpdate): Promise<AgentGoal> {
+      this.goal = { objective: "Ship it", status: "active", ...this.goal, ...update };
+      this.pushEvent({ type: "goal_updated", provider: this.provider, goal: this.goal });
+      return this.goal;
+    }
+    async clearGoal(): Promise<void> {
+      this.goal = null;
+      this.pushEvent({ type: "goal_updated", provider: this.provider, goal: null });
+    }
+  }
+  const session = new GoalSession({ provider: "codex", cwd: workdir });
+  class GoalClient extends TestAgentClient {
+    override async createSession(): Promise<AgentSession> {
+      return session;
+    }
+  }
+  const manager = new AgentManager({
+    clients: { codex: new GoalClient() },
+    registry: storage,
+    logger,
+  });
+  const events: AgentManagerEvent[] = [];
+  manager.subscribe((event) => events.push(event));
+  try {
+    const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+    expect(toAgentPayload(agent).goal).toEqual(session.goal);
+    expect((await storage.get(agent.id))?.goal).toEqual(session.goal);
+    const previousUpdatedAt = agent.updatedAt.getTime();
+    expect(await manager.setAgentGoal(agent.id, { status: "paused" })).toMatchObject({
+      status: "paused",
+    });
+    const paused = manager.getAgent(agent.id);
+    expect(paused?.lifecycle).toBe("idle");
+    expect(paused?.updatedAt.getTime()).toBeGreaterThan(previousUpdatedAt);
+    await manager.clearAgentGoal(agent.id);
+    expect(manager.getAgent(agent.id)?.goal).toBeNull();
+    expect(manager.getAgent(agent.id)?.lifecycle).toBe("idle");
+    expect(
+      events.some((event) => event.type === "agent_stream" && event.event.type === "goal_updated"),
+    ).toBe(false);
+    expect(events.findLast((event) => event.type === "agent_state")).toMatchObject({
+      agent: { goal: null },
+    });
+    await manager.flush();
+    await storage.flush();
+    expect((await storage.get(agent.id))?.goal).toBeNull();
+  } finally {
+    await manager.flush();
+    await storage.flush();
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
 
 test("uses an injected timeline store without making it a production requirement", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-timeline-store-"));

@@ -40,6 +40,13 @@ describe("OMP runtime event mapper", () => {
       }),
     ).toMatchObject({
       handled: true,
+      goal: {
+        objective: "Ship Phase 5",
+        status: "active",
+        tokenBudget: 2000,
+        tokensUsed: 345,
+        timeUsedSeconds: 12,
+      },
       item: {
         type: "tool_call",
         callId: "omp-goal:goal-1",
@@ -175,6 +182,16 @@ describe("OMP runtime event mapper", () => {
         },
       },
     });
+  });
+
+  test("an explicit cleared goal wins over an older nested goal snapshot", () => {
+    expect(
+      mapOmpRuntimeEventToTimelineItem({
+        type: "goal_updated",
+        goal: null,
+        state: { goal: { objective: "Previous objective", status: "active" } },
+      }),
+    ).toMatchObject({ handled: true, goal: null });
   });
 
   test("maps auto compaction events to compaction timeline items", () => {

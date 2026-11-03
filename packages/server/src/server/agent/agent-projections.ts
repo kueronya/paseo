@@ -94,6 +94,7 @@ export function toStoredAgentRecord(
     labels: agent.labels,
     lastStatus: agent.lifecycle,
     lastModeId: agent.currentModeId ?? config?.modeId ?? null,
+    goal: agent.goal,
     config: config ?? null,
     runtimeInfo,
     features: normalizeFeatures(agent.features),
@@ -140,6 +141,7 @@ export function toAgentPayload(
         }
       : null,
     capabilities: cloneCapabilities(agent.capabilities),
+    goal: agent.goal,
     currentModeId: agent.currentModeId,
     availableModes: cloneAvailableModes(agent.availableModes),
     features: normalizeFeatures(agent.features),
@@ -248,6 +250,7 @@ export function buildStoredAgentPayload(
     lastUserMessageAt: lastUserMessageAt ? lastUserMessageAt.toISOString() : null,
     status: record.lastStatus,
     capabilities: defaultCapabilities,
+    goal: record.goal,
     currentModeId: record.lastModeId ?? null,
     availableModes: [],
     pendingPermissions: [],

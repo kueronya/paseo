@@ -6,6 +6,7 @@ type OutboundOperation = SessionOutboundMessage["type"];
 export type PermissionRequirement = DaemonPermission | readonly DaemonPermission[] | null;
 
 const INBOUND_PERMISSION = {
+  "agent.queue.mutate.request": "workspace.write",
   "hosts.list.request": "daemon.read",
   "hosts.add.request": "tunnel.manage",
   "hosts.update.request": "tunnel.manage",
@@ -18,6 +19,9 @@ const INBOUND_PERMISSION = {
   "agent.config.apply.request": ["workspace.write", "hub.execute"],
   "agent.detach.request": "workspace.write",
   "agent.fork_context.request": "workspace.read",
+  "agent.background_tasks.list.request": "workspace.read",
+  "agent.background_tasks.terminate.request": "workspace.write",
+  "agent.background_tasks.clean.request": "workspace.write",
   "agent.provider_subagents.list.request": "workspace.read",
   "agent.provider_subagents.timeline.get.request": "workspace.read",
   "agent.rewind.request": "workspace.write",
@@ -178,6 +182,9 @@ const INBOUND_PERMISSION = {
   "schedule/update": "automation.manage",
   send_agent_message_request: ["workspace.write", "hub.execute"],
   set_agent_feature_request: "workspace.write",
+  "agent.goal.get.request": "workspace.read",
+  "agent.goal.set.request": "workspace.write",
+  "agent.goal.clear.request": "workspace.write",
   set_agent_mode_request: "workspace.write",
   set_agent_model_request: "workspace.write",
   set_agent_thinking_request: "workspace.write",
@@ -230,6 +237,7 @@ const INBOUND_PERMISSION = {
 } as const satisfies Record<InboundOperation, PermissionRequirement>;
 
 const OUTBOUND_PERMISSION = {
+  "agent.queue.mutate.response": "workspace.write",
   "hosts.list.response": "daemon.read",
   "hosts.changed": "daemon.read",
   "hosts.add.response": "tunnel.manage",
@@ -247,6 +255,9 @@ const OUTBOUND_PERMISSION = {
   "agent.config.apply.response": ["workspace.write", "hub.execute"],
   "agent.detach.response": "workspace.write",
   "agent.fork_context.response": "workspace.read",
+  "agent.background_tasks.list.response": "workspace.read",
+  "agent.background_tasks.terminate.response": "workspace.write",
+  "agent.background_tasks.clean.response": "workspace.write",
   "agent.provider_subagents.list.response": "workspace.read",
   "agent.provider_subagents.timeline.get.response": "workspace.read",
   "agent.provider_subagents.update": "workspace.read",
@@ -419,6 +430,9 @@ const OUTBOUND_PERMISSION = {
   script_status_update: "workspace.read",
   send_agent_message_response: ["workspace.write", "hub.execute"],
   set_agent_feature_response: "workspace.write",
+  "agent.goal.get.response": "workspace.read",
+  "agent.goal.set.response": "workspace.write",
+  "agent.goal.clear.response": "workspace.write",
   set_agent_mode_response: "workspace.write",
   set_agent_model_response: "workspace.write",
   set_agent_thinking_response: "workspace.write",

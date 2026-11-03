@@ -451,6 +451,27 @@ describe("ReplicaCache", () => {
     expect(restoredTimeline).toEqual(timeline());
   });
 
+  it("restores the last observed goal and its control capability without a connection", async () => {
+    const storage = new MemoryStorage();
+    const writer = createCache(storage);
+    const value = agent();
+    value.goal = {
+      objective: "Finish the importer",
+      status: "paused",
+      tokenBudget: 5000,
+      tokensUsed: 1200,
+    };
+    value.capabilities = { ...value.capabilities, supportsGoalControl: true };
+    writer.commitDirectoryMutations(SERVER_ID, [
+      { kind: "agent", type: "upsert", id: value.id, value },
+    ]);
+    await writer.flush();
+    const reader = createCache(storage);
+    const restored = (await reader.readDirectory(SERVER_ID)).agents.get(value.id);
+    expect(restored?.goal).toEqual(value.goal);
+    expect(restored?.capabilities.supportsGoalControl).toBe(true);
+  });
+
   it("preserves pending timeline updates across directory baseline replacement", async () => {
     const storage = new MemoryStorage();
     const writer = createCache(storage);
