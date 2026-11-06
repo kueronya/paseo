@@ -266,6 +266,7 @@ test("durable queue synchronizes clients, admits one concurrent steer, and survi
     observer = null;
     await context.cleanup();
     context = null;
+    await rm(cwd, { recursive: true, maxRetries: 10, retryDelay: 100 });
 
     context = await createDaemonTestContext({
       paseoHomeRoot: root,
@@ -277,6 +278,19 @@ test("durable queue synchronizes clients, admits one concurrent steer, and survi
     expect(restored?.agent.status).toBe("closed");
     expect(restored?.agent.promptQueue).toEqual([remaining]);
     expect(steeredPrompts).toEqual([queued.text]);
+    expect(startedPrompts).toEqual(["Keep working on the main task"]);
+    await context.client.fetchAgentTimeline(agent.id);
+    const edited = { ...remaining, text: "Review after restoring the workspace" };
+    expect(
+      await context.client.mutateAgentQueue(agent.id, {
+        kind: "edit",
+        messageId: remaining.id,
+        text: edited.text,
+      }),
+    ).toEqual([edited]);
+    expect((await context.client.fetchAgent({ agentId: agent.id }))?.agent.promptQueue).toEqual([
+      edited,
+    ]);
     expect(startedPrompts).toEqual(["Keep working on the main task"]);
     expect(
       await context.client.mutateAgentQueue(agent.id, { kind: "remove", messageId: remaining.id }),

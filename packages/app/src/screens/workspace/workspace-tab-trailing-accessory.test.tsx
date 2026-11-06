@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildWorkspaceTabMenuEntries } from "@/screens/workspace/workspace-tab-menu";
 import type { WorkspaceTabDescriptor } from "@/screens/workspace/workspace-tabs-types";
 import { MobileTabTrailingAccessory } from "@/screens/workspace/workspace-tab-trailing-accessory";
+import type { FilePanelOpenWithMenu } from "@/file-panels";
+import type { MenuPageDefinition } from "@/components/ui/menu";
 
 void testI18n;
 
@@ -17,7 +19,39 @@ void testI18n;
  * compact presentation without rendering the real gorhom sheet in jsdom.
  */
 const capturedRootProps: { compactMode?: string }[] = [];
-const capturedContentProps: { sheetTitle?: string; testID?: string }[] = [];
+const capturedContentProps: {
+  sheetTitle?: string;
+  testID?: string;
+  pages?: MenuPageDefinition[];
+}[] = [];
+
+const windowState = vi.hoisted(() => ({
+  context: null as {
+    windowId: string;
+    windowIds: string[];
+    pending: boolean;
+    move: ReturnType<typeof vi.fn>;
+    open: ReturnType<typeof vi.fn>;
+    paneTabIds: ReturnType<typeof vi.fn>;
+  } | null,
+}));
+
+vi.mock("@/desktop/workspace-windows/provider", () => ({
+  useWorkspaceWindows: () => windowState.context,
+}));
+
+vi.mock("@/components/ui/menu", async () => {
+  const dropdown = await import("@/components/ui/dropdown-menu");
+  return {
+    MenuItem: dropdown.DropdownMenuItem,
+    MenuSeparator: dropdown.DropdownMenuSeparator,
+    MenuSubTrigger: ({ children, testID }: { children: React.ReactNode; testID?: string }) => (
+      <button type="button" data-testid={testID}>
+        {children}
+      </button>
+    ),
+  };
+});
 
 const { mockTheme } = vi.hoisted(() => ({
   mockTheme: {
@@ -87,13 +121,22 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     children,
     sheetTitle,
     testID,
+    pages,
   }: {
     children: React.ReactNode;
     sheetTitle?: string;
     testID?: string;
+    pages?: MenuPageDefinition[];
   }) => {
-    capturedContentProps.push({ sheetTitle, testID });
-    return <div data-testid={testID}>{children}</div>;
+    capturedContentProps.push({ sheetTitle, testID, pages });
+    return (
+      <div data-testid={testID}>
+        {children}
+        {pages?.map((page) => (
+          <div key={page.id}>{page.content}</div>
+        ))}
+      </div>
+    );
   },
   DropdownMenuSeparator: () => <div role="separator" />,
   DropdownMenuItem: ({
@@ -132,6 +175,7 @@ function terminalTab(): WorkspaceTabDescriptor {
 function renderAccessory(
   tab: WorkspaceTabDescriptor,
   onRenameTab: (tab: WorkspaceTabDescriptor) => void,
+  openWith?: FilePanelOpenWithMenu,
 ): { base: string; unmount: () => void } {
   const base = `workspace-tab-menu-${tab.tabId}`;
   const menuEntries = buildWorkspaceTabMenuEntries({
@@ -157,9 +201,11 @@ function renderAccessory(
   const root = createRoot(container);
   const element: ReactElement = (
     <MobileTabTrailingAccessory
+      tabId={tab.tabId}
       menuTestIDBase={base}
       presentationLabel="My session"
       menuEntries={menuEntries}
+      openWith={openWith}
     />
   );
   act(() => {
@@ -185,6 +231,7 @@ describe("MobileTabTrailingAccessory", () => {
     document.body.innerHTML = "";
     capturedRootProps.length = 0;
     capturedContentProps.length = 0;
+    windowState.context = null;
   });
 
   afterEach(() => {
@@ -228,5 +275,43 @@ describe("MobileTabTrailingAccessory", () => {
     fireEvent.click(renameButton as HTMLElement);
 
     expect(onRenameTab).toHaveBeenCalledWith(terminalTab());
+  });
+
+  it("keeps desktop window moves available alongside file pages in compact tab menus", () => {
+    const move = vi.fn();
+    windowState.context = {
+      windowId: "main",
+      windowIds: ["1"],
+      pending: false,
+      move,
+      open: vi.fn(),
+      paneTabIds: vi.fn(),
+    };
+    current = renderAccessory(agentTab(), vi.fn(), {
+      trigger: null,
+      pages: [{ id: "file-open-with", title: "Open with", content: <div>Editor choices</div> }],
+    });
+
+    expect(document.querySelector('[data-testid="workspace-window-move-menu"]')).not.toBeNull();
+    expect(capturedContentProps[0]?.pages?.map((page) => page.id)).toEqual([
+      "move-window",
+      "show-window",
+      "file-open-with",
+    ]);
+    const newWindow = document.querySelector('[data-testid="workspace-window-move-new"]');
+    expect(newWindow).not.toBeNull();
+    fireEvent.click(newWindow as HTMLElement);
+    expect(move).toHaveBeenCalledWith({
+      tabIds: ["agent_123"],
+      destination: "new",
+      asPane: false,
+    });
+  });
+
+  it("omits window actions when no desktop window context exists", () => {
+    current = renderAccessory(agentTab(), vi.fn());
+
+    expect(document.querySelector('[data-testid="workspace-window-move-menu"]')).toBeNull();
+    expect(capturedContentProps[0]?.pages).toEqual([]);
   });
 });

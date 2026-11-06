@@ -20,7 +20,7 @@ export class WorkspaceServiceAutomation {
 
   constructor(
     private readonly deps: {
-      registry: Pick<WorkspaceRegistry, "get" | "list" | "update">;
+      registry: Pick<WorkspaceRegistry, "get" | "listActive" | "update">;
       readConfig: (cwd: string) => Promise<PaseoConfig | null>;
       listScripts: (workspaceId: string) => Promise<WorkspaceScriptPayload[]>;
       launch: (input: { workspaceId: string; scriptName: string }) => Promise<unknown>;
@@ -82,7 +82,7 @@ export class WorkspaceServiceAutomation {
   }
 
   async restore(): Promise<void> {
-    for (const workspace of await this.deps.registry.list()) {
+    for (const workspace of await this.deps.registry.listActive()) {
       if (workspace.archivedAt || workspace.untrustedSource) continue;
       if (workspace.kind !== "worktree" && !workspace.serviceAutomation) {
         await this.setupStatus(workspace.workspaceId, "completed");
@@ -157,7 +157,7 @@ export class WorkspaceServiceAutomation {
     const pending: PendingServiceLink[] = [];
     const workspaces = workspaceId
       ? [await this.deps.registry.get(workspaceId)]
-      : await this.deps.registry.list();
+      : await this.deps.registry.listActive();
     for (const workspace of workspaces) {
       if (!this.readyWorkspace(workspace)) continue;
       const state = workspace.serviceAutomation;

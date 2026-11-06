@@ -21,7 +21,7 @@ export interface CheckoutStatusClient {
 
 function normalizeCheckoutStatusPayload<T extends CheckoutStatusPayload>(payload: T): T {
   const cwd = normalizeWorkspacePath(payload.cwd) ?? payload.cwd;
-  return cwd === payload.cwd ? payload : { ...payload, cwd };
+  return normalizeCheckoutBaseRef(cwd === payload.cwd ? payload : { ...payload, cwd });
 }
 
 export async function fetchCheckoutStatus({
@@ -96,6 +96,13 @@ export function applyCheckoutStatusUpdateFromEvent({
   if (hasPrStatusChanged(previous, prStatus)) {
     void invalidatePrPaneTimelineForCheckout(queryClient, { serverId, cwd: prStatus.cwd });
   }
+}
+
+function normalizeCheckoutBaseRef<T extends CheckoutStatusPayload>(payload: T): T {
+  // COMPAT(workspaceBaseBranch): hosts <= v0.11.2 only send the display ref; remove after 2027-10-14.
+  return !payload.isGit || payload.baseRefExact === undefined
+    ? payload
+    : { ...payload, baseRef: payload.baseRefExact };
 }
 
 // requestId changes on every emission and carries no PR state.

@@ -20,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { FilePanelOpenWithMenu } from "@/file-panels";
+import { useWindowMoveMenu } from "@/desktop/workspace-windows/menu";
 import type { WorkspaceTabMenuEntry } from "@/screens/workspace/workspace-tab-menu";
 import type { Theme } from "@/styles/theme";
 
@@ -86,11 +87,13 @@ function MobileTabDropdownMenuItem({
 }
 
 export function MobileTabTrailingAccessory({
+  tabId,
   menuTestIDBase,
   presentationLabel,
   menuEntries,
   openWith,
 }: {
+  tabId: string;
   menuTestIDBase: string;
   presentationLabel: string;
   menuEntries: WorkspaceTabMenuEntry[];
@@ -98,6 +101,11 @@ export function MobileTabTrailingAccessory({
   openWith?: FilePanelOpenWithMenu;
 }): ReactElement {
   const { t } = useTranslation();
+  const windowMenu = useWindowMoveMenu({ tabId });
+  const pages = useMemo(
+    () => [...windowMenu.pages, ...(openWith?.pages ?? [])],
+    [windowMenu.pages, openWith?.pages],
+  );
   return (
     <DropdownMenu compactMode="sheet">
       <DropdownMenuTrigger
@@ -114,9 +122,10 @@ export function MobileTabTrailingAccessory({
         align="end"
         width={220}
         sheetTitle={presentationLabel}
-        pages={openWith?.pages}
+        pages={pages}
         testID={menuTestIDBase}
       >
+        {windowMenu.trigger}
         {menuEntries.map((entry) => {
           if (entry.kind === "separator") return <DropdownMenuSeparator key={entry.key} />;
           if (entry.kind === "file-panel-open-with") {
