@@ -101,7 +101,8 @@ checks cover that registry. Unlisted directories do not load.
 
 The `worktree-include` built-in copies gitignored files selected by
 [`.worktreeinclude`](../public-docs/worktrees.md#copy-local-files-with-worktreeinclude)
-before setup and agents, through `worktree.create.after`.
+before setup and agents, through `worktree.create.after`. Configure its deadline with
+[`worktrees.createTimeoutMs`](../public-docs/configuration.md#creation-hook-timeout).
 
 Desktop packaging ships the entire built-in plugin directory as an external resource,
 including declarations. The external esbuild compiler cannot read Electron's `app.asar`

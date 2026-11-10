@@ -1042,6 +1042,19 @@ describe("DaemonConfigStore reload", () => {
     writeFileSync(path.join(paseoHome, "config.json"), `${JSON.stringify(config, null, 2)}\n`);
   }
 
+  test("reports a worktree creation timeout change as restart-required", async () => {
+    const { paseoHome, store } = createReloadableStore({
+      initialPersisted: { worktrees: { createTimeoutMs: 120_000 } },
+    });
+    writeConfig(paseoHome, { worktrees: { createTimeoutMs: 180_000 } });
+
+    expect(await store.reload()).toEqual({
+      appliedPaths: [],
+      restartRequiredPaths: ["worktrees.createTimeoutMs"],
+      overrideControlledPaths: [],
+    });
+  });
+
   test("applies overlapping plugin mutations to the latest committed sources", async () => {
     const { store } = createReloadableStore({
       initialPersisted: {

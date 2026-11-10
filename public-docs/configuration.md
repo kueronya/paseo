@@ -114,6 +114,20 @@ New worktrees are created under `$PASEO_HOME/worktrees` by default. To place new
 
 Relative paths are resolved against `PASEO_HOME`. Existing worktrees remain where they are; changing this setting only changes where Paseo creates and discovers Paseo-managed worktrees going forward.
 
+### Creation hook timeout
+
+`worktrees.createTimeoutMs` sets the deadline for each plugin's `worktree.create.after` hook, including the built-in `.worktreeinclude` copying step. These hooks finish before workspace setup, terminals, and agents start. The default is `120000` milliseconds (2 minutes).
+
+```json
+{
+  "worktrees": {
+    "createTimeoutMs": 180000
+  }
+}
+```
+
+Use a positive integer no greater than `2147483647`. Changing this setting requires a daemon restart; config reload reports `worktrees.createTimeoutMs` as restart-required. Other hooks follow the [plugin hook timeout contract](/docs/plugins/hooks#context-and-cleanup).
+
 ## Voice
 
 Voice is configured through `features.dictation` and `features.voiceMode`. Provider credentials and options live inline at `features.dictation.stt`, `features.voiceMode.stt`, and `features.voiceMode.tts`.

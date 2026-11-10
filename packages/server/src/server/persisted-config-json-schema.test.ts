@@ -23,6 +23,7 @@ test("editors accept the daemon's browser, profile, plugin and metadata configur
     },
     pluginsEnabled: true,
     plugins: {},
+    worktrees: { createTimeoutMs: 120_000 },
     agents: {
       metadataGeneration: { providers: [{ provider: "claude", model: "claude-opus-5" }] },
     },
