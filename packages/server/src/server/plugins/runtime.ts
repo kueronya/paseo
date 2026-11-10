@@ -43,6 +43,7 @@ import { InternalPluginChild } from "./internal-child.js";
 import { evaluateBundle } from "./bundle-evaluator.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_WORKTREE_CREATE_TIMEOUT_MS = 120_000;
 const TOOL_CALL_TIMEOUT_MS = 10 * 60_000;
 const MAX_LOG_ENTRIES = 500;
 const MAX_LOG_BYTES = 256 * 1024;
@@ -132,6 +133,7 @@ interface RemoteProviderConnection {
 
 interface PluginRuntimeDependencies {
   settingsDirectory?: string;
+  worktreeCreateTimeoutMs?: number;
   onSettingsChanged?: (pluginId: string, settingsId: string) => void;
   spawnChild?: () => PluginChild;
   sessionHost?: PluginPaseoSessionHost;
@@ -749,6 +751,14 @@ export class PluginRuntime {
     if (!child) throw new Error(`Plugin ${pluginId} has no server entry`);
     const requestId = message.requestId;
     signal?.throwIfAborted();
+    const isWorktreeCreateHook =
+      message.type === "hook" && message.name === "worktree.create.after";
+    let timeoutMs = REQUEST_TIMEOUT_MS;
+    if (message.type === "tool.call") {
+      timeoutMs = TOOL_CALL_TIMEOUT_MS;
+    } else if (isWorktreeCreateHook) {
+      timeoutMs = this.dependencies.worktreeCreateTimeoutMs ?? DEFAULT_WORKTREE_CREATE_TIMEOUT_MS;
+    }
     return new Promise((resolve, reject) => {
       const cancel = () => {
         clearTimeout(timeout);
@@ -758,24 +768,21 @@ export class PluginRuntime {
         signal?.removeEventListener("abort", cancel);
         reject(signal?.reason ?? new Error("Tool call canceled"));
       };
-      const timeout = setTimeout(
-        () => {
-          loaded.pending.delete(requestId);
-          signal?.removeEventListener("abort", cancel);
-          if (message.type === "tool.call")
-            void send(child, { type: "tool.cancel", requestId }).catch(() => {});
-          if (message.type === "hook") {
-            void send(child, { type: "hook.cancel", requestId }).catch(() => {});
-          }
-          // The handler may still start after the daemon gave up on it.
-          if (message.type === "subscribe") {
-            const { subscriptionId } = message;
-            void send(child, { type: "unsubscribe", subscriptionId }).catch(() => {});
-          }
-          reject(new Error(`Plugin RPC timed out: ${pluginId}.${message.type}`));
-        },
-        message.type === "tool.call" ? TOOL_CALL_TIMEOUT_MS : REQUEST_TIMEOUT_MS,
-      );
+      const timeout = setTimeout(() => {
+        loaded.pending.delete(requestId);
+        signal?.removeEventListener("abort", cancel);
+        if (message.type === "tool.call")
+          void send(child, { type: "tool.cancel", requestId }).catch(() => {});
+        if (message.type === "hook") {
+          void send(child, { type: "hook.cancel", requestId }).catch(() => {});
+        }
+        // The handler may still start after the daemon gave up on it.
+        if (message.type === "subscribe") {
+          const { subscriptionId } = message;
+          void send(child, { type: "unsubscribe", subscriptionId }).catch(() => {});
+        }
+        reject(new Error(`Plugin RPC timed out: ${pluginId}.${message.type}`));
+      }, timeoutMs);
       signal?.addEventListener("abort", cancel, { once: true });
       loaded.pending.set(requestId, {
         resolve: (value) => {

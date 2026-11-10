@@ -258,6 +258,55 @@ afterEach(async () => {
 
 describe("PluginRuntime", () => {
   it.each([
+    { configuredTimeoutMs: undefined, expectedTimeoutMs: 120_000 },
+    { configuredTimeoutMs: 60_000, expectedTimeoutMs: 60_000 },
+  ])(
+    "uses $expectedTimeoutMs ms for the worktree creation timeout",
+    async ({ configuredTimeoutMs, expectedTimeoutMs }) => {
+      const directory = await createPlugin("slow-worktree", "export default () => {};");
+      const child = createReloadChild("slow-worktree", [], ["ping"]);
+      const sent: Array<{ type: string; requestId?: string }> = [];
+      const originalSend = child.send.bind(child);
+      child.send = (message, callback) => {
+        sent.push(message);
+        return originalSend(message, callback);
+      };
+      const runtime = createTestRuntime({
+        spawnChild: () => child,
+        worktreeCreateTimeoutMs: configuredTimeoutMs,
+      });
+      await runtime.startPlugin("slow-worktree", directory);
+      child.emitMessage({ type: "hooks.changed", hooks: ["worktree.create.after"] });
+      vi.useFakeTimers();
+      try {
+        const settled = vi.fn();
+        const waiting = runtime.wait("worktree.create.after", {
+          worktree: { path: directory, sourceCheckout: directory, branch: "test" },
+        });
+        void waiting.then(settled, settled);
+        const rejected = expect(waiting).rejects.toThrow(
+          "Plugin RPC timed out: slow-worktree.hook",
+        );
+        await vi.advanceTimersByTimeAsync(expectedTimeoutMs - 1);
+        expect(settled).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        await rejected;
+        const hook = sent.find((message) => message.type === "hook");
+        expect(sent).toContainEqual({ type: "hook.cancel", requestId: hook?.requestId });
+
+        const ordinaryRequest = expect(runtime.invoke("slow-worktree", "ping", {})).rejects.toThrow(
+          "Plugin RPC timed out: slow-worktree.invoke",
+        );
+        await vi.advanceTimersByTimeAsync(30_000);
+        await ordinaryRequest;
+      } finally {
+        await runtime.stopAll();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([
     { specifier: "@getpaseo/plugin", moduleDirectory: "shared" },
     { specifier: "@getpaseo/plugin", moduleDirectory: "server" },
   ])(

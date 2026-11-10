@@ -24,7 +24,7 @@ export default function contribute(server: PluginServerContext) {
 
 名称遵循 `subject.operation.position`：主体、操作、`before` 或 `after`。名称标识生命周期中的位置；Paseo 是否等待由每个钩子决定，见下表。`workspace` 包括所有工作区，`worktree` 仅包括 git worktree。
 
-- 等待型钩子结束后 Paseo 才继续。抛出错误、返回无效数据或超过 30 秒会让操作失败，错误包含 `Plugin <id> <hook> failed: …`。修改请求的钩子收到 `{ request }`，可以返回完整的替换请求或 `undefined`。
+- 等待型钩子结束后 Paseo 才继续。抛出错误、返回无效数据或超过[钩子超时时间](#context-and-cleanup)会让操作失败，错误包含 `Plugin <id> <hook> failed: …`。修改请求的钩子收到 `{ request }`，可以返回完整的替换请求或 `undefined`。
 - 通知收到事件对象，返回 `Promise<void>`。Paseo 不等待；错误会记录在插件名下，原操作继续。`agent.turn.before` 和 `agent.permission.before` 分别在轮次开始或权限进入待处理状态时发出通知。
 
 所有处理函数都必须为异步函数。轮次完成包括成功、失败和取消，请查看 `outcome`。权限完成包括所有处理结果，请查看 `resolution`。
@@ -185,7 +185,7 @@ Paseo 解析父目录中的符号链接并验证返回的路径。路径必须�
 
 ## worktree.create.after {#worktreecreateafter}
 
-新的 git worktree 在磁盘上创建后，Paseo 会等待此钩子，然后才注册工作区、运行 setup、打开终端或启动 Agent。收到 `{ worktree: { path, branch, sourceCheckout } }`，分别是 worktree 绝对路径、分支名、来源 checkout 目录。此时还没有工作区 id。无需返回数据，直接写入 worktree 即可。抛出错误或超过 30 秒会中止创建并删除新 worktree。
+新的 git worktree 在磁盘上创建后，Paseo 会等待此钩子，然后才注册工作区、运行 setup、打开终端或启动 Agent。收到 `{ worktree: { path, branch, sourceCheckout } }`，分别是 worktree 绝对路径、分支名、来源 checkout 目录。此时还没有工作区 id。无需返回数据，直接写入 worktree 即可。抛出错误或超过[worktree 创建超时时间](/docs/configuration#creation-hook-timeout)会中止创建并删除新 worktree。
 
 此钩子覆盖新建分支、检出分支和检出 PR。恢复缺失的已归档 worktree 使用独立路径，不触发此钩子。
 
@@ -418,7 +418,7 @@ interface AgentToolResult {
 `execute` 在插件进程中运行。闭包和原始 Zod schema 保留在该进程中；只有工具元数据和调用的
 输入、结果会跨进程传递。Paseo 在调用 `execute` 前验证输入。无效输入会将 schema 问题返回给
 Agent。抛出的错误会转换为 `{ isError: true, text: message }`，插件继续运行。取消调用或关闭
-其传输连接会中止 `signal` 并丢弃结果。工具调用最长运行 10 分钟，与钩子的 30 秒超时分开。
+其传输连接会中止 `signal` 并丢弃结果。工具调用最长运行 10 分钟，与[钩子超时](#context-and-cleanup)分开。
 关闭或重新打开 Agent 会话会移除旧定义。
 
 在 `text` 中返回模型可见的文本。`structuredContent` 必须可序列化为 JSON；省略 `text` 时，
@@ -597,18 +597,18 @@ Creation request
 
 ## context 与清理 {#context-and-cleanup}
 
-| 契约                       | 行为                                                                               |
-| -------------------------- | ---------------------------------------------------------------------------------- |
-| `context.paseo`            | 已连接到此 daemon 的现有 SDK                                                       |
-| `context.signal`           | 在调用超时或插件停止时中止；请把它传给外部请求                                     |
-| 输入数据                   | 分离的快照；通过返回的请求或 SDK 命令改变状态                                      |
-| 注册结果                   | 幂等的移除函数，例如 `const remove = server.addHook(...); remove();`               |
-| 重新加载、停用、移除、关闭 | 移除剩余的注册                                                                     |
-| 未知的钩子名称             | 注册失败                                                                           |
-| 钩子超时                   | 30 秒；会中止 signal。等待型钩子会让待处理的操作失败；事件处理函数会记录一条错误。 |
-| 事件处理函数出错           | 记录在插件名下；原操作继续进行                                                     |
-| 事件投递                   | 实时、尽力而为；没有重放、持久化或自动重试                                         |
-| 事件并发                   | 不同的事件可能重叠；不保证回调完成的顺序                                           |
+| 契约                       | 行为                                                                                                                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context.paseo`            | 已连接到此 daemon 的现有 SDK                                                                                                                                                 |
+| `context.signal`           | 在调用超时或插件停止时中止；请把它传给外部请求                                                                                                                               |
+| 输入数据                   | 分离的快照；通过返回的请求或 SDK 命令改变状态                                                                                                                                |
+| 注册结果                   | 幂等的移除函数，例如 `const remove = server.addHook(...); remove();`                                                                                                         |
+| 重新加载、停用、移除、关闭 | 移除剩余的注册                                                                                                                                                               |
+| 未知的钩子名称             | 注册失败                                                                                                                                                                     |
+| 钩子超时                   | 30 秒，但 [`worktree.create.after` 的超时时间可配置](/docs/configuration#creation-hook-timeout)；会中止 signal。等待型钩子会让待处理的操作失败；事件处理函数会记录一条错误。 |
+| 事件处理函数出错           | 记录在插件名下；原操作继续进行                                                                                                                                               |
+| 事件投递                   | 实时、尽力而为；没有重放、持久化或自动重试                                                                                                                                   |
+| 事件并发                   | 不同的事件可能重叠；不保证回调完成的顺序                                                                                                                                     |
 
 ## 完整示例 {#complete-examples}
 

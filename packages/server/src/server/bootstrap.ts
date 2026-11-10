@@ -415,6 +415,7 @@ export interface PaseoDaemonConfig {
   daemonVersion?: string;
   desktopManaged?: boolean;
   worktreesRoot?: string;
+  worktreeCreateTimeoutMs?: number;
   corsAllowedOrigins: string[];
   allowedHosts?: HostnamesConfig;
   hostnames?: HostnamesConfig;
@@ -683,6 +684,7 @@ export async function createPaseoDaemon(
     }),
     builtinPlugins: resolveBuiltinPluginLoader(dependencies),
     settingsDirectory: path.join(config.paseoHome, "plugin-settings"),
+    worktreeCreateTimeoutMs: config.worktreeCreateTimeoutMs,
   });
 
   const serverId = getOrCreateServerId(config.paseoHome, { logger });
