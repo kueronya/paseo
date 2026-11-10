@@ -1,0 +1,237 @@
+{
+  "schema": 1,
+  "kind": "paseo-windows-namespace-volume-matrix",
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "vmId": "a70fed6f-8f7a-46e1-8bf9-35497570cafc",
+  "runId": "volume-matrix-a2",
+  "status": "unsupported",
+  "sourceTargetsUnchanged": true,
+  "processCleanupVerified": true,
+  "results": [
+    {
+      "from": "NTFS",
+      "to": "NTFS",
+      "source": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\source",
+      "target": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\target",
+      "status": "supported",
+      "expected": {
+        "bindingSupported": true,
+        "cloneMarker": "target",
+        "canonicalPaths": true,
+        "cleanupVerified": true
+      },
+      "expectedBehaviorObserved": true,
+      "pid": 5632,
+      "exitCode": 0,
+      "processCleanupVerified": true,
+      "proof": {
+        "cwd": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\source",
+        "absolute": "target",
+        "relative": "target",
+        "realpath": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\source",
+        "passed": true
+      },
+      "nativeReport": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\ntfs-to-ntfs.namespace.json",
+      "native": {
+        "schema": 1,
+        "kind": "paseo-windows-namespace-launch",
+        "status": "passed",
+        "source": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\source",
+        "target": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\target",
+        "pid": 5632,
+        "parentInJob": false,
+        "administrator": true,
+        "osVersion": "10.0.26200.0",
+        "bindFilterDll": "C:\\WINDOWS\\system32\\bindfltapi.dll",
+        "bindFilterVersion": "10.0.26100.3194 (WinBuild.160101.0800)",
+        "phase": "running",
+        "siloId": 156,
+        "bindHresult": "0x00000000",
+        "bootstrapPid": 1860,
+        "childExitCode": 0,
+        "activeProcessesAfterStop": 0,
+        "removeHresult": "0x00000000",
+        "processCleanupVerified": true
+      },
+      "stdout": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\ntfs-to-ntfs.stdout.log",
+      "stderr": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\ntfs-to-ntfs.stderr.log"
+    },
+    {
+      "from": "NTFS",
+      "to": "BTRFS",
+      "source": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\source",
+      "target": "P:\\namespace-lab\\volume-matrix-a2\\target",
+      "status": "attachment-refused",
+      "expected": {
+        "bindingSupported": true,
+        "cloneMarker": "target",
+        "canonicalPaths": true,
+        "cleanupVerified": true
+      },
+      "expectedBehaviorObserved": false,
+      "pid": 5300,
+      "exitCode": 1,
+      "processCleanupVerified": true,
+      "proof": null,
+      "nativeReport": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\ntfs-to-btrfs.namespace.json",
+      "native": {
+        "schema": 1,
+        "kind": "paseo-windows-namespace-launch",
+        "status": "failed",
+        "source": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\source",
+        "target": "P:\\namespace-lab\\volume-matrix-a2\\target",
+        "pid": 5300,
+        "parentInJob": false,
+        "administrator": true,
+        "osVersion": "10.0.26200.0",
+        "bindFilterDll": "C:\\WINDOWS\\system32\\bindfltapi.dll",
+        "bindFilterVersion": "10.0.26100.3194 (WinBuild.160101.0800)",
+        "phase": "bind-project",
+        "siloId": 160,
+        "bindHresult": "0x801F000F",
+        "error": "System.Runtime.InteropServices.COMException (0x801F000F): Create job-local project binding\r\n   bei NamespaceLauncher.Main(String[] args)",
+        "activeProcessesAfterStop": 0,
+        "processCleanupVerified": true
+      },
+      "stdout": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\ntfs-to-btrfs.stdout.log",
+      "stderr": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\ntfs-to-btrfs.stderr.log"
+    },
+    {
+      "from": "BTRFS",
+      "to": "NTFS",
+      "source": "P:\\namespace-lab\\volume-matrix-a2\\source",
+      "target": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\target",
+      "status": "attachment-refused",
+      "expected": {
+        "bindingSupported": true,
+        "cloneMarker": "target",
+        "canonicalPaths": true,
+        "cleanupVerified": true
+      },
+      "expectedBehaviorObserved": false,
+      "pid": 4908,
+      "exitCode": 1,
+      "processCleanupVerified": true,
+      "proof": null,
+      "nativeReport": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\btrfs-to-ntfs.namespace.json",
+      "native": {
+        "schema": 1,
+        "kind": "paseo-windows-namespace-launch",
+        "status": "failed",
+        "source": "P:\\namespace-lab\\volume-matrix-a2\\source",
+        "target": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\target",
+        "pid": 4908,
+        "parentInJob": false,
+        "administrator": true,
+        "osVersion": "10.0.26200.0",
+        "bindFilterDll": "C:\\WINDOWS\\system32\\bindfltapi.dll",
+        "bindFilterVersion": "10.0.26100.3194 (WinBuild.160101.0800)",
+        "phase": "bind-project",
+        "siloId": 164,
+        "bindHresult": "0x801F000F",
+        "error": "System.Runtime.InteropServices.COMException (0x801F000F): Create job-local project binding\r\n   bei NamespaceLauncher.Main(String[] args)",
+        "activeProcessesAfterStop": 0,
+        "processCleanupVerified": true
+      },
+      "stdout": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\btrfs-to-ntfs.stdout.log",
+      "stderr": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\btrfs-to-ntfs.stderr.log"
+    },
+    {
+      "from": "BTRFS",
+      "to": "BTRFS",
+      "source": "P:\\namespace-lab\\volume-matrix-a2\\source",
+      "target": "P:\\namespace-lab\\volume-matrix-a2\\target",
+      "status": "attachment-refused",
+      "expected": {
+        "bindingSupported": true,
+        "cloneMarker": "target",
+        "canonicalPaths": true,
+        "cleanupVerified": true
+      },
+      "expectedBehaviorObserved": false,
+      "pid": 4572,
+      "exitCode": 1,
+      "processCleanupVerified": true,
+      "proof": null,
+      "nativeReport": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\btrfs-to-btrfs.namespace.json",
+      "native": {
+        "schema": 1,
+        "kind": "paseo-windows-namespace-launch",
+        "status": "failed",
+        "source": "P:\\namespace-lab\\volume-matrix-a2\\source",
+        "target": "P:\\namespace-lab\\volume-matrix-a2\\target",
+        "pid": 4572,
+        "parentInJob": false,
+        "administrator": true,
+        "osVersion": "10.0.26200.0",
+        "bindFilterDll": "C:\\WINDOWS\\system32\\bindfltapi.dll",
+        "bindFilterVersion": "10.0.26100.3194 (WinBuild.160101.0800)",
+        "phase": "bind-project",
+        "siloId": 168,
+        "bindHresult": "0x801F000F",
+        "error": "System.Runtime.InteropServices.COMException (0x801F000F): Create job-local project binding\r\n   bei NamespaceLauncher.Main(String[] args)",
+        "activeProcessesAfterStop": 0,
+        "processCleanupVerified": true
+      },
+      "stdout": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\btrfs-to-btrfs.stdout.log",
+      "stderr": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a2\\btrfs-to-btrfs.stderr.log"
+    }
+  ],
+  "errors": [],
+  "retained": true,
+  "startedAtUtc": "2026-11-10T11:19:26.0219019Z",
+  "planSha256": "7166530aaa017b5a756b16c0f877eca99ef71d7ea42b7c3df494af1a466b3b02",
+  "before": {
+    "NTFS-source": {
+      "path": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\source",
+      "marker": "source",
+      "markerSha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+      "ownerSha256": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3"
+    },
+    "NTFS-target": {
+      "path": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\target",
+      "marker": "target",
+      "markerSha256": "34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c",
+      "ownerSha256": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3"
+    },
+    "BTRFS-source": {
+      "path": "P:\\namespace-lab\\volume-matrix-a2\\source",
+      "marker": "source",
+      "markerSha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+      "ownerSha256": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3"
+    },
+    "BTRFS-target": {
+      "path": "P:\\namespace-lab\\volume-matrix-a2\\target",
+      "marker": "target",
+      "markerSha256": "34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c",
+      "ownerSha256": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3"
+    }
+  },
+  "after": {
+    "NTFS-source": {
+      "path": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\source",
+      "marker": "source",
+      "markerSha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+      "ownerSha256": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3"
+    },
+    "NTFS-target": {
+      "path": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\target",
+      "marker": "target",
+      "markerSha256": "34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c",
+      "ownerSha256": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3"
+    },
+    "BTRFS-source": {
+      "path": "P:\\namespace-lab\\volume-matrix-a2\\source",
+      "marker": "source",
+      "markerSha256": "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d",
+      "ownerSha256": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3"
+    },
+    "BTRFS-target": {
+      "path": "P:\\namespace-lab\\volume-matrix-a2\\target",
+      "marker": "target",
+      "markerSha256": "34a04005bcaf206eec990bd9637d9fdb6725e0a0c0d4aebf003f17f4c956eb5c",
+      "ownerSha256": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3"
+    }
+  },
+  "finishedAtUtc": "2026-11-10T11:19:26.7494798Z"
+}

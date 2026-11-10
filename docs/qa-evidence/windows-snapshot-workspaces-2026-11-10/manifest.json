@@ -1,0 +1,220 @@
+{
+  "schema": 1,
+  "kind": "paseo-windows-snapshot-workspace-evidence",
+  "date": "2026-11-10",
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "vmId": "a70fed6f-8f7a-46e1-8bf9-35497570cafc",
+  "qualification": "Unmodified UTF-8 guest reports and output; .raw.txt keeps formatters from changing native evidence. NTFS control passed; WinBtrfs mappings were rejected. These are capability proofs, not performance benchmarks.",
+  "files": [
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--plan.json.raw.txt",
+      "sourceFile": "plan.json",
+      "bytes": 2589,
+      "sha256": "7a6f5bc3f738f69fd6f146605107ac89a7581c4d44ee07bbc21b7ecfa504a16f"
+    },
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--report.json.raw.txt",
+      "sourceFile": "report.json",
+      "bytes": 14852,
+      "sha256": "ff726ac682e22a8a38807c2afb8be8093fbaa0ee549e838a768e8241dfa72e6e"
+    },
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--probe-A.json.raw.txt",
+      "sourceFile": "probe-A.json",
+      "bytes": 4746,
+      "sha256": "e729e1d0a1d2c58a109bbb09ae02bc295cb8dac2061cbfe8d80bf2422040c1a4"
+    },
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--probe-B.json.raw.txt",
+      "sourceFile": "probe-B.json",
+      "bytes": 4726,
+      "sha256": "6171ac21f5d431567bcf4b6b3cd8ab0b3c4c17c757a3d631147804b351ed86c5"
+    },
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--proof-A.namespace.json.raw.txt",
+      "sourceFile": "proof-A.namespace.json",
+      "bytes": 556,
+      "sha256": "4c78bda924d31d0f364f9b95db5c700ab6ca6498c2548319fa44a3e8bcd573ee"
+    },
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--proof-B.namespace.json.raw.txt",
+      "sourceFile": "proof-B.namespace.json",
+      "bytes": 556,
+      "sha256": "97bb9d7a0b42e24afc4ea411832c2804dd5e235c09fa057fabef08d729f4b8a5"
+    },
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--build-A.namespace.json.raw.txt",
+      "sourceFile": "build-A.namespace.json",
+      "bytes": 556,
+      "sha256": "edd00b44a902b88d331030f0af98d04195ec97a0c6de36fa3f3ab60b4f9eb142"
+    },
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--build-B.namespace.json.raw.txt",
+      "sourceFile": "build-B.namespace.json",
+      "bytes": 556,
+      "sha256": "b4c5b6f1c70a2b092d4fde8e0f5d872979f167921a4ed33f5ce561d9bdf05097"
+    },
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--build-A.stdout.log.raw.txt",
+      "sourceFile": "build-A.stdout.log",
+      "bytes": 404,
+      "sha256": "485d99863c881667fca5b6ce5c96c4d161ca9cf8892d0f9cdf4ed44bec1733f0"
+    },
+    {
+      "runId": "ntfs-a1",
+      "file": "ntfs-a1--build-B.stdout.log.raw.txt",
+      "sourceFile": "build-B.stdout.log",
+      "bytes": 404,
+      "sha256": "b93987442a2ab15fcb4919ee9aaba018ac259792cdd4b02908cdd9d114a3b7b6"
+    },
+    {
+      "runId": "btrfs-a3",
+      "file": "btrfs-a3--plan.json.raw.txt",
+      "sourceFile": "plan.json",
+      "bytes": 2631,
+      "sha256": "dcf544a98e38f7e27cb60f7d9e89ecb05a8f62c6c13c6d65d6f2e3a72e461bb2"
+    },
+    {
+      "runId": "btrfs-a3",
+      "file": "btrfs-a3--report.json.raw.txt",
+      "sourceFile": "report.json",
+      "bytes": 7775,
+      "sha256": "a11f46af594a187054c88b57505a9c52f7de9817f4a89f14c77c45af77f93f8c"
+    },
+    {
+      "runId": "btrfs-a3",
+      "file": "btrfs-a3--proof-A.namespace.json.raw.txt",
+      "sourceFile": "proof-A.namespace.json",
+      "bytes": 626,
+      "sha256": "fe6e8a6cb2d697f94d3246b0d857a3e421ed83dba3a9e32a768114e194224462"
+    },
+    {
+      "runId": "btrfs-a3",
+      "file": "btrfs-a3--proof-B.namespace.json.raw.txt",
+      "sourceFile": "proof-B.namespace.json",
+      "bytes": 626,
+      "sha256": "8c953894e8e5cd5b1877d9ba16a17295491949c1a8c6c965d7d65e83387aec5e"
+    },
+    {
+      "runId": "volume-matrix-a1",
+      "file": "volume-matrix-a1--matrix.json.raw.txt",
+      "sourceFile": "matrix.json",
+      "bytes": 4573,
+      "sha256": "6e562f4e482de2b07bb1aaca62d5de909704bcf6850de9cbcce0c5ededd4b174"
+    },
+    {
+      "runId": "ntfs-a3",
+      "file": "ntfs-a3--plan.json.raw.txt",
+      "sourceFile": "plan.json",
+      "bytes": 2589,
+      "sha256": "171f031b4518c59b1f128e7e5a80dcd12cf498dbcc3015e1ec7d48a4cb63230e"
+    },
+    {
+      "runId": "ntfs-a3",
+      "file": "ntfs-a3--report.json.raw.txt",
+      "sourceFile": "report.json",
+      "bytes": 15354,
+      "sha256": "4f0f2cdad28b6675bb531e2b3d0c4ef492804e8623ff6a0f9769551041e01dfe"
+    },
+    {
+      "runId": "ntfs-a3",
+      "file": "ntfs-a3--probe-A.json.raw.txt",
+      "sourceFile": "probe-A.json",
+      "bytes": 4746,
+      "sha256": "f50a8c5b46e99c05f3cb9ebcaa1a7154a3919a9bb676735408728d9b962a187f"
+    },
+    {
+      "runId": "ntfs-a3",
+      "file": "ntfs-a3--probe-B.json.raw.txt",
+      "sourceFile": "probe-B.json",
+      "bytes": 4726,
+      "sha256": "cae67d2b8c4dfa5b6ae089f4c4ab1a7de562f7f205cdfafdfbd2b969ab9e394e"
+    },
+    {
+      "runId": "volume-matrix-a2",
+      "file": "volume-matrix-a2--plan.json.raw.txt",
+      "sourceFile": "plan.json",
+      "bytes": 2338,
+      "sha256": "7166530aaa017b5a756b16c0f877eca99ef71d7ea42b7c3df494af1a466b3b02"
+    },
+    {
+      "runId": "volume-matrix-a2",
+      "file": "volume-matrix-a2--report.json.raw.txt",
+      "sourceFile": "report.json",
+      "bytes": 10046,
+      "sha256": "22768c0daaa0036c2d37bb12b6a22b56ee4fcd19a3ffd1db5b577f310e2a1812"
+    },
+    {
+      "runId": "paseo-ntfs-a3",
+      "file": "paseo-ntfs-a3--report.json.raw.txt",
+      "sourceFile": "report.json",
+      "bytes": 20296,
+      "sha256": "106860bc471655b1a4d145579a6b94f62ff23de8b5091f0d37f3086c7a10dc05"
+    },
+    {
+      "runId": "paseo-ntfs-a3",
+      "file": "paseo-ntfs-a3--paseo-A.json.raw.txt",
+      "sourceFile": "paseo-A.json",
+      "bytes": 6687,
+      "sha256": "b0f1c5622b54fb5018aa2d0483344379993bfdfa2c5a2e066520bb0a9d145072"
+    },
+    {
+      "runId": "paseo-ntfs-a3",
+      "file": "paseo-ntfs-a3--paseo-B.json.raw.txt",
+      "sourceFile": "paseo-B.json",
+      "bytes": 6687,
+      "sha256": "97c3e303e26b9b93e14da3a370aa45c4349a235a0c94fd16496d25629bd16ab1"
+    },
+    {
+      "runId": "paseo-ntfs-a3",
+      "file": "paseo-ntfs-a3--paseo-A.namespace.json.raw.txt",
+      "sourceFile": "paseo-A.namespace.json",
+      "bytes": 557,
+      "sha256": "437c07d6dd3d37a5e852a97e7e01ecae84be64af38a0b4dc853165019d11204b"
+    },
+    {
+      "runId": "paseo-ntfs-a3",
+      "file": "paseo-ntfs-a3--paseo-B.namespace.json.raw.txt",
+      "sourceFile": "paseo-B.namespace.json",
+      "bytes": 557,
+      "sha256": "565d0beb6773d3895a1602366d92873201939f0093bdc7f305f2310c276af702"
+    },
+    {
+      "runId": "paseo-ntfs-a3",
+      "file": "paseo-ntfs-a3--paseo-A.json.terminal-proof.json.raw.txt",
+      "sourceFile": "paseo-A.json.terminal-proof.json",
+      "bytes": 1286,
+      "sha256": "8905f2c471460dfeb267212a00a066e07be6ad278c46eaaf37fda6c7f0133143"
+    },
+    {
+      "runId": "paseo-ntfs-a3",
+      "file": "paseo-ntfs-a3--paseo-B.json.terminal-proof.json.raw.txt",
+      "sourceFile": "paseo-B.json.terminal-proof.json",
+      "bytes": 1286,
+      "sha256": "4a9bf5a7d097fb120551509c230592cc5a4e3b03a09968c1da8c5ac190c29350"
+    },
+    {
+      "runId": "paseo-ntfs-a3",
+      "file": "paseo-ntfs-a3--orchestrator-A.json.raw.txt",
+      "sourceFile": "orchestrator-A.json",
+      "bytes": 542,
+      "sha256": "f96f5c7b313dc377b3fc2f1ed1db1d7278789883b7f05474d7335ee730308d08"
+    },
+    {
+      "runId": "paseo-ntfs-a3",
+      "file": "paseo-ntfs-a3--orchestrator-B.json.raw.txt",
+      "sourceFile": "orchestrator-B.json",
+      "bytes": 542,
+      "sha256": "e73c8e3a5e866787d56e1ac14a00fb7d70278c76a09a034838e0ff269549ca7b"
+    }
+  ]
+}

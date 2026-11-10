@@ -1,0 +1,2 @@
+# Preserve the exact guest bytes used by manifest.json SHA-256 checks.
+*.raw.txt -text whitespace=cr-at-eol

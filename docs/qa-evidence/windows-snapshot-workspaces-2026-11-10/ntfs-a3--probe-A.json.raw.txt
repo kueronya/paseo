@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "kind": "paseo-windows-btrfs-namespace-proof",
+  "id": "A",
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "root": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+  "initialCwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+  "status": "passed",
+  "checks": {
+    "junctionStoredTargetUnchanged": true,
+    "windowsNative": true,
+    "cwdCanonical": true,
+    "markerLocal": true,
+    "nativeRealpathCanonical": true,
+    "moduleResolutionCanonical": true,
+    "moduleLoadedPathCanonical": true,
+    "moduleAbsoluteMarkerLocal": true,
+    "promiseRealpathCanonical": true,
+    "markerNativeRealpathCanonical": true,
+    "absoluteReferenceLocal": true,
+    "resolvedPathMarkerLocal": true,
+    "childInheritedView": true,
+    "grandchildInheritedView": true,
+    "absoluteCmdUnchangedAndLocal": true,
+    "watchLocal": true
+  },
+  "evidence": {
+    "unchangedMetadata": {
+      "immutableFiles": 6,
+      "fixtureManifestSha256": "cfcb5ae542a7a049df354c307ea1fdca8cb351fdb79b7c8f82fc07f674afa915",
+      "junctionTarget": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib",
+      "junctionReadlinkTextSha256": "0765d803f114ee8c344052e0487048660248f0f328bd664b13b11a292bf14cc1",
+      "cmdSha256": "e5dee9f3f003de92bf337cc23ddb06de91030876b21c3b36f24f61e5598c3eba"
+    },
+    "parent": {
+      "platform": "win32",
+      "pid": 4880,
+      "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+      "marker": "A",
+      "absoluteReferenceMarker": "A",
+      "nativeRealpath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+      "promiseRealpath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+      "markerNativeRealpath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\workspace-marker.txt",
+      "resolved": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs",
+      "module": {
+        "marker": "A",
+        "markerPath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\workspace-marker.txt",
+        "loadedFrom": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs"
+      },
+      "resolvedMarker": "A"
+    },
+    "child": {
+      "value": {
+        "platform": "win32",
+        "pid": 2928,
+        "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+        "marker": "A",
+        "nativeRealpath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+        "resolved": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs",
+        "module": {
+          "marker": "A",
+          "markerPath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\workspace-marker.txt",
+          "loadedFrom": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs"
+        },
+        "grandchild": {
+          "platform": "win32",
+          "pid": 5644,
+          "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+          "marker": "A",
+          "nativeRealpath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+          "resolved": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs",
+          "module": {
+            "marker": "A",
+            "markerPath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\workspace-marker.txt",
+            "loadedFrom": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs"
+          }
+        }
+      },
+      "exitCode": 0,
+      "stderr": ""
+    },
+    "absoluteCmd": {
+      "value": {
+        "kind": "absolute-cmd-launcher",
+        "platform": "win32",
+        "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+        "marker": "A",
+        "markerPath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\workspace-marker.txt",
+        "loadedFrom": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\launcher-target.cjs",
+        "executable": "C:\\PaseoSnapshotLab\\tools\\node-v24.22.2-win-x64\\node.exe"
+      },
+      "exitCode": 0,
+      "stderr": ""
+    },
+    "watchObservations": {
+      "phase": "A-observes-B-write",
+      "baselineSha256": "4b654bd1437066b13498661f3ca14774daf1066d072036beffaf06f0c014250e",
+      "events": [],
+      "watcherError": null,
+      "finalText": "baseline\nA\n",
+      "finalSha256": "e0464e4596a7bf4fd24e89ad506b7472d0e1c181e14bff96fe9c561b17594c3f"
+    },
+    "watchAEvents": [
+      {
+        "eventType": "change",
+        "filename": "watch-probe.txt",
+        "at": 1794310295843
+      }
+    ],
+    "watch": {
+      "passed": true,
+      "ownEvents": [
+        {
+          "eventType": "change",
+          "filename": "watch-probe.txt",
+          "at": 1794310295843
+        }
+      ],
+      "peerWriteEvents": [],
+      "crossWorkspaceCheck": "passed"
+    }
+  },
+  "finishedAt": "2026-11-10T11:31:38.297Z"
+}

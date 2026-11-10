@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "id": "A",
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "home": "C:\\PaseoNamespaceLab\\results\\paseo-ntfs-a3\\home-A",
+  "endpoint": "ws://127.0.0.1:6791/ws",
+  "canonicalRoot": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+  "status": "passed",
+  "daemonPid": 3712,
+  "serverId": "srv_ezY26uBkW0S7",
+  "probePid": 3596,
+  "shutdownRequested": true,
+  "daemonExit": {
+    "code": 0,
+    "signal": null
+  },
+  "probeExit": {
+    "code": 0,
+    "signal": null
+  },
+  "finishedAtUtc": "2026-11-10T11:34:41.913Z"
+}
