@@ -1,8 +1,10 @@
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import {
-  clearWorkspaceArchivePending,
-  isWorkspaceArchivePending,
+  isWorkspaceArchiveIntentCurrent,
   markWorkspaceArchivePending,
+  markWorkspaceArchiveUndoPending,
+  settleWorkspaceArchiveIntent,
+  type WorkspaceArchiveIntent,
 } from "@/contexts/session-workspace-upserts";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
@@ -14,14 +16,33 @@ export interface WorkspaceArchiveTarget {
 }
 
 interface WorkspaceArchiveClient {
-  archiveWorkspace: (workspaceId: string) => Promise<{ error: string | null }>;
+  archiveWorkspace: (workspaceId: string) => Promise<{ error: string | null; canceled?: boolean }>;
+}
+
+interface WorkspaceArchiveUndoClient {
+  undoWorkspaceArchive: (workspaceId: string) => Promise<void>;
+}
+
+/** `canceled`: an undo stopped the archive on the host before it finished. */
+export type WorkspaceArchiveOutcome = "archived" | "canceled";
+
+export interface OptimisticWorkspaceArchive {
+  /** The row as it was before the archive hid it, for undo to put back. */
+  hidden: WorkspaceDescriptor | null;
+  done: Promise<WorkspaceArchiveOutcome>;
 }
 
 interface OptimisticWorkspaceArchiveSnapshot {
   workspace: WorkspaceDescriptor | null;
+  intent: WorkspaceArchiveIntent;
 }
 
-const archiveRequestsByWorkspace = new Map<string, Promise<void>>();
+interface PendingWorkspaceArchive {
+  intent: WorkspaceArchiveIntent;
+  archive: OptimisticWorkspaceArchive;
+}
+
+const archiveRequestsByWorkspace = new Map<string, PendingWorkspaceArchive>();
 
 export interface WorkspaceArchiveFailure {
   serverId: string;
@@ -41,37 +62,42 @@ function isWorkspaceArchiveFailure(error: unknown): error is WorkspaceArchiveFai
   );
 }
 
-function hideWorkspaceOptimistically(
-  workspace: WorkspaceArchiveTarget,
-): OptimisticWorkspaceArchiveSnapshot {
+function findListedWorkspace(workspace: WorkspaceArchiveTarget): WorkspaceDescriptor | null {
   const workspaces = useSessionStore.getState().sessions[workspace.serverId]?.workspaces;
   const workspaceKey = resolveWorkspaceMapKeyByIdentity({
     workspaces,
     workspaceId: workspace.workspaceId,
   });
-  const snapshot = workspaceKey ? (workspaces?.get(workspaceKey) ?? null) : null;
-  markWorkspaceArchivePending({
+  return workspaceKey ? (workspaces?.get(workspaceKey) ?? null) : null;
+}
+
+/** True when the workspace is in this client's list, for example after another client restored it. */
+export function isWorkspaceListed(workspace: WorkspaceArchiveTarget): boolean {
+  return findListedWorkspace(workspace) !== null;
+}
+
+function hideWorkspaceOptimistically(
+  workspace: WorkspaceArchiveTarget,
+): OptimisticWorkspaceArchiveSnapshot {
+  const snapshot = findListedWorkspace(workspace);
+  const intent = markWorkspaceArchivePending({
     serverId: workspace.serverId,
     workspaceId: workspace.workspaceId,
   });
   getHostRuntimeStore().removeWorkspaceSnapshot(workspace.serverId, workspace.workspaceId);
-  return { workspace: snapshot };
+  return { workspace: snapshot, intent };
 }
 
+/**
+ * Puts back a row whose archive did not happen. Skipped when a newer request on this client
+ * (an undo, or another archive) owns the row by now.
+ */
 function restoreOptimisticallyHiddenWorkspace(input: {
   serverId: string;
-  workspaceId: string;
   snapshot: OptimisticWorkspaceArchiveSnapshot;
 }): void {
-  // The daemon clears pending when it publishes removal, before cleanup finishes.
-  // A late RPC failure must not restore the snapshot over that confirmed removal.
-  if (!isWorkspaceArchivePending(input)) {
-    return;
-  }
-  clearWorkspaceArchivePending({
-    serverId: input.serverId,
-    workspaceId: input.workspaceId,
-  });
+  if (!isWorkspaceArchiveIntentCurrent(input.snapshot.intent)) return;
+  settleWorkspaceArchiveIntent(input.snapshot.intent);
   if (input.snapshot.workspace) {
     getHostRuntimeStore().acceptWorkspaceSnapshots(input.serverId, [input.snapshot.workspace]);
   }
@@ -80,46 +106,85 @@ function restoreOptimisticallyHiddenWorkspace(input: {
 async function archiveWorkspaceOrThrow(input: {
   client: WorkspaceArchiveClient;
   workspaceId: string;
-}): Promise<void> {
+}): Promise<WorkspaceArchiveOutcome> {
   const payload = await input.client.archiveWorkspace(input.workspaceId);
+  if (payload.canceled) {
+    return "canceled";
+  }
   if (payload.error) {
     throw new Error(payload.error);
   }
+  return "archived";
+}
+
+/**
+ * Hides the row now and archives it on the host. A failed archive puts the row back, and so
+ * does a canceled one: an undo from another client stopped it, so the workspace stays.
+ */
+export function beginOptimisticWorkspaceArchive(input: {
+  client: WorkspaceArchiveClient;
+  workspace: WorkspaceArchiveTarget;
+}): OptimisticWorkspaceArchive {
+  const key = JSON.stringify([input.workspace.serverId.trim(), input.workspace.workspaceId.trim()]);
+  const pending = archiveRequestsByWorkspace.get(key);
+  if (pending && isWorkspaceArchiveIntentCurrent(pending.intent)) return pending.archive;
+  const snapshot = hideWorkspaceOptimistically(input.workspace);
+  const done = (async () => {
+    try {
+      const outcome = await archiveWorkspaceOrThrow({
+        client: input.client,
+        workspaceId: input.workspace.workspaceId,
+      });
+      if (outcome === "canceled") {
+        restoreOptimisticallyHiddenWorkspace({ serverId: input.workspace.serverId, snapshot });
+      }
+      return outcome;
+    } catch (error) {
+      restoreOptimisticallyHiddenWorkspace({ serverId: input.workspace.serverId, snapshot });
+      throw error;
+    } finally {
+      if (archiveRequestsByWorkspace.get(key)?.intent === snapshot.intent) {
+        archiveRequestsByWorkspace.delete(key);
+      }
+    }
+  })();
+  const archive = { hidden: snapshot.workspace, done };
+  archiveRequestsByWorkspace.set(key, { intent: snapshot.intent, archive });
+  return archive;
 }
 
 export async function archiveWorkspaceOptimistically(input: {
   client: WorkspaceArchiveClient;
   workspace: WorkspaceArchiveTarget;
-}): Promise<void> {
-  const key = JSON.stringify([input.workspace.serverId.trim(), input.workspace.workspaceId.trim()]);
-  const pendingRequest = archiveRequestsByWorkspace.get(key);
-  if (pendingRequest && isWorkspaceArchivePending(input.workspace)) {
-    return pendingRequest;
-  }
-  const snapshot = hideWorkspaceOptimistically(input.workspace);
+}): Promise<WorkspaceArchiveOutcome> {
+  return beginOptimisticWorkspaceArchive(input).done;
+}
 
-  const request = archiveWorkspaceOrThrow({
-    client: input.client,
-    workspaceId: input.workspace.workspaceId,
-  })
-    .catch((error: unknown) => {
-      // A restored workspace can be archived again before the old request settles.
-      if (archiveRequestsByWorkspace.get(key) === request) {
-        restoreOptimisticallyHiddenWorkspace({
-          serverId: input.workspace.serverId,
-          workspaceId: input.workspace.workspaceId,
-          snapshot,
-        });
-      }
-      throw error;
-    })
-    .finally(() => {
-      if (archiveRequestsByWorkspace.get(key) === request) {
-        archiveRequestsByWorkspace.delete(key);
-      }
-    });
-  archiveRequestsByWorkspace.set(key, request);
-  return request;
+/**
+ * Puts the archived row back now and asks the host to undo the archive, whether it is still
+ * running or already finished. A failed undo hides the row again, unless the user archived
+ * it again in the meantime.
+ */
+export async function undoWorkspaceArchiveOptimistically(input: {
+  client: WorkspaceArchiveUndoClient;
+  workspace: WorkspaceArchiveTarget;
+  hidden: WorkspaceDescriptor | null;
+}): Promise<void> {
+  const { serverId, workspaceId } = input.workspace;
+  const intent = markWorkspaceArchiveUndoPending({ serverId, workspaceId });
+  if (input.hidden) {
+    getHostRuntimeStore().acceptWorkspaceSnapshots(serverId, [input.hidden]);
+  }
+  try {
+    await input.client.undoWorkspaceArchive(workspaceId);
+  } catch (error) {
+    if (isWorkspaceArchiveIntentCurrent(intent)) {
+      getHostRuntimeStore().removeWorkspaceSnapshot(serverId, workspaceId);
+    }
+    throw error;
+  } finally {
+    settleWorkspaceArchiveIntent(intent);
+  }
 }
 
 export async function archiveWorkspacesOptimistically(input: {

@@ -28,7 +28,7 @@ const OPTIONAL_AGENT_SESSION_METHOD_NAMES = [
   "listCommands",
   "setModel",
   "setThinkingOption",
-  "setFeature",
+  "applyOptions",
   "revertConversation",
   "revertFiles",
   "revertBoth",
@@ -36,9 +36,7 @@ const OPTIONAL_AGENT_SESSION_METHOD_NAMES = [
   "getGoal",
   "setGoal",
   "clearGoal",
-  "listBackgroundTasks",
-  "terminateBackgroundTask",
-  "cleanBackgroundTasks",
+  "stopBackgroundWork",
 ] as const satisfies readonly OptionalAgentSessionMethodName[];
 
 type MissingOptionalAgentSessionMethod = Exclude<
@@ -172,17 +170,8 @@ class FakeSession implements AgentSession {
     this.recordedCalls.push("clearGoal");
   }
 
-  async listBackgroundTasks() {
-    this.recordedCalls.push("listBackgroundTasks");
-    return { supported: true, tasks: [{ id: "task-1", command: "npm run dev", cwd: "/project" }] };
-  }
-
-  async terminateBackgroundTask(taskId: string) {
-    this.recordedCalls.push(`terminateBackgroundTask:${taskId}`);
-  }
-
-  async cleanBackgroundTasks() {
-    this.recordedCalls.push("cleanBackgroundTasks");
+  async stopBackgroundWork(id: string) {
+    this.recordedCalls.push(`stopBackgroundWork:${id}`);
   }
 
   async listCommands() {
@@ -198,8 +187,8 @@ class FakeSession implements AgentSession {
     this.recordedCalls.push("setThinkingOption");
   }
 
-  async setFeature() {
-    this.recordedCalls.push("setFeature");
+  async applyOptions() {
+    this.recordedCalls.push("applyOptions");
   }
 
   async revertConversation() {
@@ -241,7 +230,7 @@ describe("wrapSessionProvider", () => {
     await wrapped.listCommands?.();
     await wrapped.setModel?.("sonnet");
     await wrapped.setThinkingOption?.("high");
-    await wrapped.setFeature?.("feature-1", true);
+    await wrapped.applyOptions?.({ "feature-1": true });
     await wrapped.revertConversation?.({ messageId: "message-1" });
     await wrapped.revertFiles?.({ messageId: "message-1" });
     await wrapped.revertBoth?.({ messageId: "message-1" });
@@ -253,12 +242,7 @@ describe("wrapSessionProvider", () => {
       status: "active",
     });
     await wrapped.clearGoal?.();
-    expect(await wrapped.listBackgroundTasks?.()).toEqual({
-      supported: true,
-      tasks: [{ id: "task-1", command: "npm run dev", cwd: "/project" }],
-    });
-    await wrapped.terminateBackgroundTask?.("task-1");
-    await wrapped.cleanBackgroundTasks?.();
+    await wrapped.stopBackgroundWork?.("task-1");
 
     expect(session.steers).toEqual([
       { prompt: "follow-up", options: { expectedTurnId: "turn-1" } },
@@ -270,7 +254,7 @@ describe("wrapSessionProvider", () => {
       "listCommands",
       "setModel",
       "setThinkingOption",
-      "setFeature",
+      "applyOptions",
       "revertConversation",
       "revertFiles",
       "revertBoth",
@@ -279,9 +263,7 @@ describe("wrapSessionProvider", () => {
       "getGoal",
       "setGoal:Ship alias feature",
       "clearGoal",
-      "listBackgroundTasks",
-      "terminateBackgroundTask:task-1",
-      "cleanBackgroundTasks",
+      "stopBackgroundWork:task-1",
     ]);
   });
   test("keeps provider-owned session values live", () => {

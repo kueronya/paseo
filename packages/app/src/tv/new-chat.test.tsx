@@ -3,9 +3,23 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { TVNewChatForm, type TVChatSelection } from "./new-chat";
+import { TVNewChat, TVNewChatForm, type TVChatSelection } from "./new-chat";
 import type { ProviderSelectorProvider } from "@/provider-selection/provider-selection";
-import type { AgentProfile } from "@/agent-profiles";
+import { useAgentProfiles, type AgentProfile } from "@/agent-profiles";
+import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
+import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
+import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+
+vi.mock("@/hooks/use-providers-snapshot", () => ({ useProvidersSnapshot: vi.fn() }));
+vi.mock("@/runtime/host-runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/runtime/host-runtime")>()),
+  useHostRuntimeClient: vi.fn(),
+  useHostRuntimeIsConnected: vi.fn(),
+}));
+vi.mock("@/agent-profiles", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/agent-profiles")>()),
+  useAgentProfiles: vi.fn(),
+}));
 
 // The TV uses the real profile reader/materializer, but has no native profile editor.
 vi.mock("@/agent-profiles/agent-profile-editor", () => ({ useAgentProfileEditor: vi.fn() }));
@@ -21,7 +35,7 @@ const profiles: AgentProfile[] = [
     model: "other",
     modeId: "plan",
     thinkingOptionId: "high",
-    featureValues: { web_search: false, service_tier: "fast" },
+    options: { web_search: false, service_tier: "fast" },
   },
   { id: "other-agent", name: "Other agent profile", provider: "claude" },
 ];
@@ -52,6 +66,13 @@ const providers: ProviderSelectorProvider[] = [
     },
   },
 ];
+const workspaceTarget = {
+  serverId: "host",
+  workspaceId: "workspace",
+  workspaceTitle: "Project",
+  cwd: "C:/project",
+};
+
 let container: HTMLDivElement;
 let root: Root;
 let queryClient: QueryClient;
@@ -86,8 +107,8 @@ function render(create: (selection: TVChatSelection) => Promise<void>) {
     ),
   );
 }
-async function click(label: string) {
-  const button = Array.from(container.querySelectorAll<HTMLElement>('[role="button"]')).find(
+async function click(label: string, surface: ParentNode = container) {
+  const button = Array.from(surface.querySelectorAll<HTMLElement>('[role="button"]')).find(
     (item) => (item.getAttribute("aria-label") ?? item.textContent) === label,
   );
   if (!button) throw new Error(`Missing button: ${label}`);
@@ -128,7 +149,7 @@ it("offers the selected agent's profiles and preserves their complete launch set
     modelId: "other",
     modeId: "plan",
     thinkingOptionId: "high",
-    featureValues: { web_search: false, service_tier: "fast" },
+    options: { web_search: false, service_tier: "fast" },
   });
 });
 
@@ -212,4 +233,64 @@ it("can leave the model picker without creating a chat", async () => {
   await click("Back");
   expect(container.textContent).toContain("Choose an agent");
   expect(requests).toHaveLength(0);
+});
+
+it("creates a workspace chat with the saved profile's provider options", async () => {
+  const client = new DaemonClient({
+    url: "ws://unused.test",
+    clientId: "tv-new-chat-test",
+    reconnect: { enabled: false },
+  });
+  const createAgent = vi
+    .spyOn(client, "createAgent")
+    .mockRejectedValue(new Error("Host rejected creation"));
+  vi.mocked(useHostRuntimeClient).mockReturnValue(client);
+  vi.mocked(useHostRuntimeIsConnected).mockReturnValue(true);
+  vi.mocked(useProvidersSnapshot).mockReturnValue({
+    entries: [
+      {
+        provider: "codex",
+        label: "Codex",
+        description: "Codex",
+        enabled: true,
+        status: "ready",
+        modes: [],
+        defaultModeId: "default",
+        models: [{ provider: "codex", id: "other", label: "Other model" }],
+      },
+    ],
+    isLoading: false,
+    isFetching: false,
+    isRefreshing: false,
+    error: null,
+    supportsSnapshot: true,
+    refresh: async () => {},
+    refetchIfStale: () => {},
+  });
+  vi.mocked(useAgentProfiles).mockReturnValue({
+    profiles,
+    isSupported: true,
+    saveProfiles: async () => {},
+  });
+  act(() =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <TVNewChat target={workspaceTarget} onCreated={close} onClose={close} />
+      </QueryClientProvider>,
+    ),
+  );
+  await click("Codex", document.body);
+  await click("Careful planning", document.body);
+  expect(createAgent).toHaveBeenCalledExactlyOnceWith({
+    workspaceId: "workspace",
+    idempotencyKey: expect.any(String),
+    config: {
+      provider: "codex",
+      cwd: "C:/project",
+      model: "other",
+      modeId: "plan",
+      thinkingOptionId: "high",
+      providerOptions: { web_search: false, service_tier: "fast" },
+    },
+  });
 });

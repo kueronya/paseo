@@ -47,7 +47,9 @@ import {
 import { dispatchComposerAgentMessage } from "@/composer/actions";
 import { createMessageSubmissionWriter } from "@/composer/submission/writer";
 import { planTimelineOlderFetch } from "@/timeline/timeline-sync-plan";
-import type { StreamItem } from "@/types/stream";
+import type { StreamItem, TurnSummaryItem } from "@/types/stream";
+import { useOverviewSummaryLabel } from "@/tool-calls/detail-level/overview/label";
+import { assertUnreachable } from "@/utils/exhaustive";
 import { TVButton, TVMenu, TVMenuAction, TVTextInput } from "./controls";
 import { TVMarkdown } from "./markdown";
 import { TVDraft } from "./draft";
@@ -933,6 +935,16 @@ function getTimelineMessage(connected: boolean, error: string | null | undefined
   return error ?? "Updating messages…";
 }
 
+function TVTurnSummary({ item }: { item: TurnSummaryItem }) {
+  const summary = useOverviewSummaryLabel(item.tools) || "Turn details";
+  return (
+    <View style={styles.message}>
+      <Text style={styles.messageLabel}>Activity</Text>
+      <Text style={styles.messageText}>{summary}</Text>
+    </View>
+  );
+}
+
 const TVMessage = memo(function TVMessage({
   item,
   client,
@@ -979,6 +991,10 @@ const TVMessage = memo(function TVMessage({
       label = "Plugin";
       text = item.itemKind;
       break;
+    case "turn_summary":
+      return <TVTurnSummary item={item} />;
+    default:
+      return assertUnreachable(item);
   }
   if (!text.trim()) return null;
   return (

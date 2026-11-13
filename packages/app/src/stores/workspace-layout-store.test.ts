@@ -177,6 +177,8 @@ it("feeds restored layout to timeline sync as a release signal, not a subscripti
   const sync = createViewedTimelineSync({
     replaceDemandedAgentIds: () => undefined,
     prepare: async () => undefined,
+    canCheckFreshness: () => false,
+    applyCurrentTimeline: () => undefined,
     observe: (agentIds) => {
       observed.push(agentIds);
       return { ready: Promise.resolve(), release: async () => undefined };
@@ -186,6 +188,8 @@ it("feeds restored layout to timeline sync as a release signal, not a subscripti
     fetchLatestTail: async () => ({ hasNewer: false, endCursor: null }),
     onCatchUpEnded: () => undefined,
     reportError: () => undefined,
+    onCatchUpOwed: () => undefined,
+    onCatchUpSettled: () => undefined,
   });
   // The edge session-context.tsx owns. Pointing it at subscription instead would resume every
   // agent behind a restored tab on the daemon.
@@ -437,6 +441,18 @@ describe("workspace-layout-store helpers", () => {
       expect(changed).not.toHaveBeenCalled();
       unsubscribe();
 
+      first.getState().focusWorkspace(workspaceKey);
+      await Promise.resolve();
+      const beforeRepeatedFocus = shared.read("workspace-layout-v1", "{}");
+      const previousFocus = first.getState().focusRequest;
+      const otherWindowFocus = second.getState().focusRequest;
+      first.getState().focusWorkspace(workspaceKey);
+      await Promise.resolve();
+      expect(first.getState().focusRequest).toEqual(previousFocus);
+      expect(first.getState().focusRequest).not.toBe(previousFocus);
+      expect(second.getState().focusRequest).toBe(otherWindowFocus);
+      expect(shared.read("workspace-layout-v1", "{}")).toEqual(beforeRepeatedFocus);
+
       const beforeLocalSheet = shared.read("workspace-layout-v1", "{}");
       first.getState().setLayoutMode("compact");
       const sheetTabId = first.getState().openTab({
@@ -519,6 +535,43 @@ describe("workspace-layout-store helpers", () => {
         terminalId: "competing-with-layout-widening",
       });
       expect(second.getState().layoutByWorkspace).toEqual(first.getState().layoutByWorkspace);
+    } finally {
+      host.mockRestore();
+    }
+  });
+  it("acknowledges the current window's remembered chat when another window last had focus", () => {
+    const store = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    const workspaceKey = "host:window-focus";
+    const mainTabId = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "main-chat" },
+      intent: "new",
+    })!;
+    const companionTabId = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "companion-chat" },
+      intent: "new",
+    })!;
+    store.getState().moveTabsToWindow(workspaceKey, [companionTabId], "1", false);
+    const bridge = { windowId: "main" } as WorkspaceWindowsBridge;
+    const host = vi
+      .spyOn(desktopHost, "getDesktopHost")
+      .mockReturnValue({ workspaceWindows: bridge });
+    try {
+      store.getState().focusWorkspace(workspaceKey);
+      expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId: mainTabId });
+      const mainPaneId = store.getState().layoutByWorkspace[workspaceKey].focusedPaneId;
+      bridge.windowId = "1";
+      store.getState().focusWorkspace(workspaceKey);
+      expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId: companionTabId });
+      bridge.windowId = "main";
+      store.getState().unfocusPane(workspaceKey);
+      expect(store.getState().focusRestorationByWorkspace[workspaceKey].restorePaneId).toBe(
+        mainPaneId,
+      );
+      store.getState().focusWorkspace(workspaceKey);
+      expect(store.getState().layoutByWorkspace[workspaceKey].focusedPaneId).toBe(mainPaneId);
+      expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId: mainTabId });
     } finally {
       host.mockRestore();
     }
@@ -5066,7 +5119,6 @@ describe("compact workspace sheet", () => {
             title: agent.id,
             cwd: "/repo",
             model: null,
-            features: undefined,
             thinkingOptionId: undefined,
             requiresAttention: false,
             attentionReason: null,
@@ -5081,6 +5133,24 @@ describe("compact workspace sheet", () => {
     );
   }
 
+  it("opens a subagent as a tab when a deferred request asks for one", () => {
+    const store = createCompactStore();
+    seedAgents([
+      { id: "parent", parentAgentId: null, workspaceId: "sheet-ws" },
+      { id: "child", parentAgentId: "parent", workspaceId: "sheet-ws" },
+    ]);
+
+    store.getState().deferOpenTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "child" },
+      intent: "reveal",
+      asTab: true,
+    });
+    store.getState().consumePendingOpen(workspaceKey);
+
+    expect(topSheet(store)).toBeUndefined();
+    expect(tabKinds(store)).toContain("agent");
+  });
   it("reveals a file in the sheet and leaves the tab strip unchanged", () => {
     const store = createCompactStore();
     const before = tabKinds(store);
@@ -5758,4 +5828,37 @@ describe("pending workspace opens", () => {
     expect(store.getState().pinnedAgentIdsByWorkspace["server:beta"]).toEqual(new Set(["b"]));
     expect(store.getState().pendingOpenByWorkspace).toEqual({});
   });
+});
+
+it("records repeated deliberate focus even when the selected pane and tab do not change", () => {
+  const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+  const workspaceKey = "server:focus";
+  const tabId = store
+    .getState()
+    .openTab({ workspaceKey, target: { kind: "agent", agentId: "agent" }, intent: "reveal" })!;
+  const paneId = store.getState().layoutByWorkspace[workspaceKey]!.focusedPaneId!;
+  for (const focus of [
+    () => store.getState().focusPane(workspaceKey, paneId),
+    () => store.getState().focusTab(workspaceKey, tabId),
+    () => store.getState().selectTabInPane(workspaceKey, paneId, tabId),
+  ]) {
+    focus();
+    const first = store.getState().focusRequest;
+    focus();
+    expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId });
+    expect(store.getState().focusRequest).not.toBe(first);
+  }
+});
+
+it("reentering a workspace restores its suspended pane without choosing another tab", () => {
+  const store = createWorkspaceLayoutStore(workspaceLayoutIds);
+  const workspaceKey = "server:resume";
+  const tabId = store
+    .getState()
+    .openTab({ workspaceKey, target: { kind: "agent", agentId: "agent" }, intent: "reveal" })!;
+  const paneId = store.getState().layoutByWorkspace[workspaceKey]!.focusedPaneId;
+  store.getState().unfocusPane(workspaceKey);
+  store.getState().focusWorkspace(workspaceKey);
+  expect(store.getState().layoutByWorkspace[workspaceKey]!.focusedPaneId).toBe(paneId);
+  expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId });
 });

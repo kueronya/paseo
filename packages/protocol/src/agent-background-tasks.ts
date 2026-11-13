@@ -1,3 +1,5 @@
+// COMPAT(customBackgroundTasks): added in custom v0.15.0, remove after 2027-05-13.
+// Retained wire declarations for older custom clients; the daemon delegates to background work.
 import { z } from "zod";
 
 export const AgentBackgroundTaskSchema = z.object({

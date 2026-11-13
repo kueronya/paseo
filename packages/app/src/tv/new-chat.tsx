@@ -45,7 +45,7 @@ export interface TVChatSelection {
   modelId: string;
   modeId?: string;
   thinkingOptionId?: string;
-  featureValues?: Record<string, unknown>;
+  options?: Record<string, unknown>;
   idempotencyKey: string;
 }
 
@@ -86,7 +86,7 @@ export function TVNewChat({
             ...(selection.modelId ? { model: selection.modelId } : {}),
             ...(selection.modeId ? { modeId: selection.modeId } : {}),
             ...(selection.thinkingOptionId ? { thinkingOptionId: selection.thinkingOptionId } : {}),
-            ...(selection.featureValues ? { featureValues: selection.featureValues } : {}),
+            ...(selection.options ? { providerOptions: selection.options } : {}),
           },
         });
         onCreated(agent);
