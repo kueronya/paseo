@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ProjectCheckoutLitePayload } from "@getpaseo/protocol/messages";
@@ -7,6 +8,10 @@ import { afterEach, describe, expect, test } from "vitest";
 import { createTestLogger } from "../test-utils/test-logger.js";
 import { areEquivalentPaths } from "../utils/path.js";
 import { deriveProjectKey } from "./project-key.js";
+import {
+  WorkspaceGitServiceImpl,
+  type WorkspaceGitCheckoutIdentity,
+} from "./workspace-git-service.js";
 import {
   createPersistedProjectRecord,
   createPersistedWorkspaceRecord,
@@ -177,7 +182,10 @@ class ObservedPlacements {
   private checkoutReadCount = 0;
   private readonly checkoutReadPaths: string[] = [];
 
-  constructor(private readonly specs: ProjectSpec[]) {
+  constructor(
+    private readonly specs: ProjectSpec[],
+    private readonly identityReader?: (cwd: string) => Promise<WorkspaceGitCheckoutIdentity>,
+  ) {
     cleanupPaths.push(this.home);
     const logger = createTestLogger();
     this.projects = new ObservedProjectRegistry(path.join(this.home, "projects.json"), logger);
@@ -195,7 +203,7 @@ class ObservedPlacements {
     this.service = new WorkspaceReconciliationService({
       projectRegistry: this.projects,
       workspaceRegistry: this.workspaces,
-      workspaceGitService: { getCheckout: async (cwd) => this.readCheckout(cwd) },
+      workspaceGitService: { getCheckoutIdentity: async (cwd) => this.readCheckout(cwd) },
       logger,
       watchProjectRoot,
       clock: this.clock,
@@ -375,23 +383,28 @@ class ObservedPlacements {
     }
   }
 
-  private async readCheckout(cwd: string): Promise<ProjectCheckoutLitePayload> {
+  private async readCheckout(cwd: string): Promise<WorkspaceGitCheckoutIdentity> {
     this.checkoutReadCount += 1;
     this.checkoutReadPaths.push(cwd);
+    if (this.identityReader) return this.identityReader(cwd);
     const configured = [...this.checkoutByCwd.entries()].find(([root]) =>
       areEquivalentPaths(root, cwd),
     )?.[1];
-    return (
-      configured ?? {
-        cwd,
-        isGit: false,
-        currentBranch: null,
-        remoteUrl: null,
-        worktreeRoot: null,
-        isPaseoOwnedWorktree: false,
-        mainRepoRoot: null,
-      }
-    );
+    const checkout: ProjectCheckoutLitePayload = configured ?? {
+      cwd,
+      isGit: false,
+      currentBranch: null,
+      remoteUrl: null,
+      worktreeRoot: null,
+      isPaseoOwnedWorktree: false,
+      mainRepoRoot: null,
+    };
+    return {
+      checkout,
+      gitCommonDir: checkout.isGit
+        ? path.join(checkout.mainRepoRoot ?? checkout.worktreeRoot ?? cwd, ".git")
+        : null,
+    };
   }
 
   private activeWatch(root: string): RootWatch | undefined {
@@ -401,12 +414,126 @@ class ObservedPlacements {
     );
   }
 
-  private absolute(relative: string): string {
+  absolute(relative: string): string {
     return path.join(this.home, relative);
   }
 }
 
+function runGit(cwd: string, ...args: string[]): void {
+  execFileSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd, stdio: "pipe" });
+}
+
+function initializeGitRepository(cwd: string): void {
+  runGit(cwd, "init", "-b", "main");
+  runGit(cwd, "config", "user.name", "Test");
+  runGit(cwd, "config", "user.email", "test@example.invalid");
+  writeFileSync(path.join(cwd, "initial.txt"), "base\n");
+  runGit(cwd, "add", ".");
+  runGit(cwd, "commit", "-m", "base");
+}
+
 describe("observed workspace placement", () => {
+  test("a newly attached preferred main checkout refreshes warmed bare-repository peers", async () => {
+    const gitService = new WorkspaceGitServiceImpl({ logger: createTestLogger() });
+    const observed = new ObservedPlacements(
+      [
+        { id: "dev", root: "bare/dev", workspaces: [{ id: "dev-workspace", cwd: "bare/dev" }] },
+        { id: "main", root: "bare/main" },
+        { id: "unrelated", root: "unrelated" },
+      ],
+      (cwd) => gitService.getCheckoutIdentity(cwd),
+    );
+    const seed = observed.absolute("seed");
+    const bare = observed.absolute("bare");
+    const main = observed.absolute("bare/main");
+    const dev = observed.absolute("bare/dev");
+    mkdirSync(seed);
+    initializeGitRepository(seed);
+    runGit(observed.absolute(""), "clone", "--bare", seed, bare);
+    runGit(observed.absolute(""), "--git-dir", bare, "worktree", "add", "-b", "dev", dev, "main");
+    try {
+      await observed.start();
+      await observed.advanceBy(RESCAN_INTERVAL_MS);
+      expect(await observed.placement("dev-workspace")).toMatchObject({
+        kind: "local_checkout",
+        mainRepoRoot: null,
+      });
+
+      runGit(
+        observed.absolute(""),
+        "--git-dir",
+        bare,
+        "worktree",
+        "add",
+        "-b",
+        "preferred",
+        main,
+        "main",
+      );
+      const readsBefore = observed.gitReads;
+      observed.change("bare/main", ".git");
+      await observed.advanceBy(DEBOUNCE_MS);
+
+      expect(observed.gitReadPaths.slice(readsBefore)).toEqual([
+        path.join("bare", "main"),
+        path.join("bare", "dev"),
+      ]);
+      const placement = await observed.placement("dev-workspace");
+      expect(placement?.kind).toBe("worktree");
+      expect(areEquivalentPaths(placement?.mainRepoRoot ?? "", main)).toBe(true);
+      expect(observed.workspaceBatches.at(-1)).toEqual(["dev-workspace"]);
+    } finally {
+      observed.dispose();
+      await gitService.dispose();
+    }
+  });
+
+  test("a Git-to-Git retarget refreshes both previous and current repository peers only", async () => {
+    const gitService = new WorkspaceGitServiceImpl({ logger: createTestLogger() });
+    const observed = new ObservedPlacements(
+      [
+        { id: "one", root: "one" },
+        { id: "two", root: "two" },
+        { id: "retarget", root: "retarget" },
+        { id: "unrelated", root: "unrelated" },
+      ],
+      (cwd) => gitService.getCheckoutIdentity(cwd),
+    );
+    const one = observed.absolute("one");
+    const two = observed.absolute("two");
+    const retarget = observed.absolute("retarget");
+    mkdirSync(one);
+    mkdirSync(two);
+    mkdirSync(retarget);
+    initializeGitRepository(one);
+    initializeGitRepository(two);
+    writeFileSync(
+      path.join(retarget, ".git"),
+      `gitdir: ${path.join(one, ".git").replaceAll("\\", "/")}\n`,
+    );
+    try {
+      await observed.start();
+      await observed.advanceBy(RESCAN_INTERVAL_MS);
+      const previous = await gitService.getCheckoutIdentity(retarget);
+      writeFileSync(
+        path.join(retarget, ".git"),
+        `gitdir: ${path.join(two, ".git").replaceAll("\\", "/")}\n`,
+      );
+      const current = await gitService.getCheckoutIdentity(retarget);
+      expect(current.checkout.isGit).toBe(true);
+      expect(current.gitCommonDir).not.toBe(previous.gitCommonDir);
+      const readsBefore = observed.gitReads;
+
+      observed.change("retarget", ".git");
+      await observed.advanceBy(DEBOUNCE_MS);
+
+      expect(observed.gitReadPaths.slice(readsBefore)).toEqual(["retarget", "one", "two"]);
+    } finally {
+      observed.dispose();
+      await gitService.dispose();
+    }
+  });
+
   test("installs and publishes a new project before add resolves without Git feedback", async () => {
     const observed = new ObservedPlacements([]);
     await observed.start();
@@ -519,7 +646,7 @@ describe("observed workspace placement", () => {
     observed.change("one", ".git");
     await observed.advanceBy(DEBOUNCE_MS);
 
-    expect(observed.gitReadPaths.slice(readsBefore)).toEqual(["one", "two"]);
+    expect(observed.gitReadPaths.slice(readsBefore).sort()).toEqual(["one", "two"]);
     observed.dispose();
   });
 
@@ -540,8 +667,8 @@ describe("observed workspace placement", () => {
     await observed.advanceBy(DEBOUNCE_MS);
 
     expect(observed.gitReadPaths.slice(readsBefore)).toEqual([
-      "repo",
       "linked",
+      "repo",
       path.join("repo", "nested"),
     ]);
     observed.dispose();

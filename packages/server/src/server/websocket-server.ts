@@ -252,6 +252,15 @@ function createFallbackWorkspaceGitSnapshot(cwd: string): WorkspaceGitRuntimeSna
 }
 
 function createFallbackWorkspaceGitService(): WorkspaceGitService {
+  const getCheckout: WorkspaceGitService["getCheckout"] = async (cwd) => ({
+    cwd,
+    isGit: false,
+    currentBranch: null,
+    remoteUrl: null,
+    worktreeRoot: null,
+    isPaseoOwnedWorktree: false,
+    mainRepoRoot: null,
+  });
   return {
     registerWorkspace: () => ({
       unsubscribe: () => {},
@@ -259,14 +268,10 @@ function createFallbackWorkspaceGitService(): WorkspaceGitService {
     onSnapshotUpdated: () => ({
       unsubscribe: () => {},
     }),
-    getCheckout: async (cwd: string) => ({
-      cwd,
-      isGit: false,
-      currentBranch: null,
-      remoteUrl: null,
-      worktreeRoot: null,
-      isPaseoOwnedWorktree: false,
-      mainRepoRoot: null,
+    getCheckout,
+    getCheckoutIdentity: async (cwd) => ({
+      checkout: await getCheckout(cwd),
+      gitCommonDir: null,
     }),
     getSnapshot: async (cwd: string) => createFallbackWorkspaceGitSnapshot(cwd),
     resolveForge: async () => null,

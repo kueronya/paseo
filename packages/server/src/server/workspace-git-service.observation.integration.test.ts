@@ -160,7 +160,8 @@ test("fresh checkout placement skips working-tree scans and keeps the requested 
   writeFileSync(path.join(repo, "file.txt"), "dirty\n");
 
   startGitCommandMetrics();
-  const checkout = await service.getCheckout(repo, { priority: "background" });
+  const identity = await service.getCheckoutIdentity(repo, { priority: "background" });
+  const checkout = identity.checkout;
   const measured = stopGitCommandMetrics();
 
   expect(checkout).toMatchObject({
@@ -171,6 +172,18 @@ test("fresh checkout placement skips working-tree scans and keeps the requested 
     isPaseoOwnedWorktree: false,
     mainRepoRoot: null,
   });
+  expect(identity.gitCommonDir).toBe(realpathSync(path.join(repo, ".git")));
+  const publicCheckout = await service.getCheckout(repo, { priority: "background" });
+  expect(publicCheckout).toEqual(checkout);
+  expect(Object.keys(publicCheckout).sort()).toEqual([
+    "currentBranch",
+    "cwd",
+    "isGit",
+    "isPaseoOwnedWorktree",
+    "mainRepoRoot",
+    "remoteUrl",
+    "worktreeRoot",
+  ]);
   expect(measured.commands.map((command) => command.args[0]).sort()).toEqual([
     "config",
     "rev-parse",

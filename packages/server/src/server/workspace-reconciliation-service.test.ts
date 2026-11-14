@@ -11,6 +11,7 @@ import {
   deferred,
 } from "./test-fixtures/reconciliation-registries.js";
 import type { ProjectCheckoutLitePayload } from "@getpaseo/protocol/messages";
+import type { WorkspaceGitCheckoutIdentity } from "./workspace-git-service.js";
 import type pino from "pino";
 import { afterAll, beforeAll, afterEach, describe, expect, test } from "vitest";
 import {
@@ -85,10 +86,10 @@ function createWorkspaceGitServiceStub(
   >,
 ) {
   return {
-    getCheckout: async (cwd: string) => {
+    getCheckoutIdentity: async (cwd: string) => {
       const metadata = metadataByCwd[cwd];
       if (!metadata) {
-        return {
+        return createCheckoutIdentity({
           cwd,
           isGit: false as const,
           currentBranch: null,
@@ -96,9 +97,9 @@ function createWorkspaceGitServiceStub(
           worktreeRoot: null,
           isPaseoOwnedWorktree: false,
           mainRepoRoot: null,
-        };
+        });
       }
-      return {
+      return createCheckoutIdentity({
         cwd,
         isGit: metadata.projectKind === "git",
         currentBranch: metadata.currentBranch ?? metadata.workspaceDisplayName,
@@ -106,7 +107,7 @@ function createWorkspaceGitServiceStub(
         worktreeRoot: null,
         isPaseoOwnedWorktree: false,
         mainRepoRoot: null,
-      };
+      });
     },
   };
 }
@@ -127,6 +128,17 @@ function createCheckout(
   };
 }
 
+function createCheckoutIdentity(
+  checkout: ProjectCheckoutLitePayload,
+): WorkspaceGitCheckoutIdentity {
+  return {
+    checkout,
+    gitCommonDir: checkout.isGit
+      ? path.join(checkout.mainRepoRoot ?? checkout.worktreeRoot ?? checkout.cwd, ".git")
+      : null,
+  };
+}
+
 class TestCheckouts {
   readonly reads: string[] = [];
   private readonly checkouts = new Map<string, ProjectCheckoutLitePayload>();
@@ -135,9 +147,9 @@ class TestCheckouts {
     this.checkouts.set(cwd, checkout);
   }
 
-  async getCheckout(cwd: string): Promise<ProjectCheckoutLitePayload> {
+  async getCheckoutIdentity(cwd: string): Promise<WorkspaceGitCheckoutIdentity> {
     this.reads.push(cwd);
-    return this.checkouts.get(cwd) ?? createCheckout(cwd);
+    return createCheckoutIdentity(this.checkouts.get(cwd) ?? createCheckout(cwd));
   }
 }
 
@@ -620,14 +632,16 @@ describe("WorkspaceReconciliationService", () => {
       workspaceRegistry,
       logger: createTestLogger(),
       workspaceGitService: {
-        getCheckout: async (cwd) => {
+        getCheckoutIdentity: async (cwd) => {
           readStarted.resolve();
           await allowRead.promise;
-          return createCheckout(cwd, {
-            isGit: true,
-            currentBranch: "new-branch",
-            worktreeRoot: cwd,
-          });
+          return createCheckoutIdentity(
+            createCheckout(cwd, {
+              isGit: true,
+              currentBranch: "new-branch",
+              worktreeRoot: cwd,
+            }),
+          );
         },
       },
     });
@@ -810,13 +824,15 @@ describe("WorkspaceReconciliationService", () => {
       logger: createTestLogger(),
       inspectDirectory: async () => "directory",
       workspaceGitService: {
-        async getCheckout(cwd, options) {
+        async getCheckoutIdentity(cwd, options) {
           reads.push({ cwd, priority: options?.priority });
           inFlight += 1;
           maxInFlight = Math.max(maxInFlight, inFlight);
           await new Promise((resolve) => setTimeout(resolve, 1));
           inFlight -= 1;
-          return createCheckout(cwd, { isGit: true, currentBranch: "main", worktreeRoot: cwd });
+          return createCheckoutIdentity(
+            createCheckout(cwd, { isGit: true, currentBranch: "main", worktreeRoot: cwd }),
+          );
         },
       },
     });
@@ -1627,9 +1643,11 @@ describe("WorkspaceReconciliationService", () => {
       workspaceRegistry,
       logger: createTestLogger(),
       workspaceGitService: {
-        getCheckout: async (cwd) => {
+        getCheckoutIdentity: async (cwd) => {
           if (cwd === workspaceRoot) throw new Error("Git read failed");
-          return createCheckout(cwd, { isGit: true, currentBranch: "main", worktreeRoot: cwd });
+          return createCheckoutIdentity(
+            createCheckout(cwd, { isGit: true, currentBranch: "main", worktreeRoot: cwd }),
+          );
         },
       },
     });
@@ -1691,15 +1709,17 @@ describe("WorkspaceReconciliationService", () => {
       workspaceRegistry,
       logger: createTestLogger(),
       workspaceGitService: {
-        getCheckout: async (cwd) => {
+        getCheckoutIdentity: async (cwd) => {
           if (cwd === replacedWorkspace) {
             throw new Error("Git cannot use a regular file as cwd");
           }
-          return createCheckout(cwd, {
-            isGit: true,
-            currentBranch: cwd === siblingWorkspace ? "feature/sibling" : "main",
-            worktreeRoot: cwd,
-          });
+          return createCheckoutIdentity(
+            createCheckout(cwd, {
+              isGit: true,
+              currentBranch: cwd === siblingWorkspace ? "feature/sibling" : "main",
+              worktreeRoot: cwd,
+            }),
+          );
         },
       },
     });

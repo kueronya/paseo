@@ -345,7 +345,10 @@ function buildDefaultServiceDeps() {
       updateIgnore: vi.fn(async () => {}),
       unsubscribe: vi.fn(async () => {}),
     })),
-    getCheckoutIdentity: vi.fn(async (cwd: string) => createCheckoutStatus(cwd)),
+    getCheckoutIdentity: vi.fn(async (cwd: string) => ({
+      ...createCheckoutStatus(cwd),
+      gitCommonDir: join(cwd, ".git"),
+    })),
     getCheckoutSnapshotFacts: vi.fn(async (cwd: string) => createCheckoutFacts(cwd)),
     getCheckoutRefDerivedState: vi.fn(async (_cwd, facts, current) => ({
       ...current,

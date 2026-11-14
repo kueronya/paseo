@@ -292,10 +292,11 @@ describe("checkout git utilities", () => {
     const identity = await getCheckoutIdentity(repoDir, { facts });
     const metrics = stopGitCommandMetrics();
 
-    expect(identity).toEqual(identityFromStatus(status));
+    expect(identity).toMatchObject(identityFromStatus(status));
     expect(identity).toMatchObject({
       currentBranch: "identity-feature",
       remoteUrl: "https://example.invalid/new/repo.git",
+      gitCommonDir: realpathSync(join(repoDir, ".git")),
     });
     expect(metrics.commands.map((command) => command.args[0]).sort()).toEqual([
       "config",
@@ -311,12 +312,12 @@ describe("checkout git utilities", () => {
     mkdirSync(emptyRepo);
     expect(await getCheckoutIdentity(emptyRepo)).toEqual({ isGit: false });
     execFileSync("git", ["init", "-b", "main"], { cwd: emptyRepo });
-    expect(await getCheckoutIdentity(emptyRepo)).toEqual(
+    expect(await getCheckoutIdentity(emptyRepo)).toMatchObject(
       identityFromStatus(await getCheckoutStatus(emptyRepo)),
     );
 
     execFileSync("git", ["checkout", "--detach", "HEAD"], { cwd: repoDir });
-    expect(await getCheckoutIdentity(repoDir)).toEqual(
+    expect(await getCheckoutIdentity(repoDir)).toMatchObject(
       identityFromStatus(await getCheckoutStatus(repoDir)),
     );
     execFileSync("git", ["remote", "add", "origin", "https://example.invalid/first.git"], {
@@ -346,15 +347,18 @@ describe("checkout git utilities", () => {
       },
     );
     const moduleRoot = join(repoDir, "module");
-    expect(await getCheckoutIdentity(moduleRoot)).toEqual(
+    expect(await getCheckoutIdentity(moduleRoot)).toMatchObject(
       identityFromStatus(await getCheckoutStatus(moduleRoot)),
     );
 
     const alias = join(tempDir, "repo-alias");
     symlinkSync(repoDir, alias, process.platform === "win32" ? "junction" : "dir");
-    expect(await getCheckoutIdentity(alias)).toEqual(
+    expect(await getCheckoutIdentity(alias)).toMatchObject(
       identityFromStatus(await getCheckoutStatus(alias)),
     );
+    expect(await getCheckoutIdentity(alias)).toMatchObject({
+      gitCommonDir: realpathSync(join(repoDir, ".git")),
+    });
   });
 
   it("rejects changing the base of a local checkout without creating metadata", async () => {
@@ -2016,7 +2020,7 @@ const x = 1;
     });
 
     const status = await getCheckoutStatus(result.worktreePath, { paseoHome });
-    expect(await getCheckoutIdentity(result.worktreePath, { paseoHome })).toEqual(
+    expect(await getCheckoutIdentity(result.worktreePath, { paseoHome })).toMatchObject(
       identityFromStatus(status),
     );
     expect(status.isGit).toBe(true);
@@ -2046,7 +2050,7 @@ const x = 1;
     });
 
     const status = await getCheckoutStatus(worktree.worktreePath, { paseoHome });
-    expect(await getCheckoutIdentity(worktree.worktreePath, { paseoHome })).toEqual(
+    expect(await getCheckoutIdentity(worktree.worktreePath, { paseoHome })).toMatchObject(
       identityFromStatus(status),
     );
     expect(await getCheckoutIdentity(bareRepoDir, { paseoHome })).toEqual({ isGit: false });
@@ -2064,7 +2068,7 @@ const x = 1;
     });
 
     const status = await getCheckoutStatus(worktreeDir, { paseoHome });
-    expect(await getCheckoutIdentity(worktreeDir, { paseoHome })).toEqual(
+    expect(await getCheckoutIdentity(worktreeDir, { paseoHome })).toMatchObject(
       identityFromStatus(status),
     );
     expect(status.isGit).toBe(true);
@@ -2084,7 +2088,7 @@ const x = 1;
     const status = await getCheckoutStatus(worktreeDir, { paseoHome });
 
     expect(status).toMatchObject({ isGit: true, isPaseoOwnedWorktree: false });
-    expect(await getCheckoutIdentity(worktreeDir, { paseoHome })).toEqual(
+    expect(await getCheckoutIdentity(worktreeDir, { paseoHome })).toMatchObject(
       identityFromStatus(status),
     );
   });

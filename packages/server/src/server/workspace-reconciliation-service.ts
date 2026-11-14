@@ -10,7 +10,7 @@ import type {
   PersistedProjectRecord,
   PersistedWorkspaceRecord,
 } from "./workspace-registry.js";
-import type { WorkspaceGitService } from "./workspace-git-service.js";
+import type { WorkspaceGitCheckoutIdentity, WorkspaceGitService } from "./workspace-git-service.js";
 import { areEquivalentPaths, isPathInsideRoot } from "../utils/path.js";
 import {
   deriveProjectKind,
@@ -94,7 +94,7 @@ export interface WorkspaceReconciliationServiceOptions {
   workspaceRegistry: WorkspaceRegistry;
   logger: pino.Logger;
   onChanges?: (changes: ReconciliationChange[]) => void;
-  workspaceGitService?: Pick<WorkspaceGitService, "getCheckout">;
+  workspaceGitService?: Pick<WorkspaceGitService, "getCheckoutIdentity">;
   onProjectUpdate?: (update: ProjectUpdate) => void;
   onWorkspaceArchived?: (workspaceId: string) => void | Promise<void>;
   onWorkspacesChanged?: (workspaceIds: string[]) => Promise<void>;
@@ -116,8 +116,10 @@ interface ProjectReconciliationInput {
 
 interface CachedCheckoutRead {
   cwd: string;
-  checkout: Promise<ProjectCheckoutLitePayload>;
+  identity: Promise<WorkspaceGitCheckoutIdentity>;
 }
+
+type CheckoutIdentityReader = (cwd: string) => Promise<WorkspaceGitCheckoutIdentity>;
 
 export type DirectoryState = "directory" | "missing" | "unreadable";
 
@@ -135,7 +137,7 @@ export class WorkspaceReconciliationService {
   private readonly workspaceRegistry: WorkspaceRegistry;
   private readonly logger: pino.Logger;
   private readonly onChanges: ((changes: ReconciliationChange[]) => void) | null;
-  private readonly workspaceGitService: Pick<WorkspaceGitService, "getCheckout"> | null;
+  private readonly workspaceGitService: Pick<WorkspaceGitService, "getCheckoutIdentity"> | null;
   private readonly onProjectUpdate: ((update: ProjectUpdate) => void) | null;
   private readonly onWorkspaceArchived: ((workspaceId: string) => void | Promise<void>) | null;
   private readonly onWorkspacesChanged: ((workspaceIds: string[]) => Promise<void>) | null;
@@ -146,7 +148,7 @@ export class WorkspaceReconciliationService {
   private readonly watchers: Array<{ rootPath: string; watcher: ProjectRootWatcher }> = [];
   // Previous identities select related roots only. Every selected checkout is
   // still read authoritatively; these values never reconcile persisted placement.
-  private readonly projectCheckouts = new Map<string, ProjectCheckoutLitePayload>();
+  private readonly projectCheckouts = new Map<string, WorkspaceGitCheckoutIdentity>();
   private readonly observedRoots = new Set<string>();
   private unsubscribeRegistry: (() => void) | null = null;
   private rescanTimer: ReconciliationTimer | null = null;
@@ -225,8 +227,9 @@ export class WorkspaceReconciliationService {
       this.workspaceRegistry.listActive(),
     ]);
     const activeProjects = projects.filter((project) => !project.archivedAt);
+    const readIdentity = this.createCheckoutReader();
     const projectsToReconcile = observedRoots
-      ? this.projectsForObservedRoots(activeProjects, workspaces, observedRoots)
+      ? await this.projectsForObservedRoots(activeProjects, workspaces, observedRoots, readIdentity)
       : activeProjects;
     const projectIds = new Set(projectsToReconcile.map((project) => project.projectId));
     const workspacesByProject = new Map<string, PersistedWorkspaceRecord[]>();
@@ -251,19 +254,44 @@ export class WorkspaceReconciliationService {
       projectStates.filter(({ state }) => state === "directory").map(({ project }) => project),
       workspacesByProject,
       changes,
+      readIdentity,
     );
     if (changes.length > 0) this.onChanges?.(changes);
     return { changesApplied: changes, durationMs: Date.now() - start };
   }
 
-  private projectsForObservedRoots(
+  private async projectsForObservedRoots(
     projects: PersistedProjectRecord[],
     workspaces: PersistedWorkspaceRecord[],
     observedRoots: readonly string[],
-  ): PersistedProjectRecord[] {
-    const roots = observedRoots.flatMap((root) =>
-      checkoutIdentityPaths(root, this.findProjectCheckout(root)),
+    readIdentity: CheckoutIdentityReader,
+  ): Promise<PersistedProjectRecord[]> {
+    const previousIdentities = observedRoots.map((root) => this.findProjectCheckout(root));
+    let scopeUncertain = false;
+    const currentIdentities = await mapBounded(observedRoots, async (root) => {
+      if (!projects.some((project) => areEquivalentPaths(project.rootPath, root))) return null;
+      const state = await this.inspectDirectory(root);
+      if (state === "unreadable") scopeUncertain = true;
+      if (state !== "directory") return null;
+      try {
+        return await readIdentity(root);
+      } catch {
+        // A failed topology read cannot establish which other checkouts are independent.
+        scopeUncertain = true;
+        return null;
+      }
+    });
+    const identities = [...previousIdentities, ...currentIdentities];
+    const commonDirectories = identities.flatMap((identity) =>
+      identity?.gitCommonDir ? [identity.gitCommonDir] : [],
     );
+    if (scopeUncertain || identities.some(hasUnknownRepository)) return projects;
+    const roots = observedRoots.flatMap((root) =>
+      checkoutIdentityPaths(root, this.findProjectCheckout(root)?.checkout ?? null),
+    );
+    for (const identity of currentIdentities) {
+      if (identity) roots.push(...checkoutIdentityPaths(identity.checkout.cwd, identity.checkout));
+    }
     const affectedWorkspaceProjects = new Set(
       workspaces
         .filter((workspace) => workspaceTouchesRoots(workspace, roots))
@@ -274,12 +302,21 @@ export class WorkspaceReconciliationService {
       // New or previously unreachable roots have no established relationship.
       // Read them once rather than assume they are unrelated to this event.
       if (!previous || affectedWorkspaceProjects.has(project.projectId)) return true;
-      const identities = checkoutIdentityPaths(project.rootPath, previous);
-      return roots.some((root) => identities.some((identity) => pathsTouch(root, identity)));
+      if (hasUnknownRepository(previous)) return true;
+      const previousCommonDirectory = previous.gitCommonDir;
+      if (
+        previousCommonDirectory &&
+        commonDirectories.some((directory) =>
+          areEquivalentPaths(directory, previousCommonDirectory),
+        )
+      )
+        return true;
+      const relatedPaths = checkoutIdentityPaths(project.rootPath, previous.checkout);
+      return roots.some((root) => relatedPaths.some((identity) => pathsTouch(root, identity)));
     });
   }
 
-  private findProjectCheckout(rootPath: string): ProjectCheckoutLitePayload | null {
+  private findProjectCheckout(rootPath: string): WorkspaceGitCheckoutIdentity | null {
     for (const [cwd, checkout] of this.projectCheckouts) {
       if (areEquivalentPaths(cwd, rootPath)) return checkout;
     }
@@ -365,6 +402,7 @@ export class WorkspaceReconciliationService {
       activeProjects.filter((project) => reachableProjectIds.has(project.projectId)),
       workspacesByProject,
       changes,
+      this.createCheckoutReader(),
     );
 
     if (changes.length > 0 && this.onChanges) {
@@ -390,16 +428,9 @@ export class WorkspaceReconciliationService {
     projectsToReconcile: PersistedProjectRecord[],
     workspacesByProject: Map<string, PersistedWorkspaceRecord[]>,
     changes: ReconciliationChange[],
+    readIdentity: CheckoutIdentityReader,
   ): Promise<void> {
-    const checkoutReads: CachedCheckoutRead[] = [];
-    const checkoutReadLimit = pLimit(CHECKOUT_READ_CONCURRENCY);
-    const readCheckout = (cwd: string): Promise<ProjectCheckoutLitePayload> => {
-      const existing = checkoutReads.find((read) => areEquivalentPaths(read.cwd, cwd));
-      if (existing) return existing.checkout;
-      const checkout = checkoutReadLimit(() => this.readCheckout(cwd));
-      checkoutReads.push({ cwd, checkout });
-      return checkout;
-    };
+    const readCheckout = async (cwd: string) => (await readIdentity(cwd)).checkout;
     const roots: Array<{ rootPath: string; projects: PersistedProjectRecord[] }> = [];
     for (const project of projectsToReconcile) {
       const root = roots.find((candidate) =>
@@ -411,8 +442,9 @@ export class WorkspaceReconciliationService {
     await Promise.all(
       roots.map(async ({ rootPath, projects }) => {
         try {
-          const rootGit = await readCheckout(rootPath);
-          if (!this.disposed) this.projectCheckouts.set(rootPath, rootGit);
+          const identity = await readIdentity(rootPath);
+          const rootGit = identity.checkout;
+          if (!this.disposed) this.projectCheckouts.set(rootPath, identity);
           await Promise.all(
             projects.map((project) =>
               this.reconcileProject({
@@ -627,21 +659,36 @@ export class WorkspaceReconciliationService {
     }
   }
 
-  private async readCheckout(cwd: string): Promise<ProjectCheckoutLitePayload> {
+  private createCheckoutReader(): CheckoutIdentityReader {
+    const reads: CachedCheckoutRead[] = [];
+    const limit = pLimit(CHECKOUT_READ_CONCURRENCY);
+    return (cwd) => {
+      const existing = reads.find((read) => areEquivalentPaths(read.cwd, cwd));
+      if (existing) return existing.identity;
+      const identity = limit(() => this.readCheckout(cwd));
+      reads.push({ cwd, identity });
+      return identity;
+    };
+  }
+
+  private async readCheckout(cwd: string): Promise<WorkspaceGitCheckoutIdentity> {
     if (!this.workspaceGitService) {
       return {
-        cwd,
-        isGit: false as const,
-        currentBranch: null,
-        remoteUrl: null,
-        worktreeRoot: null,
-        isPaseoOwnedWorktree: false as const,
-        mainRepoRoot: null,
+        checkout: {
+          cwd,
+          isGit: false,
+          currentBranch: null,
+          remoteUrl: null,
+          worktreeRoot: null,
+          isPaseoOwnedWorktree: false,
+          mainRepoRoot: null,
+        },
+        gitCommonDir: null,
       };
     }
     // Reconciliation converges in the background; it must not queue ahead of
     // Git work a user is waiting for.
-    return this.workspaceGitService.getCheckout(cwd, { priority: "background" });
+    return this.workspaceGitService.getCheckoutIdentity(cwd, { priority: "background" });
   }
 
   private wakeInspectionWaiters(): void {
@@ -716,6 +763,10 @@ export class WorkspaceReconciliationService {
   }
 }
 
+function hasUnknownRepository(identity: WorkspaceGitCheckoutIdentity | null): boolean {
+  return identity?.checkout.isGit === true && identity.gitCommonDir === null;
+}
+
 function checkoutIdentityPaths(
   rootPath: string,
   checkout: ProjectCheckoutLitePayload | null,
@@ -747,7 +798,7 @@ function isMissingPathError(error: unknown): boolean {
 
 // Two workers bound admission; yielding also bounds passes whose adapters settle
 // immediately (including unavailable paths after both IO slots time out).
-async function mapBounded<T, R>(items: T[], visit: (item: T) => Promise<R>): Promise<R[]> {
+async function mapBounded<T, R>(items: readonly T[], visit: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
   let next = 0;
   await Promise.all(

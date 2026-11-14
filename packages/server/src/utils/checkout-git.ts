@@ -932,10 +932,10 @@ export type CheckoutStatusResult = CheckoutStatus | CheckoutStatusGit;
 
 export type CheckoutIdentityResult =
   | CheckoutStatus
-  | Pick<
+  | (Pick<
       CheckoutStatusGit,
       "isGit" | "repoRoot" | "mainRepoRoot" | "currentBranch" | "remoteUrl" | "isPaseoOwnedWorktree"
-    >;
+    > & { gitCommonDir: string | null });
 
 export type CheckoutDiffResult =
   | { diff: string; structured?: ParsedDiffFile[]; diffTooLarge?: false }
@@ -1132,13 +1132,26 @@ async function getMainRepoRootFromCommonDir(
   commonDir: string | null,
   context?: CheckoutContext,
 ): Promise<string> {
+  return (await getRepositoryLayoutFromCommonDir(cwd, commonDir, context)).mainRepoRoot;
+}
+
+interface RepositoryLayout {
+  gitCommonDir: string;
+  mainRepoRoot: string;
+}
+
+async function getRepositoryLayoutFromCommonDir(
+  cwd: string,
+  commonDir: string | null,
+  context?: CheckoutContext,
+): Promise<RepositoryLayout> {
   if (!commonDir) {
     throw new Error("Not in a git repository");
   }
   const normalized = await realpath(commonDir);
 
   if (basename(normalized) === ".git") {
-    return dirname(normalized);
+    return { gitCommonDir: normalized, mainRepoRoot: dirname(normalized) };
   }
 
   const { stdout: worktreeOut } = await getRunGitCommand(context)(
@@ -1167,7 +1180,11 @@ async function getMainRepoRootFromCommonDir(
   );
   const childrenOfBareRepo = nonBareNonPaseo.filter((wt) => isDescendantPath(wt.path, normalized));
   const mainChild = childrenOfBareRepo.find((wt) => basename(wt.path) === "main");
-  return mainChild?.path ?? childrenOfBareRepo[0]?.path ?? nonBareNonPaseo[0]?.path ?? normalized;
+  return {
+    gitCommonDir: normalized,
+    mainRepoRoot:
+      mainChild?.path ?? childrenOfBareRepo[0]?.path ?? nonBareNonPaseo[0]?.path ?? normalized,
+  };
 }
 
 export interface GitWorktreeEntry {
@@ -2411,11 +2428,12 @@ export async function getCheckoutIdentity(
   const inspected = await inspectCheckoutContext(cwd, context);
   if (!inspected) return { isGit: false };
 
-  const mainRepoRoot = await getMainRepoRootFromCommonDir(
+  const repository = await getRepositoryLayoutFromCommonDir(
     cwd,
     inspected.gitCommonDir,
     context,
   ).catch(() => null);
+  const mainRepoRoot = repository?.mainRepoRoot ?? null;
   let isPaseoOwnedWorktree = false;
   if (inspected.paseoWorktree.isPaseoOwnedWorktree) {
     const metadata = await readPaseoWorktreeMetadata(inspected.paseoWorktree.worktreeRoot);
@@ -2437,6 +2455,7 @@ export async function getCheckoutIdentity(
     currentBranch: inspected.currentBranch,
     remoteUrl: inspected.remoteUrl,
     isPaseoOwnedWorktree,
+    gitCommonDir: repository?.gitCommonDir ?? null,
   };
 }
 

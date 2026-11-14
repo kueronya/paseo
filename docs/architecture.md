@@ -77,7 +77,9 @@ server to capability-aware sessions. It deliberately does not use the broad recu
 watcher or the per-session Git observer: those are checkout/status mechanisms and intentionally do
 not retain non-Git directories. Reconciliation reads fresh checkout placement facts even when a
 runtime snapshot exists: external repository changes must converge without a connected client
-keeping that snapshot current. Previous identities may select related roots, but cannot supply
+keeping that snapshot current. Scope uses both the previous and fresh common Git directory:
+attaching or retargeting a checkout can change its repository relationship without changing its
+branch or remote. The common directory stays daemon-internal; previous identities never supply
 the placement being reconciled.
 
 Workspace git and forge runtime data belongs to one daemon-level, directory-keyed store.
