@@ -40,3 +40,68 @@ describe("collapse", () => {
     expect(paths.collapse([parent, sibling, descendant]).sort()).toEqual([parent, sibling].sort());
   });
 });
+
+describe("compileIgnoredRoots", () => {
+  test("matches excluded roots and descendants without excluding sibling prefixes", () => {
+    const paths = createObserverPaths("linux");
+    const isIgnored = paths.compileIgnoredRoots(["/repo/out", "/repo/cache/nested"]);
+
+    expect(
+      [
+        "/repo/out",
+        "/repo/out/file.txt",
+        "/repo/out/deep/file.txt",
+        "/repo/outside/file.txt",
+        "/repo/cache/file.txt",
+        "/repo/cache/nested/file.txt",
+        "/repo/OUT/file.txt",
+        "/repo",
+      ].map(isIgnored),
+    ).toEqual([true, true, true, false, false, true, false, false]);
+  });
+
+  test("preserves Windows case and namespace containment", () => {
+    const paths = createObserverPaths("win32");
+    const roots = ["C:\\Repo\\Out", "\\\\server\\share\\cache", "\\\\?\\C:\\Repo\\generated"];
+    const isIgnored = paths.compileIgnoredRoots(roots);
+
+    expect(
+      [
+        "c:\\repo\\OUT\\deep\\file.txt",
+        "C:\\REPO\\out",
+        "C:\\Repo\\Outside\\file.txt",
+        "D:\\Repo\\Out\\file.txt",
+        "\\\\SERVER\\SHARE\\Cache\\file.txt",
+        "\\\\server\\share\\cache-other\\file.txt",
+        "\\\\?\\c:\\repo\\GENERATED\\file.txt",
+        "C:\\Repo\\generated\\file.txt",
+      ].map(isIgnored),
+    ).toEqual([true, true, false, false, true, false, true, false]);
+  });
+
+  test.each(["linux", "darwin", "win32"] as const)(
+    "agrees with lexical containment for a large %s exclusion set",
+    (platform) => {
+      const paths = createObserverPaths(platform);
+      const separator = platform === "win32" ? "\\" : "/";
+      const root = platform === "win32" ? "C:\\Repo" : "/repo";
+      const excluded = Array.from(
+        { length: 2_000 },
+        (_, index) => `${root}${separator}output-${index}`,
+      );
+      const candidates = Array.from({ length: 200 }, (_, index) => [
+        `${root}${separator}output-${index * 7}${separator}nested${separator}file.txt`,
+        `${root}${separator}output-${index * 7}-other${separator}file.txt`,
+        `${root}${separator}source${separator}file-${index}.txt`,
+      ]).flat();
+      const isIgnored = paths.compileIgnoredRoots(excluded);
+      const expected: boolean[] = [];
+      for (const candidate of candidates) {
+        expected.push(excluded.some((path) => paths.isInside(path, candidate)));
+      }
+
+      expect(candidates.map(isIgnored)).toEqual(expected);
+      expect(paths.compileIgnoredRoots([])(root)).toBe(false);
+    },
+  );
+});
