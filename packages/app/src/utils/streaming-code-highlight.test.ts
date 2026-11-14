@@ -85,6 +85,23 @@ describe("streaming code highlighting", () => {
     expect(text(replaced)).toBe(replacedHuge);
   });
 
+  it("bounds permanently plain fragments and preserves selected prefixes on replacement", () => {
+    const code = "selected line\nplain log line\nlast line";
+    const initial = projectCodeSource(code, null, true);
+    expect(initial).toHaveLength(1);
+    expect(initial[0].tokens).toHaveLength(1);
+    expect(text(initial)).toBe(code);
+    const replacement = "selected line\nchanged plain line";
+    expect(text(projectCodeSource(replacement, { code, ext: "", lines: initial }, true))).toBe(
+      replacement,
+    );
+    const selected = projectCodeSource(code, null);
+    const kept = projectCodeSource(replacement, { code, ext: "ts", lines: selected }, true);
+    expect(kept).toHaveLength(2);
+    expect(kept[0]).toBe(selected[0]);
+    expect(text(kept)).toBe(replacement);
+  });
+
   it("defers parsing and coalesces reveal frames without losing the final highlighting", async () => {
     const { highlighter, revisions, yields, drain } = harness();
     const first = "const streamingHighlightStart = 1;";

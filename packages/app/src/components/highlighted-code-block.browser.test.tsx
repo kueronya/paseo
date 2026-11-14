@@ -266,3 +266,34 @@ it("keeps oversized streamed source in one plain fragment", () => {
   expect(code.textContent).toBe(source);
   expect(code.querySelectorAll("span")).toHaveLength(1);
 });
+
+it("keeps unlabelled streamed source in one plain fragment", () => {
+  const source = "plain log line\n".repeat(1000) + "last line";
+  render({ code: source, streaming: true, language: "" });
+  const code = codeElement();
+  expect(code.textContent).toBe(source);
+  expect(code.querySelectorAll("span")).toHaveLength(1);
+  render({ code: source, streaming: false, language: "" });
+  expect(code.textContent).toBe(source);
+  expect(code.querySelectorAll("span")).toHaveLength(1);
+});
+
+it("retains selected colored nodes when the language clears until selection releases", async () => {
+  const firstLine = "const languageSelection = 42;";
+  const source = `${firstLine}\nconsole.log(languageSelection);`;
+  render({ code: source, streaming: true });
+  const code = codeElement();
+  await vi.waitFor(() => expect(code.querySelectorAll("span").length).toBeGreaterThan(2));
+  const firstToken = code.firstElementChild;
+  act(() => selectFirstLine(code));
+  render({ code: source, streaming: false, language: "" });
+  expect(code.textContent).toBe(source);
+  expect(window.getSelection()?.toString()).toBe(firstLine);
+  expect(code.firstElementChild).toBe(firstToken);
+  act(() => {
+    window.getSelection()?.removeAllRanges();
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  expect(code.textContent).toBe(source);
+  expect(code.querySelectorAll("span")).toHaveLength(1);
+});

@@ -30,8 +30,11 @@ export function useCodeHighlight({ code, ext, streaming, codeRef }: CodeHighligh
   useEffect(() => () => highlighter.cancel(), [highlighter]);
   const lines = useMemo(() => {
     if (!useBudget) return highlightToKeyedLines(code, ext);
-    if (selectionHeld && presented.current) return projectCodeSource(code, presented.current);
-    return projectHighlightedCode(revision, code, ext) ?? projectCodeSource(code, null);
+    if (selectionHeld && presented.current)
+      return projectCodeSource(code, presented.current, ext === null);
+    return (
+      projectHighlightedCode(revision, code, ext) ?? projectCodeSource(code, null, ext === null)
+    );
   }, [code, ext, revision, useBudget, selectionHeld]);
   // Retain the committed text nodes while a selection or drag owns them. A suspended
   // render must not replace this checkpoint with a presentation that never painted.

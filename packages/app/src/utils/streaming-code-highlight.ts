@@ -166,18 +166,19 @@ function appendPlainSource(revision: HighlightedCodeRevision, code: string): Key
 export function projectCodeSource(
   code: string,
   previous: HighlightedCodeRevision | null,
+  plainFragment = false,
 ): KeyedLine[] {
+  const useFragment = plainFragment || code.length > MAX_HIGHLIGHT_CHARS;
   if (previous && code.startsWith(previous.code)) {
     if (code === previous.code) return previous.lines;
-    const appended =
-      code.length > MAX_HIGHLIGHT_CHARS
-        ? appendSourceFragment(previous, code)
-        : appendPlainSource(previous, code);
+    const appended = useFragment
+      ? appendSourceFragment(previous, code)
+      : appendPlainSource(previous, code);
     if (appended) return appended;
   }
-  // Huge unhighlighted sources keep one plain fragment, rather than adding a
+  // Sources that will stay unhighlighted keep one plain fragment, rather than adding a
   // component for every line. Selected prefixes retain only their existing nodes.
-  if (code.length > MAX_HIGHLIGHT_CHARS) return projectSourceFragment(code, previous);
+  if (useFragment) return projectSourceFragment(code, previous);
   return code.split("\n").map((text, index) => {
     const line = previous?.lines[index];
     if (line && lineSource(line) === text) return line;
