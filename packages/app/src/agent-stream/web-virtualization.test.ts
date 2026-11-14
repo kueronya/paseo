@@ -111,6 +111,23 @@ describe("findMountedWindowStart", () => {
 });
 
 describe("splitWebVirtualizedHistory", () => {
+  it("bounds DOM retention inside one long turn without changing its model window", () => {
+    const items = Array.from({ length: 1000 }, (_, index) => ({
+      ...toolCall(`tool-${index}`, index % 60),
+      turnId: "one-long-turn",
+    }));
+    expect(findMountedWindowStart({ items, minMountedCount: 20 })).toBe(0);
+    const window = splitWebVirtualizedHistory({
+      entries: indexEntries(items),
+      minMountedCount: 20,
+    });
+    expect(window.virtualizedEntries).toHaveLength(980);
+    expect(window.mountedEntries).toHaveLength(20);
+    expect(
+      [...window.virtualizedEntries, ...window.mountedEntries].map(({ item }) => item),
+    ).toEqual(items);
+  });
+
   it("splits older entries into the virtualized section and keeps the recent window mounted", () => {
     const items: StreamItem[] = [];
     for (let index = 0; index < 30; index += 1) {

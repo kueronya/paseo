@@ -1,15 +1,23 @@
-import React, { act } from "react";
+import React, { act, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONTENT_MAX_WIDTH } from "@/styles/theme";
 import type { StreamItem } from "@/types/stream";
 import type { DisclosureTriggerEdge, StreamRenderInput, StreamViewportHandle } from "./strategy";
 import { createWebStreamStrategy } from "./strategy-web";
+import { buildAgentStreamRenderModel } from "./model";
+import { DisclosureRow, useDisclosureHold } from "./disclosure";
+import { createToolCallExpansion, type ToolCallExpansion } from "@/tool-calls/expansion";
+import { createFindViewport } from "./chat-find/viewport.web";
+import { createAssistantSelectionClipboardContent } from "@/assistant-selection-copy/content.web";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const VIEWPORT_HEIGHT = 100;
 const ROW_HEIGHT = 40;
+const COLLAPSED_TOOL_ROW_STYLE = { height: ROW_HEIGHT };
+const EXPANDED_TOOL_ROW_STYLE = { height: 160 };
+const TOOL_CODE_STYLE = { margin: 0 };
 
 // A row's height comes from its text, so a disclosure that opens or grows a row is a new item
 // for that row, as it is in the app.
@@ -46,20 +54,40 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  window.getSelection()?.removeAllRanges();
+  CSS.highlights.delete("long-turn-test");
   host.remove();
 });
 
-function mountTimeline(historyMounted: StreamItem[]) {
-  const strategy = createWebStreamStrategy({ isMobileBreakpoint: true });
-  const viewportRef = React.createRef<StreamViewportHandle>();
+function mountTimeline(
+  historyMounted: StreamItem[],
+  options: {
+    historyVirtualized?: StreamItem[];
+    liveHead?: StreamItem[];
+    isMobileBreakpoint?: boolean;
+    viewportRef?: React.RefObject<StreamViewportHandle | null>;
+    renderRow?: StreamRenderInput["renderers"]["renderHistoryMountedRow"];
+  } = {},
+) {
+  const historyVirtualized = options.historyVirtualized ?? [];
+  const liveHead = options.liveHead ?? [];
+  const strategy = createWebStreamStrategy({
+    isMobileBreakpoint: options.isMobileBreakpoint ?? true,
+  });
+  const viewportRef = options.viewportRef ?? React.createRef<StreamViewportHandle>();
+  const renderer = options.renderRow ?? renderRow;
   const input: StreamRenderInput = {
     agentId: "agent",
-    segments: { historyVirtualized: [], historyMounted, liveHead: [] },
-    boundary: { hasVirtualizedHistory: false, hasMountedHistory: true, hasLiveHead: false },
+    segments: { historyVirtualized, historyMounted, liveHead },
+    boundary: {
+      hasVirtualizedHistory: historyVirtualized.length > 0,
+      hasMountedHistory: historyMounted.length > 0,
+      hasLiveHead: liveHead.length > 0,
+    },
     renderers: {
-      renderHistoryVirtualizedRow: renderRow,
-      renderHistoryMountedRow: renderRow,
-      renderLiveHeadRow: renderRow,
+      renderHistoryVirtualizedRow: renderer,
+      renderHistoryMountedRow: renderer,
+      renderLiveHeadRow: renderer,
       renderLiveAuxiliary: () => null,
     },
     listEmptyComponent: null,
@@ -90,6 +118,9 @@ function mountTimeline(historyMounted: StreamItem[]) {
   };
 
   return {
+    viewportRef,
+    scrollContainer,
+    rowElement,
     render: (segments: Partial<StreamRenderInput["segments"]>) => act(() => render(segments)),
     hold: (rowId: string, apply: () => void, triggerEdge: DisclosureTriggerEdge = "top") =>
       act(() => viewportRef.current!.holdRow(rowId, apply, triggerEdge)),
@@ -111,6 +142,134 @@ function mountTimeline(historyMounted: StreamItem[]) {
       }),
   };
 }
+
+function LongTurnTool({ item, expansion }: { item: StreamItem; expansion: ToolCallExpansion }) {
+  const open = useSyncExternalStore(
+    (listener) => expansion.subscribeCall(item.id, listener),
+    () => expansion.isCallExpanded(item.id, false),
+  );
+  const hold = useDisclosureHold();
+  const toggle = React.useCallback(
+    () =>
+      hold(() => expansion.setCallExpanded({ callId: item.id, expanded: !open, standalone: true })),
+    [expansion, hold, item.id, open],
+  );
+  return (
+    <div
+      style={open ? EXPANDED_TOOL_ROW_STYLE : COLLAPSED_TOOL_ROW_STYLE}
+      data-testid="assistant-message"
+    >
+      <button type="button" onClick={toggle}>
+        {open ? "Collapse" : "Expand"}
+      </button>
+      <div data-message-text="true">
+        <pre style={TOOL_CODE_STYLE}>
+          <code>{`needle ${item.id}`}</code>
+        </pre>
+      </div>
+    </div>
+  );
+}
+
+describe("long-turn DOM virtualization", () => {
+  it("bounds 1000 active-turn tools while preserving navigation, find, copy and disclosure state", async () => {
+    const tools: StreamItem[] = Array.from({ length: 1000 }, (_, index) => ({
+      kind: "tool_call",
+      id: `tool-${index}`,
+      turnId: "long-turn",
+      timestamp: new Date(index * 1000),
+      payload: {
+        source: "orchestrator",
+        data: {
+          toolCallId: `tool-${index}`,
+          toolName: "Shell",
+          arguments: "echo hi",
+          status: "completed",
+        },
+      },
+    }));
+    const head: Extract<StreamItem, { kind: "assistant_message" }>[] = [
+      {
+        kind: "assistant_message",
+        id: "live",
+        turnId: "long-turn",
+        timestamp: new Date(1000000),
+        text: "Working",
+      },
+    ];
+    const model = buildAgentStreamRenderModel({
+      isTurnActive: true,
+      activeTurnStartedAt: new Date(0),
+      tail: tools,
+      head,
+      platform: "web",
+      isMobileBreakpoint: false,
+    });
+    expect(model.segments.historyMounted).toHaveLength(20);
+    expect(model.segments.historyVirtualized).toHaveLength(980);
+    const viewportRef = React.createRef<StreamViewportHandle>();
+    const expansion = createToolCallExpansion();
+    const renderer = (item: StreamItem) => (
+      <DisclosureRow rowId={item.id} viewportRef={viewportRef}>
+        <LongTurnTool item={item} expansion={expansion} />
+      </DisclosureRow>
+    );
+    const timeline = mountTimeline(model.segments.historyMounted, {
+      historyVirtualized: model.segments.historyVirtualized,
+      liveHead: model.segments.liveHead,
+      isMobileBreakpoint: false,
+      viewportRef,
+      renderRow: renderer,
+    });
+    await timeline.settle();
+    expect(timeline.distanceFromEnd()).toBeLessThanOrEqual(1);
+    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(60);
+    expect(host.querySelector('[data-history-row-id="tool-0"]')).toBeNull();
+
+    const find = createFindViewport({
+      getRoot: () => host,
+      highlightName: "long-turn-test",
+      getBindings: () => ({
+        viewportRef,
+        revealLoadedMessage: () => false,
+        visibleMessageIds: { has: (id) => id.startsWith("tool-") },
+      }),
+    });
+    let found;
+    await act(async () => {
+      found = await find.reveal("tool-500", "needle", 0, new AbortController().signal);
+    });
+    expect(found).toEqual({ occurrence: 0, count: 1 });
+    await timeline.settle();
+    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(60);
+    const triggerTop = timeline.rowTop("tool-500");
+    act(() => timeline.rowElement("tool-500").querySelector("button")!.click());
+    await timeline.settle();
+    expect(Math.abs(timeline.rowTop("tool-500") - triggerTop)).toBeLessThanOrEqual(1);
+    expect(timeline.rowElement("tool-500").textContent).toContain("Collapse");
+
+    const selection = window.getSelection()!;
+    const range = document.createRange();
+    range.selectNodeContents(timeline.rowElement("tool-500").querySelector("code")!);
+    selection.addRange(range);
+    expect(createAssistantSelectionClipboardContent(selection)?.plainText).toBe("needle tool-500");
+    timeline.render({ liveHead: [{ ...head[0], text: "Still working" }] });
+    await timeline.settle();
+    expect(selection.toString()).toBe("needle tool-500");
+    selection.removeAllRanges();
+
+    act(() => viewportRef.current!.scrollToMessage!("tool-10"));
+    await vi.waitFor(() =>
+      expect(host.querySelector('[data-history-row-id="tool-500"]')).toBeNull(),
+    );
+    act(() => viewportRef.current!.scrollToMessage!("tool-500"));
+    await vi.waitFor(() =>
+      expect(timeline.rowElement("tool-500").textContent).toContain("Collapse"),
+    );
+    await timeline.settle();
+    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(60);
+  });
+});
 
 describe("web disclosure hold", () => {
   it("keeps the trigger's top when an anchored toggle at the bottom opens rows below it, and stops following", async () => {

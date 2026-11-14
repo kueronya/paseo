@@ -80,11 +80,19 @@ export function estimateStreamItemHeight({
 
 export { findMountedWindowStart };
 
+/** DOM retention is bounded independently of the turn-aligned model/history window. */
+export function findWebMountedWindowStart(input: {
+  items: readonly StreamItem[];
+  minMountedCount: number;
+}): number {
+  return Math.max(input.items.length - input.minMountedCount, 0);
+}
+
 export function splitWebVirtualizedHistory(input: {
   entries: IndexedStreamItem[];
   minMountedCount: number;
 }): WebVirtualizedHistoryWindow {
-  const startIndex = findMountedWindowStart({
+  const startIndex = findWebMountedWindowStart({
     items: input.entries.map((entry) => entry.item),
     minMountedCount: input.minMountedCount,
   });
