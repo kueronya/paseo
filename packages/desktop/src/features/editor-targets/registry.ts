@@ -64,6 +64,37 @@ export interface ListEditorTargetsOptions {
   workspacePath?: string;
 }
 
+const pendingInstalledTargets = new WeakMap<
+  EditorTargetRuntime,
+  WeakMap<readonly EditorTarget[], Promise<EditorTarget[]>>
+>();
+
+function listInstalledEditorTargets(
+  runtime: EditorTargetRuntime,
+  targets: readonly EditorTarget[],
+): Promise<EditorTarget[]> {
+  const pending =
+    pendingInstalledTargets.get(runtime) ??
+    new WeakMap<readonly EditorTarget[], Promise<EditorTarget[]>>();
+  pendingInstalledTargets.set(runtime, pending);
+  const existing = pending.get(targets);
+  if (existing) return existing;
+
+  async function discover(): Promise<EditorTarget[]> {
+    const installed: EditorTarget[] = [];
+    for (const target of targets) {
+      if (await target.isInstalled(runtime)) installed.push(target);
+    }
+    return installed;
+  }
+
+  // Windows opened together share only the in-flight scan. A later request must
+  // see editors installed or removed since that scan; launches also check afresh.
+  const discovery = discover().finally(() => pending.delete(targets));
+  pending.set(targets, discovery);
+  return discovery;
+}
+
 export async function listAvailableEditorTargets(
   runtime: EditorTargetRuntime,
   targets: readonly EditorTarget[] = EDITOR_TARGETS,
@@ -74,8 +105,8 @@ export async function listAvailableEditorTargets(
       ? options.workspacePath
       : null;
   const descriptors: EditorTargetDescriptor[] = [];
-  for (const target of targets) {
-    if (!(await target.isInstalled(runtime))) continue;
+  const installed = await listInstalledEditorTargets(runtime, targets);
+  for (const target of installed) {
     if (!target.supportsWorkspace) {
       descriptors.push(await target.describe(runtime));
       continue;
@@ -110,14 +141,14 @@ export async function openEditorTarget(
   if (!runtime.isAbsolutePath(input.workspacePath)) {
     throw new Error("Editor target workspace path must be an absolute local path");
   }
-  if (!runtime.pathExists(input.workspacePath)) {
+  if (!(await runtime.pathExists(input.workspacePath))) {
     throw new Error(`Path does not exist: ${input.workspacePath}`);
   }
   if (input.filePath) {
     if (!runtime.isAbsolutePath(input.filePath)) {
       throw new Error("Editor target file path must be an absolute local path");
     }
-    if (!runtime.pathExists(input.filePath)) {
+    if (!(await runtime.pathExists(input.filePath))) {
       throw new Error(`Path does not exist: ${input.filePath}`);
     }
   }

@@ -17,7 +17,7 @@ describe("editor target POSIX filesystem", () => {
     const runtime = createEditorTargetRuntime({
       platform: "darwin",
       env: {},
-      pathExists: (targetPath) =>
+      pathExists: async (targetPath) =>
         targetPath === "/Applications/Xcode.app" || existsSync(targetPath),
       loadIcon: async () => ({ kind: "symbol", name: "terminal" }),
       spawn: (command, args) => {

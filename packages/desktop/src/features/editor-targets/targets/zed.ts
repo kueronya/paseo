@@ -15,10 +15,12 @@ export const zedTarget: EditorTarget = {
     return { id: this.id, label: "Zed", kind: "editor", icon: await runtime.loadIcon("zed.png") };
   },
   async isInstalled(runtime) {
-    return runtime.resolveCommand(COMMANDS) !== null || runtime.hasMacApplication("Zed");
+    return (
+      (await runtime.resolveCommand(COMMANDS)) !== null || (await runtime.hasMacApplication("Zed"))
+    );
   },
   async launch(input, runtime) {
-    const command = runtime.resolveCommand(COMMANDS);
+    const command = await runtime.resolveCommand(COMMANDS);
     if (command) {
       await runtime.spawnDetached({
         command,
@@ -26,7 +28,7 @@ export const zedTarget: EditorTarget = {
       });
       return;
     }
-    if (runtime.hasMacApplication("Zed")) {
+    if (await runtime.hasMacApplication("Zed")) {
       await runtime.openMacApplication({
         applicationName: "Zed",
         paths: input.filePath ? [input.workspacePath, input.filePath] : [input.workspacePath],

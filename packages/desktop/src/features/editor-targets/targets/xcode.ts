@@ -48,8 +48,11 @@ function pickByExtension(
  * an `.xcworkspace` first (it supersedes the projects it contains), then an
  * `.xcodeproj`, then a Swift package manifest.
  */
-function findXcodeDocument(workspacePath: string, runtime: EditorTargetRuntime): string | null {
-  const entries = runtime.listDirectory(workspacePath);
+async function findXcodeDocument(
+  workspacePath: string,
+  runtime: EditorTargetRuntime,
+): Promise<string | null> {
+  const entries = await runtime.listDirectory(workspacePath);
   const workspace = pickByExtension(entries, workspacePath, ".xcworkspace");
   if (workspace) return joinPath(workspacePath, workspace);
   const project = pickByExtension(entries, workspacePath, ".xcodeproj");
@@ -71,11 +74,11 @@ export const xcodeTarget: EditorTarget = {
     };
   },
   async isInstalled(runtime) {
-    return runtime.hasMacApplication(XCODE_APPLICATION_NAME);
+    return await runtime.hasMacApplication(XCODE_APPLICATION_NAME);
   },
   async supportsWorkspace(workspacePath, runtime) {
     try {
-      return findXcodeDocument(workspacePath, runtime) !== null;
+      return (await findXcodeDocument(workspacePath, runtime)) !== null;
     } catch (error) {
       // Discovery is optional; an unavailable directory does not prevent the
       // user from choosing another installed editor. Explicit launches still fail.
@@ -84,11 +87,11 @@ export const xcodeTarget: EditorTarget = {
     }
   },
   async launch(input, runtime) {
-    const document = findXcodeDocument(input.workspacePath, runtime);
+    const document = await findXcodeDocument(input.workspacePath, runtime);
     if (!document) {
       throw new Error(`No Xcode project, workspace, or Swift package in ${input.workspacePath}`);
     }
-    const applicationPath = runtime.getMacApplicationBundle(XCODE_APPLICATION_NAME);
+    const applicationPath = await runtime.getMacApplicationBundle(XCODE_APPLICATION_NAME);
     if (!applicationPath) throw new Error("Xcode is not installed");
     // Pass the requested file alongside the project. This launch path does not
     // support line or column navigation.

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { listAvailableEditorTargets, openEditorTarget } from "./registry.js";
 import type {
   EditorTargetDirectoryEntry,
+  EditorTarget,
   EditorTargetIcon,
   EditorTargetRuntime,
 } from "./target.js";
@@ -72,7 +73,7 @@ class FakeEditorTargets implements EditorTargetRuntime {
     this.directories.set(targetPath, [...entries]);
   }
 
-  listDirectory(targetPath: string): EditorTargetDirectoryEntry[] {
+  async listDirectory(targetPath: string): Promise<EditorTargetDirectoryEntry[]> {
     const error = this.directoryErrors.get(targetPath);
     if (error) throw error;
     return this.directories.get(targetPath) ?? [];
@@ -82,7 +83,7 @@ class FakeEditorTargets implements EditorTargetRuntime {
     this.directoryErrors.set(targetPath, error);
   }
 
-  pathExists(targetPath: string): boolean {
+  async pathExists(targetPath: string): Promise<boolean> {
     return this.paths.has(targetPath);
   }
 
@@ -94,7 +95,7 @@ class FakeEditorTargets implements EditorTargetRuntime {
     return targetPath.startsWith("/") || /^[A-Z]:\//u.test(targetPath);
   }
 
-  resolveCommand(commands: readonly string[]): string | null {
+  async resolveCommand(commands: readonly string[]): Promise<string | null> {
     for (const command of commands) {
       const executable = this.commands.get(command);
       if (executable) return executable;
@@ -118,12 +119,14 @@ class FakeEditorTargets implements EditorTargetRuntime {
     return { kind: "image", dataUrl: `data:image/png;base64,${fileName}` };
   }
 
-  hasMacApplication(applicationName: string): boolean {
+  async hasMacApplication(applicationName: string): Promise<boolean> {
     return this.macApplications.has(applicationName);
   }
 
-  getMacApplicationBundle(applicationName: string): string | null {
-    return this.hasMacApplication(applicationName) ? `/Applications/${applicationName}.app` : null;
+  async getMacApplicationBundle(applicationName: string): Promise<string | null> {
+    return (await this.hasMacApplication(applicationName))
+      ? `/Applications/${applicationName}.app`
+      : null;
   }
 
   async openMacApplication(input: {
@@ -139,6 +142,77 @@ class FakeEditorTargets implements EditorTargetRuntime {
 }
 
 describe("editor target registry", () => {
+  it("coalesces only concurrent installation scans and keeps workspace applicability separate", async () => {
+    const runtime = new FakeEditorTargets("darwin");
+    let finishScan: (installed: boolean) => void = () => {};
+    let checks = 0;
+    const target: EditorTarget = {
+      id: "workspace-editor",
+      async describe() {
+        return {
+          id: this.id,
+          label: "Workspace editor",
+          kind: "editor",
+          icon: { kind: "symbol", name: "terminal" },
+        };
+      },
+      isInstalled() {
+        checks += 1;
+        return new Promise((resolve) => {
+          finishScan = resolve;
+        });
+      },
+      async supportsWorkspace(workspacePath) {
+        return workspacePath === "/ios";
+      },
+      async launch() {},
+    };
+    const targets = [target];
+    const ios = listAvailableEditorTargets(runtime, targets, { workspacePath: "/ios" });
+    const web = listAvailableEditorTargets(runtime, targets, { workspacePath: "/web" });
+    expect(checks).toBe(1);
+    finishScan(true);
+    expect((await ios).map((entry) => entry.id)).toEqual(["workspace-editor"]);
+    expect(await web).toEqual([]);
+
+    const afterUninstall = listAvailableEditorTargets(runtime, targets, { workspacePath: "/ios" });
+    expect(checks).toBe(2);
+    finishScan(false);
+    expect(await afterUninstall).toEqual([]);
+  });
+
+  it("validates installation again when opening an editor previously listed as available", async () => {
+    const runtime = new FakeEditorTargets("win32");
+    runtime.addPath("C:/repo");
+    let installed = true;
+    let launches = 0;
+    const target: EditorTarget = {
+      id: "editor",
+      async describe() {
+        return {
+          id: this.id,
+          label: "Editor",
+          kind: "editor",
+          icon: { kind: "symbol", name: "terminal" },
+        };
+      },
+      async isInstalled() {
+        return installed;
+      },
+      async launch() {
+        launches += 1;
+      },
+    };
+    expect((await listAvailableEditorTargets(runtime, [target])).map((entry) => entry.id)).toEqual([
+      "editor",
+    ]);
+    installed = false;
+    await expect(
+      openEditorTarget({ editorId: "editor", workspacePath: "C:/repo" }, runtime, [target]),
+    ).rejects.toThrow("Editor target unavailable: Editor");
+    expect(launches).toBe(0);
+  });
+
   it("lists installed target implementations in registration order", async () => {
     const runtime = new FakeEditorTargets();
     runtime.installCommand("code");
