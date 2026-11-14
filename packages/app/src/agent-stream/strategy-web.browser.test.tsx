@@ -172,6 +172,83 @@ function LongTurnTool({ item, expansion }: { item: StreamItem; expansion: ToolCa
 }
 
 describe("long-turn DOM virtualization", () => {
+  it("pins a multi-row range before a queued selectionchange can run", async () => {
+    const tools = createLongTurnTools(1_000);
+    const modelFor = (tail: StreamItem[]) =>
+      buildAgentStreamRenderModel({
+        isTurnActive: true,
+        activeTurnStartedAt: new Date(0),
+        tail,
+        head: [],
+        platform: "web",
+        isMobileBreakpoint: false,
+      });
+    const model = modelFor(tools);
+    const timeline = mountTimeline(model.segments.historyMounted, {
+      historyVirtualized: model.segments.historyVirtualized,
+      isMobileBreakpoint: false,
+    });
+    await timeline.settle();
+    const firstRow = timeline.rowElement("tool-980");
+    const lastRow = timeline.rowElement("tool-981");
+    const range = document.createRange();
+    range.setStartBefore(firstRow);
+    range.setEndAfter(lastRow);
+    const selection = window.getSelection()!;
+    selection.addRange(range);
+    const selected = selection.toString();
+    expect(selected).toContain("tool-980");
+    expect(selected).toContain("tool-981");
+
+    timeline.render(modelFor([...tools, ...createLongTurnTools(25, 1_000)]).segments);
+    await timeline.settle();
+
+    expect(selection.toString()).toBe(selected);
+    expect(firstRow.isConnected).toBe(true);
+    expect(lastRow.isConnected).toBe(true);
+  });
+
+  it("retains an offscreen selection as tools arrive and releases rows when selection clears", async () => {
+    const tools = createLongTurnTools(1_000);
+    const modelFor = (tail: StreamItem[]) =>
+      buildAgentStreamRenderModel({
+        isTurnActive: true,
+        activeTurnStartedAt: new Date(0),
+        tail,
+        head: [],
+        platform: "web",
+        isMobileBreakpoint: false,
+      });
+    const model = modelFor(tools);
+    const viewportRef = React.createRef<StreamViewportHandle>();
+    const timeline = mountTimeline(model.segments.historyMounted, {
+      historyVirtualized: model.segments.historyVirtualized,
+      isMobileBreakpoint: false,
+      viewportRef,
+    });
+    await timeline.settle();
+    act(() => viewportRef.current!.scrollToMessage!("tool-980"));
+    await timeline.settle();
+    const selectedRow = timeline.rowElement("tool-980");
+    const range = document.createRange();
+    range.selectNodeContents(selectedRow);
+    const selection = window.getSelection()!;
+    selection.addRange(range);
+    timeline.scrollTo(timeline.scrollContainer.scrollHeight);
+    await timeline.settle();
+    expect(selection.toString()).toBe("tool-980");
+
+    timeline.render(modelFor([...tools, ...createLongTurnTools(25, 1_000)]).segments);
+    await timeline.settle();
+    expect(selection.toString()).toBe("tool-980");
+    expect(selectedRow.isConnected).toBe(true);
+    expect(timeline.rowElement("tool-980")).toBe(selectedRow);
+
+    selection.removeAllRanges();
+    await vi.waitFor(() => expect(selectedRow.isConnected).toBe(false));
+    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(60);
+  });
+
   it("bounds 1000 active-turn tools while preserving navigation, find, copy and disclosure state", async () => {
     const tools: StreamItem[] = Array.from({ length: 1000 }, (_, index) => ({
       kind: "tool_call",
@@ -270,6 +347,23 @@ describe("long-turn DOM virtualization", () => {
     expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(60);
   });
 });
+
+function createLongTurnTools(count: number, first = 0): StreamItem[] {
+  return Array.from({ length: count }, (_, offset) => {
+    const index = first + offset;
+    const id = `tool-${index}`;
+    return {
+      kind: "tool_call",
+      id,
+      turnId: "long-turn",
+      timestamp: new Date(index * 1_000),
+      payload: {
+        source: "orchestrator",
+        data: { toolCallId: id, toolName: "Shell", arguments: "echo hi", status: "completed" },
+      },
+    };
+  });
+}
 
 describe("web disclosure hold", () => {
   it("keeps the trigger's top when an anchored toggle at the bottom opens rows below it, and stops following", async () => {
