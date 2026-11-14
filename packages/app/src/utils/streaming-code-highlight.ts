@@ -136,6 +136,10 @@ export function projectHighlightedCode(
   )
     return null;
   if (code === revision.code) return revision.lines;
+  return appendPlainSource(revision, code);
+}
+
+function appendPlainSource(revision: HighlightedCodeRevision, code: string): KeyedLine[] | null {
   const last = revision.lines.at(-1);
   if (!last) return null;
   const suffix = code.slice(revision.code.length).split("\n");
@@ -155,5 +159,74 @@ export function projectHighlightedCode(
       tokens: [{ key: `${lineIndex}-0`, token: { text: suffix[index], style: null } }],
     });
   }
+  return lines;
+}
+
+/** Preserve existing text nodes while selected source grows or an unselected line changes. */
+export function projectCodeSource(
+  code: string,
+  previous: HighlightedCodeRevision | null,
+): KeyedLine[] {
+  if (previous && code.startsWith(previous.code)) {
+    if (code === previous.code) return previous.lines;
+    const appended =
+      code.length > MAX_HIGHLIGHT_CHARS
+        ? appendSourceFragment(previous, code)
+        : appendPlainSource(previous, code);
+    if (appended) return appended;
+  }
+  // Huge unhighlighted sources keep one plain fragment, rather than adding a
+  // component for every line. Selected prefixes retain only their existing nodes.
+  if (code.length > MAX_HIGHLIGHT_CHARS) return projectSourceFragment(code, previous);
+  return code.split("\n").map((text, index) => {
+    const line = previous?.lines[index];
+    if (line && lineSource(line) === text) return line;
+    return plainSourceLine(text, index);
+  });
+}
+
+function lineSource(line: KeyedLine): string {
+  return line.tokens.map(({ token }) => token.text).join("");
+}
+
+function plainSourceLine(text: string, index: number): KeyedLine {
+  return {
+    key: `line-${index}`,
+    tokens: [{ key: `${index}-0`, token: { text, style: null } }],
+  };
+}
+
+function appendSourceFragment(previous: HighlightedCodeRevision, code: string): KeyedLine[] | null {
+  const last = previous.lines.at(-1);
+  if (!last) return null;
+  const lines = previous.lines.slice(0, -1);
+  lines.push({
+    key: last.key,
+    tokens: [
+      ...last.tokens,
+      {
+        key: `${lines.length}-${last.tokens.length}`,
+        token: { text: code.slice(previous.code.length), style: null },
+      },
+    ],
+  });
+  return lines;
+}
+
+function projectSourceFragment(
+  code: string,
+  previous: HighlightedCodeRevision | null,
+): KeyedLine[] {
+  const lines: KeyedLine[] = [];
+  let offset = 0;
+  for (const line of previous?.lines ?? []) {
+    const newline = code.indexOf("\n", offset);
+    const end = newline === -1 ? code.length : newline;
+    if (lineSource(line) !== code.slice(offset, end)) break;
+    lines.push(line);
+    if (newline === -1) return lines;
+    offset = newline + 1;
+  }
+  lines.push(plainSourceLine(code.slice(offset), lines.length));
   return lines;
 }

@@ -83,7 +83,13 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
     [language],
   );
 
-  const keyedLines = useCodeHighlight(renderedCode, fenceLanguageToExtension(language), streaming);
+  const codeRef = useRef<Text | null>(null);
+  const keyedLines = useCodeHighlight({
+    code: renderedCode,
+    ext: fenceLanguageToExtension(language),
+    streaming,
+    codeRef,
+  });
 
   const isCompact = useIsCompactFormFactor();
   const [isHovered, setIsHovered] = useState(false);
@@ -103,11 +109,11 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
       onPointerLeave={handlePointerLeave}
     >
       {keyedLines ? (
-        <Text style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
+        <Text ref={codeRef} style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
           {renderCodeSegments(keyedLines)}
         </Text>
       ) : (
-        <Text style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
+        <Text ref={codeRef} style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
           {renderedCode}
         </Text>
       )}

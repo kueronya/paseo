@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { highlightCode } from "@getpaseo/highlight";
-import { getCachedHighlightTokens, type KeyedLine } from "./highlight-cache";
+import { getCachedHighlightTokens, MAX_HIGHLIGHT_CHARS, type KeyedLine } from "./highlight-cache";
 import {
   projectHighlightedCode,
+  projectCodeSource,
   StreamingCodeHighlighter,
   type HighlightedCodeRevision,
 } from "./streaming-code-highlight";
@@ -41,6 +42,49 @@ function harness() {
 }
 
 describe("streaming code highlighting", () => {
+  it("projects exact selected source without replacing unchanged lines or appended token prefixes", () => {
+    const code = "const selected = 1;\nconst growing = '";
+    const lines = projectCodeSource(code, null);
+    const previous = { code, ext: "ts", lines };
+    const appended = `${code}current';\nnext();`;
+    const projected = projectCodeSource(appended, previous);
+    expect(text(projected)).toBe(appended);
+    expect(projected[0]).toBe(lines[0]);
+    expect(projected[1].tokens[0]).toBe(lines[1].tokens[0]);
+    const replaced = "const selected = 1;\nconst replaced = true;";
+    const edited = projectCodeSource(replaced, previous);
+    expect(text(edited)).toBe(replaced);
+    expect(edited[0]).toBe(lines[0]);
+  });
+
+  it("bounds oversized plain source and keeps source exact across cap and replacement", () => {
+    const huge = "const firstLine = 1;\n" + "line\n".repeat(MAX_HIGHLIGHT_CHARS / 5);
+    const initial = projectCodeSource(huge, null);
+    expect(initial).toHaveLength(1);
+    expect(initial[0].tokens).toHaveLength(1);
+    expect(text(initial)).toBe(huge);
+    const small = "const firstLine = 1;\nchanged();";
+    expect(text(projectCodeSource(small, { code: huge, ext: "ts", lines: initial }))).toBe(small);
+
+    const beginning = "const firstLine = 1;\nconst lastLine = 2;";
+    const lines = projectCodeSource(beginning, null);
+    const crossed = `${beginning}\n${"line\n".repeat(MAX_HIGHLIGHT_CHARS / 5)}`;
+    const extended = projectCodeSource(crossed, { code: beginning, ext: "ts", lines });
+    expect(extended).toHaveLength(lines.length);
+    expect(extended[0]).toBe(lines[0]);
+    expect(extended[1].tokens).toHaveLength(2);
+    expect(extended[1].tokens[0]).toBe(lines[1].tokens[0]);
+    expect(text(extended)).toBe(crossed);
+    expect(text(projectCodeSource(small, { code: crossed, ext: "ts", lines: extended }))).toBe(
+      small,
+    );
+    const replacedHuge = "const firstLine = 1;\n" + "replacement\n".repeat(10_000);
+    const replaced = projectCodeSource(replacedHuge, { code: crossed, ext: "ts", lines: extended });
+    expect(replaced).toHaveLength(2);
+    expect(replaced[0]).toBe(lines[0]);
+    expect(text(replaced)).toBe(replacedHuge);
+  });
+
   it("defers parsing and coalesces reveal frames without losing the final highlighting", async () => {
     const { highlighter, revisions, yields, drain } = harness();
     const first = "const streamingHighlightStart = 1;";
