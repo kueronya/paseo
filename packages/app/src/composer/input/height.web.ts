@@ -46,6 +46,14 @@ export function useComposerHeight({
   const paramsRef = useRef({ getText, minHeight, maxHeight, onRenderedLinesChange });
   paramsRef.current = { getText, minHeight, maxHeight, onRenderedLinesChange };
   const mirrorRef = useRef<HTMLTextAreaElement | null>(null);
+  const frameRef = useRef<number | null>(null);
+  const pendingTextRef = useRef<string | null>(null);
+
+  const cancelMeasurement = useCallback(() => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+    frameRef.current = null;
+    pendingTextRef.current = null;
+  }, []);
 
   const setBoundedHeight = useCallback((nextHeight: number) => {
     const { minHeight: currentMin, maxHeight: currentMax } = paramsRef.current;
@@ -61,27 +69,30 @@ export function useComposerHeight({
       const source = textareaRef.current;
       if (!mirror || !source || typeof window === "undefined") return;
       const sourceWidth = source.clientWidth;
-      if (sourceWidth <= 0) return;
+      if (sourceWidth <= 0 || source.clientHeight <= 0) return;
 
       const computedStyle = window.getComputedStyle(source);
       for (const property of COPIED_STYLES) {
-        mirror.style[property] = computedStyle[property];
+        const value = computedStyle[property];
+        if (mirror.style[property] !== value) mirror.style[property] = value;
       }
-      mirror.style.width = `${sourceWidth}px`;
+      const width = `${sourceWidth}px`;
+      if (mirror.style.width !== width) mirror.style.width = width;
       mirror.value = text.endsWith("\n") ? `${text} ` : text;
       const padding =
         parseFloat(computedStyle.paddingTop) + parseFloat(computedStyle.paddingBottom);
       const lineHeight = parseFloat(computedStyle.lineHeight);
+      const measuredHeight = mirror.scrollHeight;
       if (lineHeight > 0)
         paramsRef.current.onRenderedLinesChange?.(
-          Math.round((mirror.scrollHeight - padding) / lineHeight),
+          Math.round((measuredHeight - padding) / lineHeight),
         );
-      setBoundedHeight(mirror.scrollHeight);
+      setBoundedHeight(measuredHeight);
     },
     [setBoundedHeight, textareaRef],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (typeof document === "undefined") return;
     const mirror = document.createElement("textarea");
     mirror.setAttribute("aria-hidden", "true");
@@ -100,19 +111,22 @@ export function useComposerHeight({
       resize: "none",
       zIndex: "-1",
       boxSizing: "border-box",
+      contain: "layout style paint",
     });
     document.body.appendChild(mirror);
     mirrorRef.current = mirror;
     measure(paramsRef.current.getText());
     return () => {
+      cancelMeasurement();
       mirror.remove();
       mirrorRef.current = null;
     };
-  }, [measure]);
+  }, [cancelMeasurement, measure]);
 
   useLayoutEffect(() => {
+    cancelMeasurement();
     measure(getText());
-  }, [maxHeight, minHeight, getText, measure, presentationKey]);
+  }, [maxHeight, minHeight, getText, measure, presentationKey, cancelMeasurement]);
 
   useEffect(() => {
     const source = textareaRef.current;
@@ -129,10 +143,25 @@ export function useComposerHeight({
   }, [measure, textareaRef, presentationKey]);
 
   const onTextChange = useCallback(
-    (_previousText: string, nextText: string) => measure(nextText),
+    (_previousText: string, nextText: string) => {
+      pendingTextRef.current = nextText;
+      if (frameRef.current !== null) return;
+      frameRef.current = requestAnimationFrame(() => {
+        frameRef.current = null;
+        const text = pendingTextRef.current;
+        pendingTextRef.current = null;
+        if (text !== null) measure(text);
+      });
+    },
     [measure],
   );
-  const reset = useCallback(() => setBoundedHeight(minHeight), [minHeight, setBoundedHeight]);
+  const reset = useCallback(() => {
+    cancelMeasurement();
+    setBoundedHeight(minHeight);
+    if (paramsRef.current.getText() === "") {
+      paramsRef.current.onRenderedLinesChange?.(1);
+    }
+  }, [cancelMeasurement, minHeight, setBoundedHeight]);
   const style = useMemo(() => ({ height, minHeight, maxHeight }), [height, maxHeight, minHeight]);
 
   return {
