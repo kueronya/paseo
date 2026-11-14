@@ -25,8 +25,10 @@ afterEach(async () => {
 test("observes nested files while pruning excluded directories", async () => {
   const root = await createRoot();
   const ignored = join(root, "ignored");
+  const sibling = join(root, "ignored-sibling");
   const observed = join(root, "nested");
   await mkdir(ignored);
+  await mkdir(sibling);
   await mkdir(observed);
   const events: FileChange[] = [];
   const subscription = await subscribeToFileChanges(
@@ -41,8 +43,11 @@ test("observes nested files while pruning excluded directories", async () => {
   await writeFile(join(ignored, "ignored.txt"), "ignored");
   const observedPath = join(observed, "observed.txt");
   await writeFile(observedPath, "observed");
+  const siblingPath = join(sibling, "observed.txt");
+  await writeFile(siblingPath, "observed");
 
   await expect.poll(() => events.map((event) => event.path)).toContain(observedPath);
+  await expect.poll(() => events.map((event) => event.path)).toContain(siblingPath);
   expect(events.map((event) => event.path)).not.toContain(join(ignored, "ignored.txt"));
   await subscription.unsubscribe();
 });

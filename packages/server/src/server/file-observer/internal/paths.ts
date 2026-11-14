@@ -2,6 +2,7 @@ import { posix, win32 } from "node:path";
 
 export interface ObserverPaths {
   isInside(root: string, path: string): boolean;
+  compileIgnoredRoots(roots: readonly string[]): (path: string) => boolean;
   normalizeIgnoredRoots(root: string, paths: string[]): string[];
   collapse(paths: string[]): string[];
   isExpectedWatchDisappearance(error: unknown): boolean;
@@ -50,6 +51,25 @@ export function createObserverPaths(platform: NodeJS.Platform): ObserverPaths {
   return {
     isInside,
     collapse,
+    compileIgnoredRoots(roots) {
+      const excluded = new Set(roots.map(comparable));
+      return (path) => {
+        if (excluded.size === 0) return false;
+        const candidate = comparable(path);
+        if (excluded.has(candidate)) return true;
+        // Walk lexical separator boundaries so lookup cost depends on path depth,
+        // while retaining isInside's namespace and separator semantics.
+        for (
+          let end = candidate.lastIndexOf(pathApi.sep);
+          end >= 0;
+          end = candidate.lastIndexOf(pathApi.sep, end - 1)
+        ) {
+          if (excluded.has(candidate.slice(0, end))) return true;
+          if (end === 0) break;
+        }
+        return false;
+      };
+    },
     normalizeIgnoredRoots(root, paths) {
       const inside = paths
         .map((path) => pathApi.resolve(path))
