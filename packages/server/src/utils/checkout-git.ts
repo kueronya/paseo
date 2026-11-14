@@ -930,6 +930,13 @@ export type CheckoutStatusGit = CheckoutStatusGitNonPaseo | CheckoutStatusGitPas
 
 export type CheckoutStatusResult = CheckoutStatus | CheckoutStatusGit;
 
+export type CheckoutIdentityResult =
+  | CheckoutStatus
+  | (Pick<
+      CheckoutStatusGit,
+      "isGit" | "repoRoot" | "mainRepoRoot" | "currentBranch" | "remoteUrl" | "isPaseoOwnedWorktree"
+    > & { gitCommonDir: string | null });
+
 export type CheckoutDiffResult =
   | { diff: string; structured?: ParsedDiffFile[]; diffTooLarge?: false }
   | { diff: ""; structured: []; diffTooLarge: true };
@@ -1127,13 +1134,26 @@ async function getMainRepoRootFromCommonDir(
   commonDir: string | null,
   context?: CheckoutContext,
 ): Promise<string> {
+  return (await getRepositoryLayoutFromCommonDir(cwd, commonDir, context)).mainRepoRoot;
+}
+
+interface RepositoryLayout {
+  gitCommonDir: string;
+  mainRepoRoot: string;
+}
+
+async function getRepositoryLayoutFromCommonDir(
+  cwd: string,
+  commonDir: string | null,
+  context?: CheckoutContext,
+): Promise<RepositoryLayout> {
   if (!commonDir) {
     throw new Error("Not in a git repository");
   }
   const normalized = await realpath(commonDir);
 
   if (basename(normalized) === ".git") {
-    return dirname(normalized);
+    return { gitCommonDir: normalized, mainRepoRoot: dirname(normalized) };
   }
 
   const { stdout: worktreeOut } = await getRunGitCommand(context)(
@@ -1162,7 +1182,11 @@ async function getMainRepoRootFromCommonDir(
   );
   const childrenOfBareRepo = nonBareNonPaseo.filter((wt) => isDescendantPath(wt.path, normalized));
   const mainChild = childrenOfBareRepo.find((wt) => basename(wt.path) === "main");
-  return mainChild?.path ?? childrenOfBareRepo[0]?.path ?? nonBareNonPaseo[0]?.path ?? normalized;
+  return {
+    gitCommonDir: normalized,
+    mainRepoRoot:
+      mainChild?.path ?? childrenOfBareRepo[0]?.path ?? nonBareNonPaseo[0]?.path ?? normalized,
+  };
 }
 
 export interface GitWorktreeEntry {
@@ -2395,6 +2419,45 @@ async function getUntrackedDiffText(
     text: result.stdout,
     truncated: result.truncated,
     stat: { additions: 0, deletions: 0, isBinary: false },
+  };
+}
+
+/** Fresh placement facts do not need working-tree scans, ref counts, or PR discovery. */
+export async function getCheckoutIdentity(
+  cwd: string,
+  context?: CheckoutContext,
+): Promise<CheckoutIdentityResult> {
+  const inspected = await inspectCheckoutContext(cwd, context);
+  if (!inspected) return { isGit: false };
+
+  const repository = await getRepositoryLayoutFromCommonDir(
+    cwd,
+    inspected.gitCommonDir,
+    context,
+  ).catch(() => null);
+  const mainRepoRoot = repository?.mainRepoRoot ?? null;
+  let isPaseoOwnedWorktree = false;
+  if (inspected.paseoWorktree.isPaseoOwnedWorktree) {
+    const metadata = await readPaseoWorktreeMetadata(inspected.paseoWorktree.worktreeRoot);
+    const baseRef = storedBaseRefFromMetadata(metadata) ?? (await resolveBaseRef(cwd, context));
+    // Full status classifies an owned checkout without a resolvable base as an
+    // ordinary checkout. Placement must keep that same classification.
+    isPaseoOwnedWorktree = Boolean(baseRef);
+  }
+  let resolvedMainRepoRoot = mainRepoRoot;
+  if (isPaseoOwnedWorktree) {
+    resolvedMainRepoRoot ??= inspected.worktreeRoot;
+  } else if (mainRepoRoot && resolve(mainRepoRoot) === resolve(inspected.worktreeRoot)) {
+    resolvedMainRepoRoot = null;
+  }
+  return {
+    isGit: true,
+    repoRoot: inspected.worktreeRoot,
+    mainRepoRoot: resolvedMainRepoRoot,
+    currentBranch: inspected.currentBranch,
+    remoteUrl: inspected.remoteUrl,
+    isPaseoOwnedWorktree,
+    gitCommonDir: repository?.gitCommonDir ?? null,
   };
 }
 

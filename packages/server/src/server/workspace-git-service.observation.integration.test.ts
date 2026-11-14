@@ -134,6 +134,68 @@ test("a fresh checkout read makes a newly initialized repository available to ca
   expect(realpathSync.native(repoRoot)).toBe(realpathSync.native(repo));
 }, 30_000);
 
+test("fresh checkout placement skips working-tree scans and keeps the requested Git priority", async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "paseo-checkout-identity-")));
+  const repo = path.join(root, "repo");
+  mkdirSync(repo);
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "commit.gpgsign=false", ...args], { cwd: repo, stdio: "pipe" });
+  git("init", "-b", "main");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "Test");
+  writeFileSync(path.join(repo, "file.txt"), "base\n");
+  git("add", ".");
+  git("commit", "-m", "base");
+  const service = new WorkspaceGitServiceImpl({
+    logger: pino({ enabled: false }),
+    paseoHome: path.join(root, "home"),
+  });
+  cleanup.push(async () => {
+    await service.dispose();
+    rmSync(root, { recursive: true, force: true });
+  });
+  await service.getSnapshot(repo, { includeForge: false });
+  git("switch", "-c", "external-change");
+  git("remote", "add", "origin", "https://example.invalid/repo.git");
+  writeFileSync(path.join(repo, "file.txt"), "dirty\n");
+
+  startGitCommandMetrics();
+  const identity = await service.getCheckoutIdentity(repo, { priority: "background" });
+  const checkout = identity.checkout;
+  const measured = stopGitCommandMetrics();
+
+  expect(checkout).toMatchObject({
+    cwd: repo,
+    isGit: true,
+    currentBranch: "external-change",
+    remoteUrl: "https://example.invalid/repo.git",
+    isPaseoOwnedWorktree: false,
+    mainRepoRoot: null,
+  });
+  expect(identity.gitCommonDir).toBe(realpathSync(path.join(repo, ".git")));
+  const publicCheckout = await service.getCheckout(repo, { priority: "background" });
+  expect(publicCheckout).toEqual(checkout);
+  expect(Object.keys(publicCheckout).sort()).toEqual([
+    "currentBranch",
+    "cwd",
+    "isGit",
+    "isPaseoOwnedWorktree",
+    "mainRepoRoot",
+    "remoteUrl",
+    "worktreeRoot",
+  ]);
+  expect(measured.commands.map((command) => command.args[0]).sort()).toEqual([
+    "config",
+    "rev-parse",
+    "rev-parse",
+    "rev-parse",
+    "rev-parse",
+  ]);
+  expect(new Set(measured.submissions.map((command) => command.priority))).toEqual(
+    new Set(["background"]),
+  );
+}, 30_000);
+
 test("recursive observation updates tracked state and prunes ignored storms", async () => {
   const tempDir = realpathSync(mkdtempSync(path.join(tmpdir(), "paseo-git-observation-")));
   const repoDir = path.join(tempDir, "repo");

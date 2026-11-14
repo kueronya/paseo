@@ -15,6 +15,7 @@ import {
   type CheckoutDiffCompare,
   type CheckoutDiffResult,
   getCheckoutDiff,
+  getCheckoutIdentity,
   getCheckoutRefDerivedState,
   getCheckoutSnapshotFacts,
   getCheckoutShortstat,
@@ -210,6 +211,11 @@ export interface WorkspaceGitRuntimeSnapshot {
   forgeWeb?: ForgeWeb;
 }
 
+export interface WorkspaceGitCheckoutIdentity {
+  checkout: ProjectCheckoutLitePayload;
+  gitCommonDir: string | null;
+}
+
 export interface WorkspaceGitService {
   registerWorkspace(
     params: { cwd: string },
@@ -222,6 +228,10 @@ export interface WorkspaceGitService {
     cwd: string,
     options?: WorkspaceGitCheckoutReadOptions,
   ): Promise<ProjectCheckoutLitePayload>;
+  getCheckoutIdentity(
+    cwd: string,
+    options?: WorkspaceGitCheckoutReadOptions,
+  ): Promise<WorkspaceGitCheckoutIdentity>;
   getSnapshot(
     cwd: string,
     options?: WorkspaceGitSnapshotOptions,
@@ -397,6 +407,7 @@ type WorkspaceGitRefreshState =
 
 interface WorkspaceGitServiceDependencies {
   subscribe: SubscribeToFileChanges;
+  getCheckoutIdentity: typeof getCheckoutIdentity;
   getCheckoutSnapshotFacts: typeof getCheckoutSnapshotFacts;
   getCheckoutRefDerivedState: typeof getCheckoutRefDerivedState;
   getCheckoutStatus: typeof getCheckoutStatus;
@@ -604,6 +615,7 @@ function buildDefaultWorkspaceGitServiceDeps(
 ): WorkspaceGitServiceDependencies {
   return {
     subscribe,
+    getCheckoutIdentity,
     getCheckoutSnapshotFacts,
     getCheckoutRefDerivedState,
     getCheckoutStatus,
@@ -829,9 +841,16 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     cwd: string,
     options?: WorkspaceGitCheckoutReadOptions,
   ): Promise<ProjectCheckoutLitePayload> {
+    return (await this.getCheckoutIdentity(cwd, options)).checkout;
+  }
+
+  async getCheckoutIdentity(
+    cwd: string,
+    options?: WorkspaceGitCheckoutReadOptions,
+  ): Promise<WorkspaceGitCheckoutIdentity> {
     this.assertNotDisposed();
     const normalizedCwd = resolve(cwd);
-    const status = await this.deps.getCheckoutStatus(normalizedCwd, {
+    const status = await this.deps.getCheckoutIdentity(normalizedCwd, {
       paseoHome: this.paseoHome,
       worktreesRoot: this.worktreesRoot,
       logger: this.logger,
@@ -850,23 +869,29 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       });
     }
     if (!status.isGit) {
-      return checkoutLiteFromGitSnapshot(normalizedCwd, {
-        isGit: false,
-        currentBranch: null,
-        remoteUrl: null,
-        repoRoot: null,
-        isPaseoOwnedWorktree: false,
-        mainRepoRoot: null,
-      });
+      return {
+        checkout: checkoutLiteFromGitSnapshot(normalizedCwd, {
+          isGit: false,
+          currentBranch: null,
+          remoteUrl: null,
+          repoRoot: null,
+          isPaseoOwnedWorktree: false,
+          mainRepoRoot: null,
+        }),
+        gitCommonDir: null,
+      };
     }
-    return checkoutLiteFromGitSnapshot(normalizedCwd, {
-      isGit: true,
-      currentBranch: status.currentBranch,
-      remoteUrl: status.remoteUrl,
-      repoRoot: status.repoRoot,
-      isPaseoOwnedWorktree: status.isPaseoOwnedWorktree,
-      mainRepoRoot: status.mainRepoRoot,
-    });
+    return {
+      checkout: checkoutLiteFromGitSnapshot(normalizedCwd, {
+        isGit: true,
+        currentBranch: status.currentBranch,
+        remoteUrl: status.remoteUrl,
+        repoRoot: status.repoRoot,
+        isPaseoOwnedWorktree: status.isPaseoOwnedWorktree,
+        mainRepoRoot: status.mainRepoRoot,
+      }),
+      gitCommonDir: status.gitCommonDir,
+    };
   }
 
   private getCachedSnapshot(cwd: string): WorkspaceGitRuntimeSnapshot | null {
