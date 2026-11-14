@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { RefObject } from "react";
 import type { ComposerHeightResult } from "./height.types";
 
@@ -9,6 +10,10 @@ interface ComposerHeightArgs {
   maxHeight: number;
   onRenderedLinesChange?: (lines: number) => void;
   presentationKey?: boolean;
+}
+
+interface MeasurementOptions {
+  beforePaint?: boolean;
 }
 
 const COPIED_STYLES = [
@@ -55,16 +60,21 @@ export function useComposerHeight({
     pendingTextRef.current = null;
   }, []);
 
-  const setBoundedHeight = useCallback((nextHeight: number) => {
+  const setBoundedHeight = useCallback((nextHeight: number, options?: MeasurementOptions) => {
     const { minHeight: currentMin, maxHeight: currentMax } = paramsRef.current;
     const bounded = Math.max(currentMin, Math.min(currentMax, nextHeight));
     if (Math.abs(heightRef.current - bounded) < 1) return;
     heightRef.current = bounded;
-    setHeight(bounded);
+    if (options?.beforePaint) {
+      // A default-priority React update from rAF can commit after that frame paints.
+      flushSync(() => setHeight(bounded));
+    } else {
+      setHeight(bounded);
+    }
   }, []);
 
   const measure = useCallback(
-    (text: string) => {
+    (text: string, options?: MeasurementOptions) => {
       const mirror = mirrorRef.current;
       const source = textareaRef.current;
       if (!mirror || !source || typeof window === "undefined") return;
@@ -87,7 +97,7 @@ export function useComposerHeight({
         paramsRef.current.onRenderedLinesChange?.(
           Math.round((measuredHeight - padding) / lineHeight),
         );
-      setBoundedHeight(measuredHeight);
+      setBoundedHeight(measuredHeight, options);
     },
     [setBoundedHeight, textareaRef],
   );
@@ -150,7 +160,7 @@ export function useComposerHeight({
         frameRef.current = null;
         const text = pendingTextRef.current;
         pendingTextRef.current = null;
-        if (text !== null) measure(text);
+        if (text !== null) measure(text, { beforePaint: true });
       });
     },
     [measure],

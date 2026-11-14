@@ -170,6 +170,19 @@ afterEach(() => {
 });
 
 describe("composer height measurement", () => {
+  it("commits a grown height in the measurement frame before paint", async () => {
+    const { textarea } = mountMeasuredInput({ maxHeight: 1_000 });
+    act(() => typeFromIme(textarea, "one\ntwo\nthree\nfour\nfive\nsix"));
+    expect(textarea.style.height).toBe("28px");
+
+    const firstFrameHeight = await new Promise<number>((resolve) => {
+      requestAnimationFrame(() => resolve(textarea.clientHeight));
+    });
+
+    expect(firstFrameHeight).toBe(128);
+    expect(textarea.scrollHeight).toBe(128);
+  });
+
   it("publishes typed text immediately and measures only the latest edit before paint", async () => {
     const onLines = vi.fn<(lines: number) => void>();
     const { textarea } = mountMeasuredInput({ onLines });
