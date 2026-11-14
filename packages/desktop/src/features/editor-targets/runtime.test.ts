@@ -13,6 +13,36 @@ interface SpawnRecord {
   unrefed: boolean;
 }
 
+interface PendingFileProbes {
+  paths: string[];
+  completions: Array<(exists: boolean) => void>;
+  probe(path: string): Promise<boolean>;
+  release(exists: boolean): void;
+}
+
+function createPendingFileProbes(): PendingFileProbes {
+  const paths: string[] = [];
+  const completions: Array<(exists: boolean) => void> = [];
+  let releasedValue: boolean | undefined;
+  return {
+    paths,
+    completions,
+    probe(targetPath) {
+      paths.push(targetPath);
+      if (releasedValue !== undefined) return Promise.resolve(releasedValue);
+      return new Promise((resolve) => completions.push(resolve));
+    },
+    release(exists) {
+      releasedValue = exists;
+      for (const complete of completions.splice(0)) complete(exists);
+    },
+  };
+}
+
+function finishEventLoopTurn(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
 describe("editor target runtime", () => {
   it.skipIf(process.platform !== "win32")(
     "rejects a dangling Windows junction as an existing target",
@@ -189,29 +219,108 @@ describe("editor target runtime", () => {
     }
   });
 
-  it("bounds concurrent filesystem probes without selecting the first one to finish", async () => {
-    const pending: Array<() => void> = [];
-    let active = 0;
-    let peak = 0;
+  it("returns the first installed editor without admitting later network PATH probes", async () => {
+    const network = createPendingFileProbes();
+    const probes: string[] = [];
     const runtime = createEditorTargetRuntime({
       platform: "win32",
-      env: { PATH: "C:/first;C:/second;C:/third" },
-      pathExists: (targetPath) =>
-        new Promise((resolve) => {
-          active += 1;
-          peak = Math.max(peak, active);
-          pending.push(() => {
-            active -= 1;
-            resolve(targetPath === "C:/first/code.cmd" || targetPath === "C:/second/code.exe");
-          });
-        }),
+      env: { PATH: "C:/local;//offline/share" },
+      pathExists: (targetPath) => {
+        probes.push(targetPath);
+        if (targetPath.startsWith("//offline/share")) return network.probe(targetPath);
+        return Promise.resolve(targetPath === "C:/local/code.cmd");
+      },
     });
-    const command = runtime.resolveCommand(["code"]);
-    await Promise.resolve();
-    expect(pending).toHaveLength(8);
-    for (const finish of pending.toReversed()) finish();
-    expect(await command).toBe("C:/first/code.cmd");
-    expect(peak).toBe(8);
+    let result: string | null | undefined;
+    const command = runtime.resolveCommand(["code"]).then((value) => {
+      result = value;
+      return value;
+    });
+    try {
+      await finishEventLoopTurn();
+      expect(result).toBe("C:/local/code.cmd");
+      expect(probes).toEqual(["C:/local/code.exe", "C:/local/code.cmd"]);
+      expect(network.paths).toEqual([]);
+    } finally {
+      network.release(false);
+      await command;
+    }
+  });
+
+  it("keeps the shared queue available after concurrent early editor matches", async () => {
+    const network = createPendingFileProbes();
+    const runtime = createEditorTargetRuntime({
+      platform: "win32",
+      env: { PATH: "C:/local;//offline/share" },
+      pathExists: (targetPath) => {
+        if (targetPath.startsWith("//offline/share")) return network.probe(targetPath);
+        return Promise.resolve(targetPath === "C:/local/code.exe" || targetPath === "C:/workspace");
+      },
+    });
+    const commands = Promise.all(Array.from({ length: 4 }, () => runtime.resolveCommand(["code"])));
+    await finishEventLoopTurn();
+    let workspaceAvailable: boolean | undefined;
+    const workspace = runtime.pathExists("C:/workspace").then((exists) => {
+      workspaceAvailable = exists;
+      return exists;
+    });
+    try {
+      await finishEventLoopTurn();
+      expect(workspaceAvailable).toBe(true);
+      expect(network.paths).toEqual([]);
+      expect(await commands).toEqual(Array.from({ length: 4 }, () => "C:/local/code.exe"));
+    } finally {
+      network.release(false);
+      await Promise.all([commands, workspace]);
+    }
+  });
+
+  it("returns a system application without probing a lower-priority network home", async () => {
+    const network = createPendingFileProbes();
+    const probes: string[] = [];
+    const runtime = createEditorTargetRuntime({
+      platform: "darwin",
+      env: {},
+      homeDirectory: "//offline/home",
+      pathExists: (targetPath) => {
+        probes.push(targetPath);
+        if (targetPath.startsWith("//offline/home")) return network.probe(targetPath);
+        return Promise.resolve(targetPath === "/Applications/Xcode.app");
+      },
+    });
+    let result: string | null | undefined;
+    const bundle = runtime.getMacApplicationBundle("Xcode").then((value) => {
+      result = value;
+      return value;
+    });
+    try {
+      await finishEventLoopTurn();
+      expect(result).toBe("/Applications/Xcode.app");
+      expect(probes).toEqual(["/Applications/Xcode.app"]);
+      expect(network.paths).toEqual([]);
+    } finally {
+      network.release(false);
+      await bundle;
+    }
+  });
+
+  it("bounds independent filesystem operations and admits queued requests after release", async () => {
+    const pending = createPendingFileProbes();
+    const runtime = createEditorTargetRuntime({ pathExists: pending.probe });
+    const paths = Array.from({ length: 12 }, (_, index) => `C:/file-${index}`);
+    const operations = paths.map(runtime.pathExists);
+    try {
+      await finishEventLoopTurn();
+      expect(pending.paths).toEqual(paths.slice(0, 8));
+      for (const complete of pending.completions.splice(0)) complete(true);
+      await finishEventLoopTurn();
+      expect(pending.paths).toEqual(paths);
+      for (const complete of pending.completions.splice(0)) complete(false);
+      expect(await Promise.all(operations)).toEqual(paths.map((_, index) => index < 8));
+    } finally {
+      pending.release(false);
+      await Promise.all(operations);
+    }
   });
 
   it("resolves an explicit installed executable without scanning PATH", async () => {

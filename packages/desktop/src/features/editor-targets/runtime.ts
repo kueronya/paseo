@@ -84,11 +84,10 @@ async function firstExistingPath(
   candidates: readonly string[],
   exists: (targetPath: string) => Promise<boolean>,
 ): Promise<string | null> {
-  for (let start = 0; start < candidates.length; start += MAX_CONCURRENT_FILE_OPERATIONS) {
-    const batch = candidates.slice(start, start + MAX_CONCURRENT_FILE_OPERATIONS);
-    const available = await Promise.all(batch.map(exists));
-    const match = available.indexOf(true);
-    if (match !== -1) return batch[match];
+  // Later PATH entries can be disconnected shares. Probing them speculatively
+  // would delay a valid local editor and occupy the shared filesystem queue.
+  for (const candidate of candidates) {
+    if (await exists(candidate)) return candidate;
   }
   return null;
 }
