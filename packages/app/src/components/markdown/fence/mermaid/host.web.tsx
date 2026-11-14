@@ -90,6 +90,7 @@ function MermaidFenceHostImpl({
           <HighlightedCodeBlock
             code={code}
             language="mermaid"
+            streaming={phase === "streaming"}
             inheritedStyles={inheritedStyles}
             textStyle={textStyle}
           />

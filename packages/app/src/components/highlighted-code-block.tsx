@@ -16,7 +16,8 @@ import { isNative, isWeb } from "@/constants/platform";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { syntaxTokenStyleFor } from "@/styles/syntax-token-styles";
 import { CODE_SURFACE_DATASET } from "@/styles/code-surface";
-import { highlightToKeyedLines, type KeyedLine } from "@/utils/highlight-cache";
+import type { KeyedLine } from "@/utils/highlight-cache";
+import { useCodeHighlight } from "@/hooks/use-code-highlight";
 import {
   markdownCopyCodeBlockDataSet,
   markdownCopyDataSet,
@@ -28,6 +29,7 @@ interface HighlightedCodeBlockProps {
   language: string | null | undefined;
   inheritedStyles: TextStyle;
   textStyle: TextStyle;
+  streaming?: boolean;
 }
 
 // Fence info strings ("```ts", "```typescript", "```ts {1,3}") map to the
@@ -66,6 +68,7 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
   language,
   inheritedStyles,
   textStyle,
+  streaming = false,
 }: HighlightedCodeBlockProps) {
   // Box styles (bg / padding / border / radius / margin) go on the wrapper View
   // so the absolute copy button positions relative to the visible code area,
@@ -80,10 +83,13 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
     [language],
   );
 
-  const keyedLines = useMemo<KeyedLine[] | null>(
-    () => highlightToKeyedLines(renderedCode, fenceLanguageToExtension(language)),
-    [renderedCode, language],
-  );
+  const codeRef = useRef<Text | null>(null);
+  const keyedLines = useCodeHighlight({
+    code: renderedCode,
+    ext: fenceLanguageToExtension(language),
+    streaming,
+    codeRef,
+  });
 
   const isCompact = useIsCompactFormFactor();
   const [isHovered, setIsHovered] = useState(false);
@@ -103,11 +109,11 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
       onPointerLeave={handlePointerLeave}
     >
       {keyedLines ? (
-        <Text style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
+        <Text ref={codeRef} style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
           {renderCodeSegments(keyedLines)}
         </Text>
       ) : (
-        <Text style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
+        <Text ref={codeRef} style={innerTextStyle} dataSet={markdownCopyDataSet.code}>
           {renderedCode}
         </Text>
       )}
@@ -117,18 +123,27 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
 });
 
 function renderCodeSegments(keyedLines: KeyedLine[]): React.ReactNode[] {
-  const segments: React.ReactNode[] = [];
-  for (let lineIndex = 0; lineIndex < keyedLines.length; lineIndex += 1) {
-    const line = keyedLines[lineIndex];
-    if (lineIndex > 0) {
-      segments.push(<CodeTextSpan key={`${line.key}-newline`} text={"\n"} />);
-    }
-    for (const { key, token } of line.tokens) {
-      segments.push(<TokenSpan key={`${line.key}-${key}`} token={token} />);
-    }
-  }
-  return segments;
+  return keyedLines.map((line, index) => (
+    <CodeLine key={line.key} line={line} prependNewline={index > 0} />
+  ));
 }
+
+const CodeLine = React.memo(function CodeLine({
+  line,
+  prependNewline,
+}: {
+  line: KeyedLine;
+  prependNewline: boolean;
+}) {
+  return (
+    <>
+      {prependNewline ? "\n" : null}
+      {line.tokens.map(({ key, token }) => (
+        <TokenSpan key={key} token={token} />
+      ))}
+    </>
+  );
+});
 
 interface TokenSpanProps {
   token: HighlightToken;
@@ -138,14 +153,6 @@ const TokenSpan = React.memo(function TokenSpan({ token }: TokenSpanProps) {
   return (
     <Text style={token.style ? syntaxTokenStyleFor(token.style) : undefined}>{token.text}</Text>
   );
-});
-
-interface CodeTextSpanProps {
-  text: string;
-}
-
-const CodeTextSpan = React.memo(function CodeTextSpan({ text }: CodeTextSpanProps) {
-  return <Text>{text}</Text>;
 });
 
 interface SplitStyles {
