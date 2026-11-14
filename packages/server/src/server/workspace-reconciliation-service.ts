@@ -11,7 +11,7 @@ import type {
   PersistedWorkspaceRecord,
 } from "./workspace-registry.js";
 import type { WorkspaceGitService } from "./workspace-git-service.js";
-import { areEquivalentPaths } from "../utils/path.js";
+import { areEquivalentPaths, isPathInsideRoot } from "../utils/path.js";
 import {
   deriveProjectKind,
   reconcileWorkspacePlacement,
@@ -23,8 +23,7 @@ import { deriveProjectKey } from "./project-key.js";
 const DEFAULT_RESCAN_INTERVAL_MS = 5 * 60_000;
 const DEFAULT_DEBOUNCE_MS = 100;
 const INSPECTION_CONCURRENCY = 2;
-// Each checkout read runs ~15 Git commands. Reading every sibling at once
-// queued ~1,300 commands per rescan on a project with ~90 worktrees.
+// Keep background discovery from filling the Git queue on projects with many worktrees.
 const CHECKOUT_READ_CONCURRENCY = 4;
 const DEFAULT_INSPECTION_TIMEOUT_MS = 5000;
 
@@ -145,6 +144,10 @@ export class WorkspaceReconciliationService {
   private readonly rescanIntervalMs: number;
   private readonly debounceMs: number;
   private readonly watchers: Array<{ rootPath: string; watcher: ProjectRootWatcher }> = [];
+  // Previous identities select related roots only. Every selected checkout is
+  // still read authoritatively; these values never reconcile persisted placement.
+  private readonly projectCheckouts = new Map<string, ProjectCheckoutLitePayload>();
+  private readonly observedRoots = new Set<string>();
   private unsubscribeRegistry: (() => void) | null = null;
   private rescanTimer: ReconciliationTimer | null = null;
   private debounceTimer: ReconciliationTimer | null = null;
@@ -209,19 +212,28 @@ export class WorkspaceReconciliationService {
     if (this.debounceTimer) this.clock.clearTimeout(this.debounceTimer);
     for (const { watcher } of this.watchers) watcher.close();
     this.watchers.length = 0;
+    this.projectCheckouts.clear();
+    this.observedRoots.clear();
   }
 
   /** Reconciles mutable Git facts only; never archives missing records. */
-  async reconcileGitMetadata(): Promise<ReconciliationResult> {
+  async reconcileGitMetadata(observedRoots?: readonly string[]): Promise<ReconciliationResult> {
     const start = Date.now();
     const changes: ReconciliationChange[] = [];
     const [projects, workspaces] = await Promise.all([
       this.projectRegistry.list(),
       this.workspaceRegistry.listActive(),
     ]);
+    const activeProjects = projects.filter((project) => !project.archivedAt);
+    const projectsToReconcile = observedRoots
+      ? this.projectsForObservedRoots(activeProjects, workspaces, observedRoots)
+      : activeProjects;
+    const projectIds = new Set(projectsToReconcile.map((project) => project.projectId));
     const workspacesByProject = new Map<string, PersistedWorkspaceRecord[]>();
     const workspaceStates = await mapBounded(
-      workspaces.filter((w) => !w.archivedAt),
+      workspaces.filter(
+        (workspace) => !workspace.archivedAt && projectIds.has(workspace.projectId),
+      ),
       async (workspace) => ({ workspace, state: await this.inspectDirectory(workspace.cwd) }),
     );
     for (const { workspace, state } of workspaceStates) {
@@ -231,10 +243,10 @@ export class WorkspaceReconciliationService {
       siblings.push(workspace);
       workspacesByProject.set(workspace.projectId, siblings);
     }
-    const projectStates = await mapBounded(
-      projects.filter((p) => !p.archivedAt),
-      async (project) => ({ project, state: await this.inspectDirectory(project.rootPath) }),
-    );
+    const projectStates = await mapBounded(projectsToReconcile, async (project) => ({
+      project,
+      state: await this.inspectDirectory(project.rootPath),
+    }));
     await this.reconcileGitMetadataForProjects(
       projectStates.filter(({ state }) => state === "directory").map(({ project }) => project),
       workspacesByProject,
@@ -242,6 +254,36 @@ export class WorkspaceReconciliationService {
     );
     if (changes.length > 0) this.onChanges?.(changes);
     return { changesApplied: changes, durationMs: Date.now() - start };
+  }
+
+  private projectsForObservedRoots(
+    projects: PersistedProjectRecord[],
+    workspaces: PersistedWorkspaceRecord[],
+    observedRoots: readonly string[],
+  ): PersistedProjectRecord[] {
+    const roots = observedRoots.flatMap((root) =>
+      checkoutIdentityPaths(root, this.findProjectCheckout(root)),
+    );
+    const affectedWorkspaceProjects = new Set(
+      workspaces
+        .filter((workspace) => workspaceTouchesRoots(workspace, roots))
+        .map((workspace) => workspace.projectId),
+    );
+    return projects.filter((project) => {
+      const previous = this.findProjectCheckout(project.rootPath);
+      // New or previously unreachable roots have no established relationship.
+      // Read them once rather than assume they are unrelated to this event.
+      if (!previous || affectedWorkspaceProjects.has(project.projectId)) return true;
+      const identities = checkoutIdentityPaths(project.rootPath, previous);
+      return roots.some((root) => identities.some((identity) => pathsTouch(root, identity)));
+    });
+  }
+
+  private findProjectCheckout(rootPath: string): ProjectCheckoutLitePayload | null {
+    for (const [cwd, checkout] of this.projectCheckouts) {
+      if (areEquivalentPaths(cwd, rootPath)) return checkout;
+    }
+    return null;
   }
 
   async runOnce(): Promise<ReconciliationResult> {
@@ -370,6 +412,7 @@ export class WorkspaceReconciliationService {
       roots.map(async ({ rootPath, projects }) => {
         try {
           const rootGit = await readCheckout(rootPath);
+          if (!this.disposed) this.projectCheckouts.set(rootPath, rootGit);
           await Promise.all(
             projects.map((project) =>
               this.reconcileProject({
@@ -473,6 +516,11 @@ export class WorkspaceReconciliationService {
     const projects = await this.projectRegistry.list();
     if (this.disposed) return;
     const activeProjects = projects.filter((project) => !project.archivedAt);
+    for (const rootPath of this.projectCheckouts.keys()) {
+      if (!activeProjects.some((project) => areEquivalentPaths(project.rootPath, rootPath))) {
+        this.projectCheckouts.delete(rootPath);
+      }
+    }
 
     for (let index = this.watchers.length - 1; index >= 0; index -= 1) {
       const target = this.watchers[index]!;
@@ -496,7 +544,7 @@ export class WorkspaceReconciliationService {
           { recursive: false },
           (_event, filename) => {
             if (filename === null || filename.toString() === ".git") {
-              this.scheduleObservedReconciliation();
+              this.scheduleObservedReconciliation(project.rootPath);
             }
           },
           (error) => {
@@ -521,8 +569,10 @@ export class WorkspaceReconciliationService {
     }
   }
 
-  private scheduleObservedReconciliation(): void {
-    if (this.disposed || this.debounceTimer) return;
+  private scheduleObservedReconciliation(rootPath: string): void {
+    if (this.disposed) return;
+    this.observedRoots.add(rootPath);
+    if (this.debounceTimer) return;
     this.debounceTimer = this.clock.setTimeout(() => {
       this.debounceTimer = null;
       return this.reconcileObservedGitMetadata();
@@ -540,9 +590,12 @@ export class WorkspaceReconciliationService {
       return;
     }
     this.reconciling = true;
+    const observedRoots = [...this.observedRoots];
+    this.observedRoots.clear();
     try {
       await this.syncProjectRootWatches();
-      const result = mode === "full" ? await this.runOnce() : await this.reconcileGitMetadata();
+      const result =
+        mode === "full" ? await this.runOnce() : await this.reconcileGitMetadata(observedRoots);
       const workspaceIds = new Set<string>();
       const projectIds = new Set<string>();
       for (const change of result.changesApplied) {
@@ -661,6 +714,30 @@ export class WorkspaceReconciliationService {
       clearTimeout(timer);
     }
   }
+}
+
+function checkoutIdentityPaths(
+  rootPath: string,
+  checkout: ProjectCheckoutLitePayload | null,
+): string[] {
+  const paths = [rootPath];
+  if (checkout?.worktreeRoot) paths.push(checkout.worktreeRoot);
+  if (checkout?.mainRepoRoot) paths.push(checkout.mainRepoRoot);
+  return paths;
+}
+
+function pathsTouch(left: string, right: string): boolean {
+  return isPathInsideRoot(left, right) || isPathInsideRoot(right, left);
+}
+
+function workspaceTouchesRoots(
+  workspace: PersistedWorkspaceRecord,
+  roots: readonly string[],
+): boolean {
+  const paths = [workspace.cwd];
+  if (workspace.worktreeRoot) paths.push(workspace.worktreeRoot);
+  if (workspace.mainRepoRoot) paths.push(workspace.mainRepoRoot);
+  return roots.some((root) => paths.some((path) => pathsTouch(root, path)));
 }
 
 function isMissingPathError(error: unknown): boolean {

@@ -75,7 +75,10 @@ and listens only for the root `.git` entry, with a slow rescan as a missed-event
 for empty projects and without connected clients, then fans metadata changes through the WebSocket
 server to capability-aware sessions. It deliberately does not use the broad recursive working-tree
 watcher or the per-session Git observer: those are checkout/status mechanisms and intentionally do
-not retain non-Git directories.
+not retain non-Git directories. Reconciliation reads fresh checkout placement facts even when a
+runtime snapshot exists: external repository changes must converge without a connected client
+keeping that snapshot current. Previous identities may select related roots, but cannot supply
+the placement being reconciled.
 
 Workspace git and forge runtime data belongs to one daemon-level, directory-keyed store.
 Workspace descriptors, checkout diff subscriptions, and script metadata read the last known

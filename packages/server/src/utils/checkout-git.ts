@@ -930,6 +930,13 @@ export type CheckoutStatusGit = CheckoutStatusGitNonPaseo | CheckoutStatusGitPas
 
 export type CheckoutStatusResult = CheckoutStatus | CheckoutStatusGit;
 
+export type CheckoutIdentityResult =
+  | CheckoutStatus
+  | Pick<
+      CheckoutStatusGit,
+      "isGit" | "repoRoot" | "mainRepoRoot" | "currentBranch" | "remoteUrl" | "isPaseoOwnedWorktree"
+    >;
+
 export type CheckoutDiffResult =
   | { diff: string; structured?: ParsedDiffFile[]; diffTooLarge?: false }
   | { diff: ""; structured: []; diffTooLarge: true };
@@ -2393,6 +2400,43 @@ async function getUntrackedDiffText(
     text: result.stdout,
     truncated: result.truncated,
     stat: { additions: 0, deletions: 0, isBinary: false },
+  };
+}
+
+/** Fresh placement facts do not need working-tree scans, ref counts, or PR discovery. */
+export async function getCheckoutIdentity(
+  cwd: string,
+  context?: CheckoutContext,
+): Promise<CheckoutIdentityResult> {
+  const inspected = await inspectCheckoutContext(cwd, context);
+  if (!inspected) return { isGit: false };
+
+  const mainRepoRoot = await getMainRepoRootFromCommonDir(
+    cwd,
+    inspected.gitCommonDir,
+    context,
+  ).catch(() => null);
+  let isPaseoOwnedWorktree = false;
+  if (inspected.paseoWorktree.isPaseoOwnedWorktree) {
+    const metadata = await readPaseoWorktreeMetadata(inspected.paseoWorktree.worktreeRoot);
+    const baseRef = storedBaseRefFromMetadata(metadata) ?? (await resolveBaseRef(cwd, context));
+    // Full status classifies an owned checkout without a resolvable base as an
+    // ordinary checkout. Placement must keep that same classification.
+    isPaseoOwnedWorktree = Boolean(baseRef);
+  }
+  let resolvedMainRepoRoot = mainRepoRoot;
+  if (isPaseoOwnedWorktree) {
+    resolvedMainRepoRoot ??= inspected.worktreeRoot;
+  } else if (mainRepoRoot && resolve(mainRepoRoot) === resolve(inspected.worktreeRoot)) {
+    resolvedMainRepoRoot = null;
+  }
+  return {
+    isGit: true,
+    repoRoot: inspected.worktreeRoot,
+    mainRepoRoot: resolvedMainRepoRoot,
+    currentBranch: inspected.currentBranch,
+    remoteUrl: inspected.remoteUrl,
+    isPaseoOwnedWorktree,
   };
 }
 

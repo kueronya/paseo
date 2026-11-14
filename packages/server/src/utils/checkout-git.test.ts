@@ -9,6 +9,7 @@ import {
   realpathSync,
   mkdirSync,
   statSync,
+  symlinkSync,
 } from "fs";
 import { join } from "path";
 import { win32 } from "node:path";
@@ -27,6 +28,7 @@ import {
   getCheckoutSnapshotFacts,
   getCurrentBranch,
   getCheckoutDiff,
+  getCheckoutIdentity,
   getCheckoutShortstat,
   getPullRequestStatus,
   getCheckoutStatus,
@@ -47,6 +49,7 @@ import {
   isPaseoWorktreePath,
   isDescendantPath,
   warmCheckoutShortstatInBackground,
+  type CheckoutStatusResult,
 } from "./checkout-git.js";
 import { startGitCommandMetrics, stopGitCommandMetrics } from "./run-git-command.js";
 import { createForgeResolver } from "../services/forge-resolver.js";
@@ -112,6 +115,18 @@ function initRepo(): { tempDir: string; repoDir: string } {
 
 function readTextFile(path: string): string {
   return readFileSync(path, "utf8").replaceAll("\r\n", "\n");
+}
+
+function identityFromStatus(status: CheckoutStatusResult) {
+  if (!status.isGit) return { isGit: false };
+  return {
+    isGit: true,
+    repoRoot: status.repoRoot,
+    mainRepoRoot: status.mainRepoRoot,
+    currentBranch: status.currentBranch,
+    remoteUrl: status.remoteUrl,
+    isPaseoOwnedWorktree: status.isPaseoOwnedWorktree,
+  };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -262,6 +277,84 @@ describe("checkout git utilities", () => {
     __resetCheckoutShortstatCacheForTests();
     __resetPullRequestStatusCacheForTests();
     rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it("reads authoritative checkout identity without working-tree or comparison queries", async () => {
+    const facts = await getCheckoutSnapshotFacts(repoDir);
+    execFileSync("git", ["switch", "-c", "identity-feature"], { cwd: repoDir });
+    execFileSync("git", ["remote", "add", "origin", "https://example.invalid/new/repo.git"], {
+      cwd: repoDir,
+    });
+    writeFileSync(join(repoDir, "file.txt"), "dirty working tree\n");
+    const status = await getCheckoutStatus(repoDir);
+
+    startGitCommandMetrics();
+    const identity = await getCheckoutIdentity(repoDir, { facts });
+    const metrics = stopGitCommandMetrics();
+
+    expect(identity).toEqual(identityFromStatus(status));
+    expect(identity).toMatchObject({
+      currentBranch: "identity-feature",
+      remoteUrl: "https://example.invalid/new/repo.git",
+    });
+    expect(metrics.commands.map((command) => command.args[0]).sort()).toEqual([
+      "config",
+      "rev-parse",
+      "rev-parse",
+      "rev-parse",
+      "rev-parse",
+    ]);
+  });
+
+  it("keeps checkout identity fresh across Git init, detached HEAD, and remote changes", async () => {
+    const emptyRepo = join(tempDir, "identity-empty");
+    mkdirSync(emptyRepo);
+    expect(await getCheckoutIdentity(emptyRepo)).toEqual({ isGit: false });
+    execFileSync("git", ["init", "-b", "main"], { cwd: emptyRepo });
+    expect(await getCheckoutIdentity(emptyRepo)).toEqual(
+      identityFromStatus(await getCheckoutStatus(emptyRepo)),
+    );
+
+    execFileSync("git", ["checkout", "--detach", "HEAD"], { cwd: repoDir });
+    expect(await getCheckoutIdentity(repoDir)).toEqual(
+      identityFromStatus(await getCheckoutStatus(repoDir)),
+    );
+    execFileSync("git", ["remote", "add", "origin", "https://example.invalid/first.git"], {
+      cwd: repoDir,
+    });
+    expect(await getCheckoutIdentity(repoDir)).toMatchObject({
+      currentBranch: null,
+      remoteUrl: "https://example.invalid/first.git",
+    });
+    execFileSync("git", ["remote", "set-url", "origin", "https://example.invalid/second.git"], {
+      cwd: repoDir,
+    });
+    expect(await getCheckoutIdentity(repoDir)).toMatchObject({
+      currentBranch: null,
+      remoteUrl: "https://example.invalid/second.git",
+    });
+  });
+
+  it("checkout identity preserves submodule and filesystem-alias placement", async () => {
+    const moduleSource = join(tempDir, "module-source");
+    execFileSync("git", ["clone", repoDir, moduleSource]);
+    execFileSync(
+      "git",
+      ["-c", "protocol.file.allow=always", "submodule", "add", moduleSource, "module"],
+      {
+        cwd: repoDir,
+      },
+    );
+    const moduleRoot = join(repoDir, "module");
+    expect(await getCheckoutIdentity(moduleRoot)).toEqual(
+      identityFromStatus(await getCheckoutStatus(moduleRoot)),
+    );
+
+    const alias = join(tempDir, "repo-alias");
+    symlinkSync(repoDir, alias, process.platform === "win32" ? "junction" : "dir");
+    expect(await getCheckoutIdentity(alias)).toEqual(
+      identityFromStatus(await getCheckoutStatus(alias)),
+    );
   });
 
   it("rejects changing the base of a local checkout without creating metadata", async () => {
@@ -1923,6 +2016,9 @@ const x = 1;
     });
 
     const status = await getCheckoutStatus(result.worktreePath, { paseoHome });
+    expect(await getCheckoutIdentity(result.worktreePath, { paseoHome })).toEqual(
+      identityFromStatus(status),
+    );
     expect(status.isGit).toBe(true);
     if (!status.isGit) {
       return;
@@ -1950,6 +2046,10 @@ const x = 1;
     });
 
     const status = await getCheckoutStatus(worktree.worktreePath, { paseoHome });
+    expect(await getCheckoutIdentity(worktree.worktreePath, { paseoHome })).toEqual(
+      identityFromStatus(status),
+    );
+    expect(await getCheckoutIdentity(bareRepoDir, { paseoHome })).toEqual({ isGit: false });
     expect(status.isGit).toBe(true);
     expect(status.isPaseoOwnedWorktree).toBe(true);
     expect(realpathSync.native(status.mainRepoRoot ?? "")).toBe(
@@ -1964,11 +2064,29 @@ const x = 1;
     });
 
     const status = await getCheckoutStatus(worktreeDir, { paseoHome });
+    expect(await getCheckoutIdentity(worktreeDir, { paseoHome })).toEqual(
+      identityFromStatus(status),
+    );
     expect(status.isGit).toBe(true);
     expect(realpathSync.native(status.repoRoot)).toBe(realpathSync.native(worktreeDir));
     expect(status.isPaseoOwnedWorktree).toBe(false);
     expect(realpathSync.native(status.mainRepoRoot ?? "")).toBe(realpathSync.native(repoDir));
     expect(status.currentBranch).toBe("feature/plain");
+  });
+
+  it("checkout identity preserves ownership when a managed worktree has no default base", async () => {
+    execFileSync("git", ["branch", "-m", "topic"], { cwd: repoDir });
+    const worktreeDir = join(paseoHome, "worktrees", "repo", "no-default-base");
+    mkdirSync(join(paseoHome, "worktrees", "repo"), { recursive: true });
+    execFileSync("git", ["worktree", "add", "-b", "feature/no-base", worktreeDir, "topic"], {
+      cwd: repoDir,
+    });
+    const status = await getCheckoutStatus(worktreeDir, { paseoHome });
+
+    expect(status).toMatchObject({ isGit: true, isPaseoOwnedWorktree: false });
+    expect(await getCheckoutIdentity(worktreeDir, { paseoHome })).toEqual(
+      identityFromStatus(status),
+    );
   });
 
   it("rejects merging a branch into its own same-named remote base", async () => {

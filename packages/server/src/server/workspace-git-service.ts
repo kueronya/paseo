@@ -15,6 +15,7 @@ import {
   type CheckoutDiffCompare,
   type CheckoutDiffResult,
   getCheckoutDiff,
+  getCheckoutIdentity,
   getCheckoutRefDerivedState,
   getCheckoutSnapshotFacts,
   getCheckoutShortstat,
@@ -397,6 +398,7 @@ type WorkspaceGitRefreshState =
 
 interface WorkspaceGitServiceDependencies {
   subscribe: SubscribeToFileChanges;
+  getCheckoutIdentity: typeof getCheckoutIdentity;
   getCheckoutSnapshotFacts: typeof getCheckoutSnapshotFacts;
   getCheckoutRefDerivedState: typeof getCheckoutRefDerivedState;
   getCheckoutStatus: typeof getCheckoutStatus;
@@ -604,6 +606,7 @@ function buildDefaultWorkspaceGitServiceDeps(
 ): WorkspaceGitServiceDependencies {
   return {
     subscribe,
+    getCheckoutIdentity,
     getCheckoutSnapshotFacts,
     getCheckoutRefDerivedState,
     getCheckoutStatus,
@@ -831,7 +834,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
   ): Promise<ProjectCheckoutLitePayload> {
     this.assertNotDisposed();
     const normalizedCwd = resolve(cwd);
-    const status = await this.deps.getCheckoutStatus(normalizedCwd, {
+    const status = await this.deps.getCheckoutIdentity(normalizedCwd, {
       paseoHome: this.paseoHome,
       worktreesRoot: this.worktreesRoot,
       logger: this.logger,

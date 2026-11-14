@@ -318,6 +318,7 @@ function createGitHubServiceStub(): ForgeService {
 }
 
 interface CreateServiceOptions {
+  getCheckoutIdentity?: ReturnType<typeof vi.fn>;
   subscribe?: ReturnType<typeof vi.fn>;
   getCheckoutSnapshotFacts?: ReturnType<typeof vi.fn>;
   getCheckoutStatus?: ReturnType<typeof vi.fn>;
@@ -344,6 +345,7 @@ function buildDefaultServiceDeps() {
       updateIgnore: vi.fn(async () => {}),
       unsubscribe: vi.fn(async () => {}),
     })),
+    getCheckoutIdentity: vi.fn(async (cwd: string) => createCheckoutStatus(cwd)),
     getCheckoutSnapshotFacts: vi.fn(async (cwd: string) => createCheckoutFacts(cwd)),
     getCheckoutRefDerivedState: vi.fn(async (_cwd, facts, current) => ({
       ...current,
@@ -427,7 +429,7 @@ describe("WorkspaceGitServiceImpl primitive refresh entrypoint", () => {
 
   test("getCheckout surfaces an unexpected Git read failure", async () => {
     const service = createService({
-      getCheckoutStatus: vi.fn(async () => {
+      getCheckoutIdentity: vi.fn(async () => {
         throw new Error("Git read failed");
       }),
     });
