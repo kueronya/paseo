@@ -46,17 +46,17 @@ export const vscodeTarget: EditorTarget = {
   },
   async isInstalled(runtime) {
     return (
-      runtime.resolveCommand(commands(runtime)) !== null ||
-      runtime.hasMacApplication("Visual Studio Code")
+      (await runtime.resolveCommand(commands(runtime))) !== null ||
+      (await runtime.hasMacApplication("Visual Studio Code"))
     );
   },
   async launch(input, runtime) {
-    const command = runtime.resolveCommand(commands(runtime));
+    const command = await runtime.resolveCommand(commands(runtime));
     if (command) {
       await runtime.spawnDetached({ command, args: launchArgs(input) });
       return;
     }
-    if (runtime.hasMacApplication("Visual Studio Code")) {
+    if (await runtime.hasMacApplication("Visual Studio Code")) {
       await runtime.openMacApplication({
         applicationName: "Visual Studio Code",
         paths: input.filePath ? [input.workspacePath, input.filePath] : [input.workspacePath],

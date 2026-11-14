@@ -27,18 +27,18 @@ export interface EditorTargetRuntime {
   readonly platform: NodeJS.Platform;
   readonly env: NodeJS.ProcessEnv;
 
-  pathExists(path: string): boolean;
+  pathExists(path: string): Promise<boolean>;
   isAbsolutePath(path: string): boolean;
-  listDirectory(path: string): EditorTargetDirectoryEntry[];
+  listDirectory(path: string): Promise<EditorTargetDirectoryEntry[]>;
   /** Resolves a leading `~` to the user's home directory. */
   expandHomePath(path: string): string;
-  resolveCommand(commands: readonly string[]): string | null;
+  resolveCommand(commands: readonly string[]): Promise<string | null>;
   spawnDetached(input: { command: string; args: readonly string[] }): Promise<void>;
   openPath(path: string): Promise<void>;
   revealPath(path: string): void;
   loadIcon(fileName: string): Promise<EditorTargetIcon>;
-  hasMacApplication(applicationName: string): boolean;
-  getMacApplicationBundle(applicationName: string): string | null;
+  hasMacApplication(applicationName: string): Promise<boolean>;
+  getMacApplicationBundle(applicationName: string): Promise<string | null>;
   openMacApplication(input: {
     applicationName: string;
     applicationPath?: string;
