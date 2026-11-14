@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   extensionFromPath,
   highlightToKeyedLines,
+  HighlightTokenCache,
   MAX_HIGHLIGHT_CHARS,
   tokenizeToLines,
 } from "./highlight-cache";
@@ -19,6 +20,24 @@ describe("extensionFromPath", () => {
     expect(extensionFromPath("Makefile")).toBeNull();
     expect(extensionFromPath(".gitignore")).toBeNull();
     expect(extensionFromPath("trailingdot.")).toBeNull();
+  });
+});
+
+describe("highlight token cache bounds", () => {
+  it("evicts least recently used source when retained token bytes exceed the budget", () => {
+    const cache = new HighlightTokenCache(200, 300);
+    const first = [[{ text: "aaaa", style: null }]];
+    const second = [[{ text: "bbbb", style: null }]];
+    cache.set("aaaa", "ts", first);
+    cache.set("bbbb", "ts", second);
+    expect(cache.get("aaaa", "ts")).toBe(first);
+    cache.set("cccc", "ts", [[{ text: "cccc", style: null }]]);
+    expect(cache.get("bbbb", "ts")).toBeUndefined();
+    expect(cache.get("aaaa", "ts")).toBe(first);
+    // A single oversized entry cannot evict the useful bounded entries.
+    cache.set("x".repeat(200), "ts", [[{ text: "x".repeat(200), style: null }]]);
+    expect(cache.get("aaaa", "ts")).toBe(first);
+    expect(cache.get("x".repeat(200), "ts")).toBeUndefined();
   });
 });
 
