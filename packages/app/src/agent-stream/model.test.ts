@@ -3,6 +3,9 @@ import type { StreamItem } from "@/types/stream";
 import { projectPluginTimelineItems } from "@/plugins/timeline/projection";
 import { findMountedWindowStart } from "./history-window";
 import { buildAgentStreamRenderModel } from "./model";
+import { createStreamPresentation } from "./presentation";
+import { layoutStream } from "./layout";
+import { resolveStreamRenderStrategy } from "./strategy-resolver";
 
 function createTimestamp(seed: number): Date {
   return new Date(`2026-01-01T00:00:${seed.toString().padStart(2, "0")}.000Z`);
@@ -27,6 +30,68 @@ function assistantMessage(id: string, seed: number): StreamItem {
 }
 
 describe("buildAgentStreamRenderModel", () => {
+  it.each([false, true])(
+    "keeps full long-turn context with bounded DOM history while active=%s",
+    (isTurnActive) => {
+      const at = (index: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, index));
+      const tools: StreamItem[] = Array.from({ length: 1000 }, (_, index) => ({
+        kind: "tool_call",
+        id: `tool-${index}`,
+        timestamp: at(index + 1),
+        turnId: "long-turn",
+        payload: {
+          source: "orchestrator",
+          data: {
+            toolCallId: `tool-${index}`,
+            toolName: "Shell",
+            arguments: "echo hi",
+            result: null,
+            status: "completed",
+          },
+        },
+      }));
+      const prompt = { ...userMessage("prompt", 0), turnId: "long-turn" };
+      const reply = { ...assistantMessage("reply", 0), timestamp: at(1001), turnId: "long-turn" };
+      const tail = [prompt, ...tools, ...(isTurnActive ? [] : [reply])];
+      const presentation = createStreamPresentation()({
+        tail,
+        head: isTurnActive ? [reply] : [],
+        transform: undefined,
+        display: "full",
+        expandedTurnHostIds: new Set(),
+        isTurnActive,
+        activeTurnId: "long-turn",
+      });
+      const model = buildAgentStreamRenderModel({
+        isTurnActive,
+        activeTurnStartedAt: isTurnActive ? at(0) : null,
+        tail: presentation.tail,
+        head: presentation.head,
+        platform: "web",
+        isMobileBreakpoint: false,
+      });
+      expect(model.history).toHaveLength(tail.length);
+      expect(model.segments.historyMounted).toHaveLength(20);
+      expect(model.segments.historyVirtualized.length).toBe(tail.length - 20);
+      const layout = layoutStream({
+        strategy: resolveStreamRenderStrategy({ platform: "web", isMobileBreakpoint: false }),
+        isTurnActive,
+        history: model.history,
+        liveHead: model.segments.liveHead,
+        timingByItemId: model.turnTiming.byItemId,
+      });
+      const firstMounted = layout.history.find(
+        ({ item }) => item.id === model.segments.historyMounted[0].id,
+      )!;
+      expect(firstMounted.aboveItem?.id).toBe(model.segments.historyVirtualized.at(-1)?.id);
+      expect(firstMounted.toolSequence).toBe("middle");
+      expect(layout.history.find(({ item }) => item.id === "tool-999")?.toolSequence).toBe("last");
+      expect(layout.history.filter((row) => row.completedFooter)).toHaveLength(0);
+      expect(layout.auxiliaryTurnFooter?.itemId ?? null).toBe(isTurnActive ? null : "reply");
+      expect(model.segments.liveHead).toHaveLength(isTurnActive ? 1 : 0);
+    },
+  );
+
   it("projects a bounded recent turn-aligned history window on every platform", () => {
     const tail = [
       userMessage("u1", 1),

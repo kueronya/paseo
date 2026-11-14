@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 import { deriveStreamTurnTiming, type StreamTurnTiming } from "@/timeline/turn-time";
 import type { StreamItem } from "@/types/stream";
-import { findMountedWindowStart, getMountedRecentStreamItems } from "./history-window";
-import { getWebPartialVirtualizationThreshold } from "./web-virtualization";
+import { getMountedRecentStreamItems } from "./history-window";
+import {
+  findWebMountedWindowStart,
+  getWebPartialVirtualizationThreshold,
+} from "./web-virtualization";
 import { orderHeadForStreamRenderStrategy, orderTailForStreamRenderStrategy } from "./strategy";
 import { resolveStreamRenderStrategy } from "./strategy-resolver";
 
@@ -131,7 +134,9 @@ function splitOrderedTail(params: {
     return unsplit;
   }
 
-  const mountedWindowStart = findMountedWindowStart({
+  // Layout/grouping still reads all of `history`. Only its DOM lanes split here, so a
+  // long turn need not remain mounted to preserve neighbors, summaries and footers.
+  const mountedWindowStart = findWebMountedWindowStart({
     items: orderedTail,
     minMountedCount: getMountedRecentStreamItems(),
   });

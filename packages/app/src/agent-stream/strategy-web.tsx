@@ -58,6 +58,33 @@ const HISTORY_START_SLOT_HEIGHT_PX = 32;
 const CONTENT_PADDING_TOP_PX = 16;
 const UPWARD_INPUT_EVIDENCE_TIMEOUT_MS = 100;
 const VIRTUALIZER_SCROLL_MARGIN_PX = HISTORY_START_SLOT_HEIGHT_PX + CONTENT_PADDING_TOP_PX;
+const EMPTY_SELECTED_ROWS: ReadonlySet<string> = new Set();
+
+function readSelectedRows(host: HTMLElement | null): ReadonlySet<string> {
+  if (!host) return EMPTY_SELECTED_ROWS;
+  const selection = host.ownerDocument.getSelection();
+  if (!selection || selection.isCollapsed) return EMPTY_SELECTED_ROWS;
+  const ranges: Range[] = [];
+  for (let index = 0; index < selection.rangeCount; index += 1) {
+    const range = selection.getRangeAt(index);
+    if (range.intersectsNode(host)) ranges.push(range);
+  }
+  if (ranges.length === 0) return EMPTY_SELECTED_ROWS;
+  const ids = new Set<string>();
+  for (const row of host.children) {
+    const id = row.getAttribute("data-history-row-id");
+    if (id && ranges.some((range) => range.intersectsNode(row))) ids.add(id);
+  }
+  return ids;
+}
+
+function sameSelectedRows(previous: ReadonlySet<string>, next: ReadonlySet<string>): boolean {
+  if (previous.size !== next.size) return false;
+  for (const id of previous) {
+    if (!next.has(id)) return false;
+  }
+  return true;
+}
 
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const foregroundMutedColorMapping = (theme: Theme) => ({
@@ -328,6 +355,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   const isActive = useRetainedPanelActive();
   const { t } = useTranslation();
   const rowsHostRef = useRef<HTMLDivElement | null>(null);
+  const [selectedRowIds, setSelectedRowIds] = useState(EMPTY_SELECTED_ROWS);
   const auxiliaryRef = useRef<HTMLDivElement | null>(null);
   const isActiveRef = useRef(isActive);
   const scrollContainerRef = useRef<HTMLElement | null>(null);
@@ -387,6 +415,19 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   const activationKey = routeBottomAnchorRequest?.requestKey ?? props.agentId;
   const isActivationReady = !hasRouteBottomAnchorRequest || isAuthoritativeHistoryReady;
 
+  useLayoutEffect(() => {
+    if (!isActive) return;
+    const document = rowsHostRef.current?.ownerDocument;
+    if (!document) return;
+    const captureSelection = () => {
+      const next = readSelectedRows(rowsHostRef.current);
+      setSelectedRowIds((previous) => (sameSelectedRows(previous, next) ? previous : next));
+    };
+    captureSelection();
+    document.addEventListener("selectionchange", captureSelection);
+    return () => document.removeEventListener("selectionchange", captureSelection);
+  }, [isActive, props.agentId]);
+
   // Chat find counts and highlights occurrences from the DOM, so every block row of
   // the message it selected has to be mounted even when the scroll window is nowhere
   // near it. Without this a hit in a far paragraph is invisible to the count and Next
@@ -434,15 +475,32 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
         if (first && last)
           visibleRange = { ...range, startIndex: first.index, endIndex: last.index };
       }
+      // selectionchange may still be queued when a streamed row changes lanes.
+      // Read the live Range before commit removes any selected DOM nodes.
+      const liveSelectedRows = readSelectedRows(rowsHostRef.current);
+      const selectedIndexes: number[] = [];
+      if (liveSelectedRows.size > 0 || selectedRowIds.size > 0) {
+        for (const [index, row] of segments.historyVirtualized.entries()) {
+          if (liveSelectedRows.has(row.id) || selectedRowIds.has(row.id))
+            selectedIndexes.push(index);
+        }
+      }
       return [
         ...new Set([
           ...defaultRangeExtractor(visibleRange),
           ...(chatFindRowIndexes ?? []),
           ...(anchorIndex < 0 ? [] : [anchorIndex]),
+          ...selectedIndexes,
         ]),
       ].sort((left, right) => left - right);
     },
-    [chatFindRowIndexes, readingAnchor, segments.historyVirtualized, props.readingRowReplacements],
+    [
+      chatFindRowIndexes,
+      readingAnchor,
+      segments.historyVirtualized,
+      props.readingRowReplacements,
+      selectedRowIds,
+    ],
   );
   const virtualOffsetListener = useRef<((offset: number, scrolling: boolean) => void) | null>(null);
   const observeVirtualOffset = useCallback<typeof observeElementOffset>((instance, onOffset) => {
