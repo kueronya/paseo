@@ -249,7 +249,7 @@ describe("applyCheckoutStatusUpdateFromEvent", () => {
     { cachedCwd: cwd, pushedCwd: cwd },
     { cachedCwd: "C:/repo", pushedCwd: String.raw`C:\repo` },
   ])(
-    "drops the checkout's cached draft slash commands when its branch changes ($pushedCwd)",
+    "marks the checkout's draft slash commands stale without clearing them when its branch changes ($pushedCwd)",
     ({ cachedCwd, pushedCwd }) => {
       const queryClient = createQueryClient();
       queryClient.setQueryData(
@@ -273,7 +273,9 @@ describe("applyCheckoutStatusUpdateFromEvent", () => {
         message: checkoutStatusUpdate(checkoutStatus({ cwd: pushedCwd, currentBranch: "main" })),
       });
 
-      expect(queryClient.getQueryData(thisCheckout)).toBeUndefined();
+      expect(queryClient.getQueryData(thisCheckout)).toEqual([{ name: "build-paseo" }]);
+      expect(queryClient.getQueryState(thisCheckout)?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(otherCheckout)?.isInvalidated).toBe(false);
       expect(queryClient.getQueryData(otherCheckout)).toEqual([{ name: "build-paseo" }]);
     },
   );
