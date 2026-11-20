@@ -544,7 +544,9 @@ test.describe("Sidebar workspace list", () => {
         const checkout = await waitForSidebarWorkspace(page, projectWorkspaceId);
         const worktree = await waitForSidebarWorkspace(page, workspaceId);
         await expect(checkout.getByTestId("sidebar-workspace-worktree")).toHaveCount(0);
-        await expect(worktree.getByText("Worktree", { exact: true })).toBeVisible();
+        const indicator = worktree.getByTestId("sidebar-workspace-worktree");
+        await expect(indicator).toBeVisible();
+        await expect(indicator).toHaveText("");
         const screenshotPath = testInfo.outputPath("worktree-indicator.png");
         await page
           .getByTestId("sidebar-project-workspace-list-scroll")

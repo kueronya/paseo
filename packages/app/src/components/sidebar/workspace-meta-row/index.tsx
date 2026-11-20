@@ -169,14 +169,22 @@ function IdentityItem({
 }) {
   const { t } = useTranslation();
   const Icon = IDENTITY_ICONS[item.kind];
+  const isWorktree = item.kind === "worktree";
   return (
-    <View style={styles.identityItem} testID={`sidebar-workspace-${item.kind}`}>
+    <View
+      style={styles.identityItem}
+      accessibilityRole={isWorktree ? "image" : undefined}
+      accessibilityLabel={isWorktree ? t("sidebar.display.show.worktree") : undefined}
+      testID={`sidebar-workspace-${item.kind}`}
+    >
       <View style={styles.identityIcon}>
         <Icon size={META_ICON_SIZE} uniProps={mutedMapping} />
       </View>
-      <Text style={styles.identityText} numberOfLines={1}>
-        {item.kind === "worktree" ? t("sidebar.display.show.worktree") : item.name}
-      </Text>
+      {isWorktree ? null : (
+        <Text style={styles.identityText} numberOfLines={1}>
+          {item.name}
+        </Text>
+      )}
     </View>
   );
 }
