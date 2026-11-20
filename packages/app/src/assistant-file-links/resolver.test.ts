@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import MarkdownIt from "markdown-it";
+import { parseMarkdown } from "react-native-enriched-markdown/src/web/parseMarkdown";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -177,6 +178,43 @@ const unavailableSuggestions: GetDirectorySuggestions = async () => {
 };
 
 describe("classifyForResolution", () => {
+  it.each([
+    ["Storybook Clash.exe", "Storybook Clash.exe"],
+    ["Storybook%20Clash.exe", "Storybook Clash.exe"],
+    ["Storybook%2520Clash.exe", "Storybook%20Clash.exe"],
+  ])(
+    "resolves an authored Windows build link with destination %s",
+    async (destination, filename) => {
+      const workspaceRoot = "C:/repo";
+      const href = `${workspaceRoot}/builds/windows/${destination}`;
+      const tree = await parseMarkdown(`[View the Windows build](<${href}>)`);
+      const link = tree.children?.[0]?.children?.[0];
+      expect(link?.type).toBe("Link");
+      expect(link?.attributes?.url).toBe(href);
+      expect(
+        classifyForResolution({ href: link?.attributes?.url ?? "" }, { workspaceRoot }),
+      ).toEqual({
+        kind: "resolved",
+        value: {
+          kind: "file",
+          target: {
+            raw: href,
+            path: `${workspaceRoot}/builds/windows/${filename}`,
+            lineStart: undefined,
+            lineEnd: undefined,
+          },
+        },
+      });
+    },
+  );
+
+  it("ignores inferred file links containing spaces", () => {
+    const href = "C:/repo/builds/windows/Storybook Clash.exe";
+    expect(
+      classifyForResolution({ href, text: href, markup: "linkify" }, { workspaceRoot: "C:/repo" }),
+    ).toEqual({ kind: "resolved", value: { kind: "ignored" } });
+  });
+
   it.each([
     ["C:/repo/my%20file.md", undefined],
     ["C:\\repo\\my%20file.md", undefined],

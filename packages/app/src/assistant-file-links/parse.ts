@@ -25,13 +25,11 @@ export interface AssistantHrefParseOptions {
   workspaceRoot?: string;
   /** Authored document links resolve from this directory, independently of the workspace. */
   relativePathBase?: string;
-  /** Authored links identify a file; only inferred text needs filename heuristics. */
+  /** Authored links identify a file. Apply filename heuristics only to inferred text. */
   explicitLink?: boolean;
   /**
-   * True only when `value` is a markdown href — the renderer percent-encodes
-   * non-ASCII and space characters, so the path must be decoded. Raw path
-   * text (inline code, linkified tokens) is not encoded; decoding it would
-   * send a real file named `my%20file.md` to `my file.md`.
+   * Decode URL escapes in Markdown hrefs. Raw path text from inline code and
+   * linkified tokens preserves literal percent signs such as in `my%20file.md`.
    */
   decodeHref?: boolean;
 }
@@ -229,7 +227,7 @@ export function classifyAssistantFileLink(
     };
   }
 
-  if (/\s/.test(trimmed)) {
+  if (!options.explicitLink && /\s/.test(trimmed)) {
     return null;
   }
 

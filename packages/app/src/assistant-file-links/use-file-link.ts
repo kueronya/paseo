@@ -13,6 +13,7 @@ import {
 import {
   classifyForResolution,
   fetchDaemonResolution,
+  resolveMissingNestedRelativeFile,
   type AssistantFileLinkResolution,
   type AssistantFileLinkSource,
   type AssistantFileLinkContext,
@@ -20,6 +21,8 @@ import {
 
 export interface UseFileLinkResult {
   target: InlinePathTarget | null;
+  canResolveFile: boolean;
+  resolveTarget: () => Promise<InlinePathTarget | null>;
   tooltipPath: string | null;
   onHoverIn: () => void;
   onPress: () => void;
@@ -77,7 +80,7 @@ export function useFileLink(source: AssistantFileLinkSource): UseFileLinkResult 
     [resolution, serverId, workspaceRoot],
   );
 
-  const query = useQuery({
+  const lookup = {
     queryKey,
     queryFn: () => {
       if (resolution.kind !== "needsLookup") {
@@ -91,10 +94,10 @@ export function useFileLink(source: AssistantFileLinkSource): UseFileLinkResult 
         getDirectorySuggestions: context.getDirectorySuggestions,
       });
     },
-    enabled: false,
-    retry: 0,
+    retry: 0 as const,
     staleTime: Infinity,
-  });
+  };
+  const query = useQuery({ ...lookup, enabled: false });
 
   const open = useStableEvent(
     (nextSource: AssistantFileLinkSource, disposition: OpenFileDisposition) => {
@@ -113,19 +116,7 @@ export function useFileLink(source: AssistantFileLinkSource): UseFileLinkResult 
       return;
     }
 
-    void queryClient.prefetchQuery({
-      queryKey,
-      queryFn: () =>
-        fetchDaemonResolution({
-          ambiguousQuery: resolution.ambiguousQuery,
-          token: resolution.token,
-          target: resolution.target,
-          workspaceRoot,
-          getDirectorySuggestions: context.getDirectorySuggestions,
-        }),
-      retry: 0,
-      staleTime: Infinity,
-    });
+    void queryClient.prefetchQuery(lookup);
   });
 
   const onPress = useStableEvent(() => {
@@ -139,10 +130,23 @@ export function useFileLink(source: AssistantFileLinkSource): UseFileLinkResult 
     return query.data ?? null;
   }, [query.data, resolution]);
 
+  const canResolveFile = resolution.kind === "needsLookup" || resolution.value.kind === "file";
+  const resolveTarget = useStableEvent(async () => {
+    if (resolution.kind === "needsLookup") {
+      return queryClient.fetchQuery(lookup);
+    }
+    if (resolution.value.kind !== "file") return null;
+    return resolveMissingNestedRelativeFile({
+      target: resolution.value.target,
+      workspaceRoot,
+      getDirectorySuggestions: context.getDirectorySuggestions,
+    });
+  });
+
   const tooltipPath = target ? formatFileLinkTooltipPath({ target, workspaceRoot }) : null;
   return useMemo(
-    () => ({ target, tooltipPath, onHoverIn, onPress, open }),
-    [target, tooltipPath, onHoverIn, onPress, open],
+    () => ({ target, canResolveFile, resolveTarget, tooltipPath, onHoverIn, onPress, open }),
+    [target, canResolveFile, resolveTarget, tooltipPath, onHoverIn, onPress, open],
   );
 }
 
