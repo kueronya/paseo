@@ -1247,6 +1247,7 @@ export const ko: TranslationResources = {
         branch: "브랜치 이름",
       },
       show: {
+        worktree: "워크트리",
         label: "표시 항목",
         branch: "브랜치",
         project: "프로젝트",

@@ -1253,6 +1253,7 @@ export const ja: TranslationResources = {
         branch: "ブランチ名",
       },
       show: {
+        worktree: "ワークツリー",
         label: "表示項目",
         branch: "ブランチ",
         project: "プロジェクト",

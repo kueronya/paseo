@@ -16,6 +16,7 @@ import type { WorkspaceServiceSummary } from "./service-summary";
  * carries.
  */
 export type MetaRowItem =
+  | { kind: "worktree" }
   | { kind: "branch"; name: string }
   | { kind: "project"; name: string }
   | { kind: "host" }
@@ -35,6 +36,7 @@ export type MetaRowItem =
  * has no badge to hand down, so by the time a row sees one it is meant to be drawn.
  */
 export function selectMetaRowItems(input: {
+  isWorktree: boolean;
   currentBranch: string | null;
   projectName: string | null;
   hasHostBadge: boolean;
@@ -56,6 +58,9 @@ export function selectMetaRowItems(input: {
   } = input;
   const items: MetaRowItem[] = [];
 
+  if (input.isWorktree && visible.worktree) {
+    items.push({ kind: "worktree" });
+  }
   if (currentBranch && visible.branch) {
     items.push({ kind: "branch", name: currentBranch });
   }

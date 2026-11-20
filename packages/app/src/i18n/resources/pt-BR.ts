@@ -1266,6 +1266,7 @@ export const ptBR: TranslationResources = {
         branch: "Nome da branch",
       },
       show: {
+        worktree: "Worktree",
         label: "Mostrar",
         branch: "Branch",
         project: "Projeto",

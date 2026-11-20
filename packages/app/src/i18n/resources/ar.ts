@@ -1240,6 +1240,7 @@ export const ar: TranslationResources = {
         branch: "اسم الفرع",
       },
       show: {
+        worktree: "شجرة العمل",
         label: "إظهار",
         branch: "الفرع",
         project: "المشروع",

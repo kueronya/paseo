@@ -1258,6 +1258,7 @@ export const ru: TranslationResources = {
         branch: "Имя ветки",
       },
       show: {
+        worktree: "Worktree",
         label: "Показывать",
         branch: "Ветка",
         project: "Проект",

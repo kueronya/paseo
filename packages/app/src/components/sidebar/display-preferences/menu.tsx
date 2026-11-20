@@ -18,6 +18,7 @@ import {
   Diff,
   EyeOff,
   Folder,
+  FolderGit2,
   GitBranch,
   GitPullRequest,
   Globe,
@@ -102,6 +103,7 @@ const TITLE_SOURCE_ICONS: Record<WorkspaceTitleSource, OptionIcon> = {
 // The same marks these things carry on the workspace row itself, so the menu and the row it
 // configures name each item the same way twice.
 const ROW_ITEM_ICONS: Record<SidebarRowItem, OptionIcon> = {
+  worktree: withUnistyles(FolderGit2),
   branch: withUnistyles(GitBranch),
   project: withUnistyles(Folder),
   host: withUnistyles(Server),
@@ -138,6 +140,7 @@ const TITLE_SOURCE_LABEL_KEYS: Record<WorkspaceTitleSource, string> = {
 };
 
 const ROW_ITEM_LABEL_KEYS: Record<SidebarRowItem, string> = {
+  worktree: "sidebar.display.show.worktree",
   branch: "sidebar.display.show.branch",
   project: "sidebar.display.show.project",
   host: "sidebar.display.show.host",

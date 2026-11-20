@@ -1232,6 +1232,7 @@ export const zhCN: TranslationResources = {
         branch: "分支名称",
       },
       show: {
+        worktree: "Worktree",
         label: "显示",
         branch: "分支",
         project: "项目",

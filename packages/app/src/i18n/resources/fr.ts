@@ -1269,6 +1269,7 @@ export const fr: TranslationResources = {
         branch: "Nom de branche",
       },
       show: {
+        worktree: "Worktree",
         label: "Afficher",
         branch: "Branche",
         project: "Projet",

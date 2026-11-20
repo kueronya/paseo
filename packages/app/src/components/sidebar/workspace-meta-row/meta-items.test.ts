@@ -20,6 +20,7 @@ const LABELS: WorkspaceLabelDefinition[] = [{ name: "Urgent", color: "red" }];
 
 function select(overrides: Partial<Parameters<typeof selectMetaRowItems>[0]> = {}) {
   return selectMetaRowItems({
+    isWorktree: false,
     currentBranch: "feature/sidebar-badges",
     projectName: "Paseo",
     hasHostBadge: true,
@@ -35,6 +36,14 @@ function select(overrides: Partial<Parameters<typeof selectMetaRowItems>[0]> = {
 const kinds = (items: ReturnType<typeof selectMetaRowItems>) => items.map((item) => item.kind);
 
 describe("selectMetaRowItems", () => {
+  it("marks worktrees first even without a branch name and respects the display preference", () => {
+    const worktree = { isWorktree: true, currentBranch: null };
+    expect(select(worktree)).toEqual([{ kind: "worktree" }, ...select()]);
+    expect(
+      select({ ...worktree, visible: { ...DEFAULT_SIDEBAR_ROW_ITEMS, worktree: false } }),
+    ).toEqual(select());
+  });
+
   it("puts the enabled branch and project badges first", () => {
     const visible = { ...DEFAULT_SIDEBAR_ROW_ITEMS, branch: true, project: true };
     expect(kinds(select({ visible }))).toEqual([

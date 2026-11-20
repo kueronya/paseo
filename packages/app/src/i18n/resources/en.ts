@@ -1250,6 +1250,7 @@ export const en = {
         branch: "Branch name",
       },
       show: {
+        worktree: "Worktree",
         label: "Show",
         branch: "Branch",
         project: "Project",
