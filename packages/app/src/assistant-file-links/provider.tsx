@@ -15,6 +15,7 @@ import type { AssistantFileLinkContext, GetDirectorySuggestions } from "./resolv
 
 export interface AssistantFileLinkDaemonClient {
   readFile?: import("@getpaseo/client/internal/daemon-client").DaemonClient["readFile"];
+  listDirectory?: import("@getpaseo/client/internal/daemon-client").DaemonClient["listDirectory"];
   getDirectorySuggestions: GetDirectorySuggestions;
 }
 

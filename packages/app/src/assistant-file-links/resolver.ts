@@ -213,8 +213,8 @@ export function getAssistantFileLinkToken(source: AssistantFileLinkSource): stri
   return getAssistantFileLinkTokenInfo(source).token;
 }
 
-// Markdown link hrefs are percent-encoded by the renderer; inline-code and
-// linkified text are raw file paths that must not be decoded.
+// Decode URL escapes in authored Markdown destinations. Inline code and
+// inferred path text can contain literal percent characters.
 function getAssistantFileLinkTokenInfo(source: AssistantFileLinkSource): {
   token: string;
   fromHref: boolean;
