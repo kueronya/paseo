@@ -99,6 +99,7 @@ async function sortWorkspacesBySidebarOrder<T extends { workspaceId: string }>(
 }
 
 interface PaseoOwnedWorktree {
+  projectWorkspaceId: string;
   projectName: string;
   workspaceId: string;
   worktreeSlug: string;
@@ -125,6 +126,7 @@ async function withPaseoOwnedWorktree(
     expect(path.basename(created.workspace.workspaceDirectory)).toBe(worktreeSlug);
 
     await run({
+      projectWorkspaceId: project.workspaceId,
       projectName: path.basename(project.repoPath),
       workspaceId: created.workspace.id,
       worktreeSlug,
@@ -532,14 +534,30 @@ test.describe("Sidebar workspace list", () => {
     }
   });
 
-  test("Paseo-owned worktree hover card shows the worktree directory name", async ({ page }) => {
-    await withPaseoOwnedWorktree(async ({ projectName, workspaceId, worktreeSlug }) => {
-      await gotoAppShell(page);
-      await waitForSidebarProject(page, projectName);
-      await openWorkspaceHoverCard(page, workspaceId);
+  test("marks the worktree in the sidebar and shows its directory name on hover", async ({
+    page,
+  }, testInfo) => {
+    await withPaseoOwnedWorktree(
+      async ({ projectWorkspaceId, projectName, workspaceId, worktreeSlug }) => {
+        await gotoAppShell(page);
+        await waitForSidebarProject(page, projectName);
+        const checkout = await waitForSidebarWorkspace(page, projectWorkspaceId);
+        const worktree = await waitForSidebarWorkspace(page, workspaceId);
+        await expect(checkout.getByTestId("sidebar-workspace-worktree")).toHaveCount(0);
+        await expect(worktree.getByText("Worktree", { exact: true })).toBeVisible();
+        const screenshotPath = testInfo.outputPath("worktree-indicator.png");
+        await page
+          .getByTestId("sidebar-project-workspace-list-scroll")
+          .screenshot({ path: screenshotPath });
+        await testInfo.attach("worktree-indicator", {
+          path: screenshotPath,
+          contentType: "image/png",
+        });
+        await openWorkspaceHoverCard(page, workspaceId);
 
-      await expect(page.getByTestId("hover-card-workspace-cwd")).toHaveText(worktreeSlug);
-    });
+        await expect(page.getByTestId("hover-card-workspace-cwd")).toHaveText(worktreeSlug);
+      },
+    );
   });
 });
 

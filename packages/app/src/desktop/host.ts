@@ -215,6 +215,8 @@ export interface DesktopHostBridge {
   workspaceWindows?: WorkspaceWindowsBridge;
   platform?: string;
   windowChromeMode?: string;
+  browserHostLabel?: string;
+  browserHostInstanceId?: string;
   invoke?: DesktopInvokeBridge["invoke"];
   getPendingOpenProject?: () => Promise<string | null>;
   agentNavigation?: DesktopAgentNavigationBridge;

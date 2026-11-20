@@ -3,12 +3,13 @@ import { Fragment, useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View, type GestureResponderEvent } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { ExternalLink, Folder, GitBranch, Globe } from "lucide-react-native";
+import { ExternalLink, Folder, FolderGit2, GitBranch, Globe } from "lucide-react-native";
 import {
   workspaceLabelKey,
   type WorkspaceLabelDefinition,
 } from "@getpaseo/protocol/workspace-labels";
 import type { HostBadgeModel } from "@/hosts/appearance";
+import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
 import { HostBadge, HOST_BADGE_ICON_SIZE } from "@/hosts/host-badge";
 import { WorkspaceLabelChip, WORKSPACE_LABEL_CHIP_INSET } from "@/workspace-labels/chip";
 import type { PrHint } from "@/git/pr-hint";
@@ -41,8 +42,11 @@ export {
 const META_ICON_SIZE = HOST_BADGE_ICON_SIZE;
 
 const ThemedExternalLink = withUnistyles(ExternalLink);
-const ThemedFolder = withUnistyles(Folder);
-const ThemedGitBranch = withUnistyles(GitBranch);
+const IDENTITY_ICONS = {
+  worktree: withUnistyles(FolderGit2),
+  branch: withUnistyles(GitBranch),
+  project: withUnistyles(Folder),
+};
 const ThemedGlobe = withUnistyles(Globe);
 
 /** Stable identity so a row without labels doesn't re-select its items on every render. */
@@ -86,11 +90,12 @@ export function WorkspaceMetaRow({
   serviceSummary: WorkspaceServiceSummary | null;
   labels?: readonly WorkspaceLabelDefinition[];
   /** The real workspace behind the row; previews leave it out and get no plugin items. */
-  workspace?: { serverId: string; workspaceId: string } | null;
+  workspace?: Pick<SidebarWorkspaceEntry, "serverId" | "workspaceId" | "workspaceKind"> | null;
   backdrop: SidebarSurfaceBackdrop;
 }) {
   const { rowItems, checksDisplay } = useSidebarMetaPreferences();
   const items = selectMetaRowItems({
+    isWorktree: workspace?.workspaceKind === "worktree",
     currentBranch,
     projectName,
     hasHostBadge: hostBadge !== null,
@@ -139,11 +144,8 @@ function MetaItemNode({
   /** First on the line, so this item's ink sets the rail the title above it already uses. */
   leading: boolean;
 }): ReactNode {
-  if (item.kind === "branch") {
-    return <IdentityItem kind="branch" name={item.name} />;
-  }
-  if (item.kind === "project") {
-    return <IdentityItem kind="project" name={item.name} />;
+  if (item.kind === "worktree" || item.kind === "branch" || item.kind === "project") {
+    return <IdentityItem item={item} />;
   }
   if (item.kind === "host") {
     return hostBadge ? <HostBadge badge={hostBadge} /> : null;
@@ -160,15 +162,20 @@ function MetaItemNode({
   return <ServiceItem summary={item.summary} />;
 }
 
-function IdentityItem({ kind, name }: { kind: "branch" | "project"; name: string }) {
-  const Icon = kind === "branch" ? ThemedGitBranch : ThemedFolder;
+function IdentityItem({
+  item,
+}: {
+  item: Extract<MetaRowItem, { kind: keyof typeof IDENTITY_ICONS }>;
+}) {
+  const { t } = useTranslation();
+  const Icon = IDENTITY_ICONS[item.kind];
   return (
-    <View style={styles.identityItem} testID={`sidebar-workspace-${kind}`}>
+    <View style={styles.identityItem} testID={`sidebar-workspace-${item.kind}`}>
       <View style={styles.identityIcon}>
         <Icon size={META_ICON_SIZE} uniProps={mutedMapping} />
       </View>
       <Text style={styles.identityText} numberOfLines={1}>
-        {name}
+        {item.kind === "worktree" ? t("sidebar.display.show.worktree") : item.name}
       </Text>
     </View>
   );

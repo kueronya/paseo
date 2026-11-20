@@ -3,7 +3,7 @@ import { highlightCode, type HighlightToken } from "@getpaseo/highlight";
 // Shared, theme-independent tokenization + cache for syntax highlighting.
 // Used by markdown code blocks, file preview, and tool-call detail blocks
 // (Edit diff / Write / Read). Colors are applied at render time, so the cache
-// key is just (extension, code) and one entry serves both light and dark.
+// key is just (filename, code) and one entry serves both light and dark.
 
 export interface KeyedToken {
   key: string;
@@ -29,8 +29,8 @@ export class HighlightTokenCache {
     private readonly maxBytes = MAX_HIGHLIGHT_CACHE_BYTES,
   ) {}
 
-  get(code: string, ext: string): HighlightToken[][] | undefined {
-    const key = `${ext}:${code}`;
+  get(code: string, filename: string): HighlightToken[][] | undefined {
+    const key = `${filename.length}:${filename}${code}`;
     const value = this.map.get(key);
     if (value === undefined) return undefined;
     this.map.delete(key);
@@ -38,8 +38,8 @@ export class HighlightTokenCache {
     return value.lines;
   }
 
-  set(code: string, ext: string, lines: HighlightToken[][]): void {
-    const key = `${ext}:${code}`;
+  set(code: string, filename: string, lines: HighlightToken[][]): void {
+    const key = `${filename.length}:${filename}${code}`;
     // Include retained source/token text and an allowance for array/token objects.
     let bytes = key.length * 2 + lines.length * 32;
     for (const line of lines) {
@@ -66,30 +66,33 @@ const tokenizationCache = new HighlightTokenCache();
 
 export function getCachedHighlightTokens(
   code: string,
-  ext: string,
+  filename: string,
 ): HighlightToken[][] | undefined {
-  return tokenizationCache.get(code, ext);
+  return tokenizationCache.get(code, filename);
 }
 
-export function cacheHighlightTokens(code: string, ext: string, lines: HighlightToken[][]): void {
-  tokenizationCache.set(code, ext, lines);
+export function cacheHighlightTokens(
+  code: string,
+  filename: string,
+  lines: HighlightToken[][],
+): void {
+  tokenizationCache.set(code, filename, lines);
 }
 
-// Tokenize `code` to per-line tokens, cached. Returns null when the language is
-// unsupported, the input is over the size cap, or parsing throws — callers then
-// render plain text.
-export function tokenizeToLines(code: string, ext: string | null): HighlightToken[][] | null {
-  if (!ext) return null;
+// Tokenize `code` to per-line tokens, cached. Returns null when the filename is absent,
+// the input exceeds the size cap, or parsing throws.
+export function tokenizeToLines(code: string, filename: string | null): HighlightToken[][] | null {
+  if (!filename) return null;
   if (code.length > MAX_HIGHLIGHT_CHARS) return null;
-  const cached = getCachedHighlightTokens(code, ext);
+  const cached = getCachedHighlightTokens(code, filename);
   if (cached) return cached;
   let lines: HighlightToken[][];
   try {
-    lines = highlightCode(code, `x.${ext}`);
+    lines = highlightCode(code, filename);
   } catch {
     return null;
   }
-  cacheHighlightTokens(code, ext, lines);
+  cacheHighlightTokens(code, filename, lines);
   return lines;
 }
 
@@ -117,17 +120,7 @@ export function toKeyedLines(lines: HighlightToken[][], previous?: KeyedLine[]):
   return lines.map((tokens, index) => toKeyedLine(tokens, index, previous?.[index]));
 }
 
-export function highlightToKeyedLines(code: string, ext: string | null): KeyedLine[] | null {
-  const lines = tokenizeToLines(code, ext);
+export function highlightToKeyedLines(code: string, filename: string | null): KeyedLine[] | null {
+  const lines = tokenizeToLines(code, filename);
   return lines ? toKeyedLines(lines) : null;
-}
-
-// Extension for grammar selection from a file path. We only need the suffix —
-// absolute vs relative paths are equivalent here.
-export function extensionFromPath(filePath: string | null | undefined): string | null {
-  if (!filePath) return null;
-  const name = filePath.split(/[\\/]/).pop() ?? filePath;
-  const dot = name.lastIndexOf(".");
-  if (dot <= 0 || dot === name.length - 1) return null;
-  return name.slice(dot + 1).toLowerCase();
 }

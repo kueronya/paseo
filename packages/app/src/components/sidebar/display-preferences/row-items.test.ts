@@ -6,8 +6,9 @@ import {
 } from "./row-items";
 
 describe("parseSidebarRowItems", () => {
-  it("shows operational metadata but hides identity badges by default", () => {
+  it("shows worktree and operational metadata but hides branch and project by default", () => {
     expect(DEFAULT_SIDEBAR_ROW_ITEMS).toEqual({
+      worktree: true,
       branch: false,
       project: false,
       host: true,
