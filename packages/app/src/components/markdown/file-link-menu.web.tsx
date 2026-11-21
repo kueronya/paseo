@@ -9,6 +9,7 @@ import type {
 import { FileActionsContextMenuContent } from "@/components/file-actions-menu";
 import type { Rect } from "@/components/ui/anchor";
 import { ContextMenu, useContextMenu } from "@/components/ui/context-menu";
+import { getDesktopHost } from "@/desktop/host";
 import { useFileDownload } from "@/hooks/use-file-download";
 import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { useStableEvent } from "@/hooks/use-stable-event";
@@ -124,6 +125,22 @@ function FileLinkMenuContent({ menu, onOpen }: Omit<FileLinkMenuProps, "onClose"
   const relativePath = paths?.relativePath;
   const absolutePath = paths?.absolutePath;
   const fileName = relativePath?.slice(relativePath.lastIndexOf("/") + 1);
+  const desktopHost = getDesktopHost();
+  const runExecutable =
+    isLocalDaemon && desktopHost?.platform === "win32" && fileName?.toLowerCase().endsWith(".exe")
+      ? desktopHost.opener?.runExecutable
+      : undefined;
+  const run = useStableEvent(async () => {
+    if (!runExecutable || !absolutePath) return;
+    try {
+      await runExecutable({ workspacePath: workspaceRoot, filePath: absolutePath });
+    } catch (error) {
+      toast?.show(
+        error instanceof Error ? error.message : t("workspace.fileActions.runExecutableFailed"),
+        { variant: "error" },
+      );
+    }
+  });
   const copyPath = useStableEvent(() => {
     void copyToClipboard(absolutePath ?? path);
   });
@@ -150,6 +167,7 @@ function FileLinkMenuContent({ menu, onOpen }: Omit<FileLinkMenuProps, "onClose"
     <FileActionsContextMenuContent
       fileKind={fileKind}
       onOpenFile={onOpen}
+      onRunExecutable={runExecutable && absolutePath ? run : undefined}
       onCopyPath={copyPath}
       onReveal={fileManager && absolutePath ? reveal : undefined}
       revealTargetName={fileManager?.label}

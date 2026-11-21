@@ -13,6 +13,7 @@ import {
   FolderPlus,
   MessageSquarePlus,
   Pencil,
+  Play,
   Trash2,
   Undo2,
   type LucideIcon,
@@ -52,6 +53,7 @@ interface FileActionsContextMenuContentProps {
   fileKind: "file" | "directory";
   fileExists?: boolean;
   onOpenFile?: () => void;
+  onRunExecutable?: () => void;
   onOpenInEditor?: () => void;
   editorTargetName?: string;
   onOpenToSide?: () => void;
@@ -79,6 +81,7 @@ export function FileActionsContextMenuContent({
   fileKind,
   fileExists = true,
   onOpenFile,
+  onRunExecutable,
   onOpenInEditor,
   editorTargetName,
   onOpenToSide,
@@ -150,6 +153,12 @@ export function FileActionsContextMenuContent({
             onSelect: onOpenFile,
           }
         : null,
+      optionalFileAction(availableFile, onRunExecutable, {
+        key: "run-executable",
+        group: "open",
+        label: t("workspace.fileActions.runExecutable"),
+        icon: Play,
+      }),
       openInEditorAction,
       optionalFileAction(availableFile, onOpenToSide, {
         key: "open-to-side",
@@ -266,6 +275,7 @@ export function FileActionsContextMenuContent({
     onRename,
     onReveal,
     onRevert,
+    onRunExecutable,
     revealTargetName,
     t,
     testIDPrefix,

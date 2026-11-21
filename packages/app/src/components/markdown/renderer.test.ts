@@ -1,4 +1,7 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { DomUtils, parseDocument } from "htmlparser2";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { toNativeLinkRecognition } from "react-native-enriched-markdown/src/utils/regexParser";
 import { parseMarkdown } from "react-native-enriched-markdown/src/web/parseMarkdown";
 import { recognizeTextLinks } from "react-native-enriched-markdown/src/web/recognizeTextLinks";
@@ -10,8 +13,8 @@ import { markInlineImages } from "react-native-enriched-markdown/src/web/utils";
 import type { ASTNode } from "react-native-enriched-markdown/src/web/types";
 import { QueryClient } from "@tanstack/react-query";
 import { decodeMarkdownImage, getMarkdownImageStatus } from "./image-decoding";
-import { describe, expect, it } from "vitest";
-import { darkTheme, lightTheme } from "@/styles/theme";
+import { describe, expect, it, vi } from "vitest";
+import { darkTheme, darkZincTheme, lightTheme } from "@/styles/theme";
 import { createMarkdownStyles } from "./styles";
 import { isRecognizedLink, prepareMarkdownSource, PENDING_MARKDOWN_IMAGE } from "./source";
 import { normalizeMarkdownHtml } from "./html";
@@ -759,6 +762,28 @@ it.each([darkTheme, lightTheme])("supplies the theme selection colour to the ren
     "selectionColor",
     theme.colors.terminal.selectionBackground,
   );
+});
+
+it("renders file and web links in a distinct colour in Zinc", async () => {
+  const { EnrichedMarkdownText } = await vi.importActual<{
+    EnrichedMarkdownText: typeof import("react-native-enriched-markdown").EnrichedMarkdownText;
+  }>("react-native-enriched-markdown/src/web/EnrichedMarkdownText");
+  const markdown =
+    "Build: [View Windows build](<C:/repo/Storybook Clash.exe>) or [read the docs](https://example.test).";
+  const { markdownStyle } = createMarkdownStyles(darkZincTheme, { blockGap: 16 });
+  await parseMarkdown(markdown);
+  const html = renderToStaticMarkup(
+    createElement(EnrichedMarkdownText, {
+      markdown,
+      markdownStyle,
+      md4cFlags: { latexMath: false },
+    }),
+  );
+  const links = DomUtils.getElementsByTagName("a", parseDocument(html));
+  expect(links.map((link) => link.attribs.style)).toEqual([
+    expect.stringContaining("color:#a5d6ff;"),
+    expect.stringContaining("color:#a5d6ff;"),
+  ]);
 });
 
 describe("GitHub comment HTML normalization", () => {

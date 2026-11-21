@@ -99,6 +99,12 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
   },
   opener: {
     openUrl: (url: string) => ipcRenderer.invoke("paseo:opener:openUrl", url),
+    ...(process.platform === "win32"
+      ? {
+          runExecutable: (input: { workspacePath: string; filePath: string }) =>
+            ipcRenderer.invoke("paseo:opener:runExecutable", input),
+        }
+      : {}),
   },
   editor: {
     listTargets: (input?: { workspacePath?: string }) =>

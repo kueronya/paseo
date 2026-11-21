@@ -1,4 +1,5 @@
 import type { MarkdownStyle } from "react-native-enriched-markdown";
+import { darkHighlightColors, lightHighlightColors } from "@getpaseo/highlight";
 import type { Theme } from "@/styles/theme";
 import { isWeb } from "@/constants/platform";
 
@@ -23,6 +24,11 @@ export function createMarkdownStyles(
     color: muted ? theme.colors.foregroundMuted : theme.colors.foreground,
     ...block,
   };
+  const { accentBright, foreground } = theme.colors;
+  // Zinc and plugin themes can use the same colour for the accent and prose.
+  const linkPalette = theme.colorScheme === "dark" ? darkHighlightColors : lightHighlightColors;
+  const linkColor =
+    accentBright.toLowerCase() === foreground.toLowerCase() ? linkPalette.link : accentBright;
   const heading = (scale: number) => ({
     ...paragraph,
     fontSize: Math.round(fontSize * scale),
@@ -64,10 +70,10 @@ export function createMarkdownStyles(
           caution: { color: theme.colors.statusDanger, backgroundColor: theme.colors.surface2 },
         },
       },
-      link: { color: theme.colors.accentBright, underline: false },
+      link: { color: linkColor, underline: false },
       linkVariants: {
         "^(?!https?://).+": {
-          color: theme.colors.accentBright,
+          color: linkColor,
         },
       },
       code: {
