@@ -604,6 +604,8 @@ export const ptBR: TranslationResources = {
       copied: "Copiado",
     },
     fileActions: {
+      runExecutable: "Executar programa",
+      runExecutableFailed: "Falha ao executar o programa",
       openFile: "Abrir arquivo",
       openIn: "Abrir no {{target}}",
       openToSide: "Abrir ao lado",

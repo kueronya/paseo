@@ -21,6 +21,7 @@ import {
   BrowserWindow,
   ClipboardItem,
   clipboard,
+  dialog,
   Menu,
   ipcMain,
   nativeImage,
@@ -58,7 +59,7 @@ import {
   registerNotificationHandlers,
   ensureNotificationCenterRegistration,
 } from "./features/notifications.js";
-import { createExternalUrlOpener } from "./features/opener.js";
+import { createExternalUrlOpener, createWindowsExecutableOpener } from "./features/opener.js";
 import { createBrowserCaptureService } from "./features/browser-capture.js";
 import { registerEditorTargetHandlers } from "./features/editor-targets/ipc.js";
 import { resolveAppIconPath } from "./features/stamped-icon.js";
@@ -1056,6 +1057,35 @@ async function bootstrap(): Promise<void> {
   registerNotificationHandlers();
   const openExternalUrl = createExternalUrlOpener({ open: shell.openExternal });
   ipcMain.handle("paseo:opener:openUrl", (_event, value: unknown) => openExternalUrl(value));
+  const runExecutable = createWindowsExecutableOpener({
+    platform: process.platform,
+    open: shell.openPath,
+  });
+  ipcMain.handle("paseo:opener:runExecutable", (event, input: unknown) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const frame = event.senderFrame;
+    const url = frame && URL.canParse(frame.url) ? new URL(frame.url) : null;
+    const trustedUrl = app.isPackaged
+      ? url?.protocol === `${APP_SCHEME}:` && url.host === "app"
+      : url?.origin === new URL(DEV_SERVER_URL).origin;
+    if (!win || frame !== event.sender.mainFrame || !trustedUrl) {
+      throw new Error("Run an executable from the Paseo workspace.");
+    }
+    return runExecutable(input, async (filePath) => {
+      if (win.isDestroyed()) return false;
+      // Markdown is agent-authored. Keep consent for code execution in the desktop process.
+      const { response } = await dialog.showMessageBox(win, {
+        type: "question",
+        title: "Run executable",
+        message: "Run this Windows executable?",
+        detail: filePath,
+        buttons: ["Cancel", "Run"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      return response === 1;
+    });
+  });
   registerEditorTargetHandlers();
   registerBrowserAutomationIpc();
 

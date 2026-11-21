@@ -6,13 +6,16 @@ import {
   AssistantFileLinkResolverProvider,
   type AssistantFileLinkResolverProviderProps,
 } from "@/assistant-file-links";
+import type { DesktopHostBridge } from "@/desktop/host";
 import { i18n } from "@/i18n/i18next";
 import { EXTERNAL_WEB_RENDERERS, WEB_RENDERERS } from "./renderers.web";
 
 const LINK_TEXT = "src/index.ts";
+const BUILD_PATH = "C:/repo/builds/Storybook Clash.EXE";
 
 let root: Root;
 let container: HTMLDivElement;
+let queryClient: QueryClient;
 
 beforeEach(async () => {
   vi.stubGlobal("React", React);
@@ -20,6 +23,7 @@ beforeEach(async () => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  queryClient = new QueryClient();
 });
 
 afterEach(() => {
@@ -44,10 +48,9 @@ function renderAnchor(
     throw new Error("Expected a web link renderer");
   }
   const anchorProps = anchorPropsFor(link.url);
-  const client = new QueryClient();
   act(() =>
     root.render(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider client={queryClient}>
         <AssistantFileLinkResolverProvider
           serverId="server"
           workspaceRoot="C:/repo"
@@ -78,10 +81,7 @@ it("leaves an authored link wrapped", () => {
   expect(anchor.hasAttribute("data-paseo-markdown-recognized-link")).toBe(false);
 });
 
-it("opens a context menu with workspace file actions for a Windows file link", async () => {
-  const onOpenWorkspaceFile = vi.fn();
-  const path = "C:/repo/builds/Storybook Clash.exe";
-  const anchor = renderAnchor({ url: path, sourceType: "markdown" }, { onOpenWorkspaceFile });
+async function openFileLinkMenu(anchor: HTMLAnchorElement): Promise<void> {
   const event = new MouseEvent("contextmenu", {
     bubbles: true,
     cancelable: true,
@@ -96,12 +96,85 @@ it("opens a context menu with workspace file actions for a Windows file link", a
   await expect
     .poll(() => document.querySelector('[data-testid="markdown-file-link-context-menu"]'))
     .not.toBeNull();
+}
+
+function stubDesktop(platform: string, serverId: string) {
+  const runExecutable = vi.fn(async () => {});
+  const host: DesktopHostBridge = {
+    platform,
+    invoke: vi.fn(async () => ({ serverId, status: "running" })),
+    opener: { runExecutable },
+  };
+  vi.stubGlobal("paseoDesktop", host);
+  return runExecutable;
+}
+
+it("opens a context menu with workspace file actions for a Windows file link", async () => {
+  const onOpenWorkspaceFile = vi.fn();
+  const anchor = renderAnchor({ url: BUILD_PATH, sourceType: "markdown" }, { onOpenWorkspaceFile });
+  await openFileLinkMenu(anchor);
   expect(document.querySelector('[data-testid="markdown-file-link-copy-path"]')).not.toBeNull();
   expect(document.querySelector('[data-testid="markdown-file-link-download"]')).not.toBeNull();
   expect(document.querySelector('[data-testid="markdown-file-link-reveal"]')).toBeNull();
+  expect(document.querySelector('[data-testid="markdown-file-link-run-executable"]')).toBeNull();
   const open = document.querySelector<HTMLElement>('[data-testid="markdown-file-link-open-file"]');
   await act(async () => open?.click());
-  expect(onOpenWorkspaceFile).toHaveBeenCalledWith(expect.objectContaining({ path }), "preferred");
+  expect(onOpenWorkspaceFile).toHaveBeenCalledWith(
+    expect.objectContaining({ path: BUILD_PATH }),
+    "preferred",
+  );
+});
+
+it("requests launch only after selecting Run executable on a local Windows build", async () => {
+  const runExecutable = stubDesktop("win32", "server");
+  const onOpenWorkspaceFile = vi.fn();
+  const anchor = renderAnchor({ url: BUILD_PATH, sourceType: "markdown" }, { onOpenWorkspaceFile });
+  await openFileLinkMenu(anchor);
+  const runItem = () =>
+    document.querySelector<HTMLElement>('[data-testid="markdown-file-link-run-executable"]');
+  await expect.poll(runItem).not.toBeNull();
+  expect(runExecutable).not.toHaveBeenCalled();
+  expect(runItem()?.textContent).toContain("Run executable");
+
+  await act(async () => runItem()?.click());
+
+  expect(runExecutable).toHaveBeenCalledExactlyOnceWith({
+    workspacePath: "C:/repo",
+    filePath: BUILD_PATH,
+  });
+  expect(onOpenWorkspaceFile).not.toHaveBeenCalled();
+});
+
+it.each([
+  { scenario: "a remote host", platform: "win32", localServerId: "local", path: BUILD_PATH },
+  { scenario: "a non-Windows host", platform: "linux", localServerId: "server", path: BUILD_PATH },
+  {
+    scenario: "a non-executable file",
+    platform: "win32",
+    localServerId: "server",
+    path: "C:/repo/builds/archive.zip",
+  },
+  {
+    scenario: "a file outside the workspace",
+    platform: "win32",
+    localServerId: "server",
+    path: "C:/other/builds/app.exe",
+  },
+])("omits Run executable for $scenario", async ({ platform, localServerId, path }) => {
+  const runExecutable = stubDesktop(platform, localServerId);
+  const anchor = renderAnchor(
+    { url: path, sourceType: "markdown" },
+    { onOpenWorkspaceFile: vi.fn() },
+  );
+  await openFileLinkMenu(anchor);
+  await expect
+    .poll(() => queryClient.getQueryData(["desktop-daemon-server-id"]))
+    .toEqual({ serverId: localServerId });
+  expect(document.querySelector('[data-testid="markdown-file-link-run-executable"]')).toBeNull();
+  expect(runExecutable).not.toHaveBeenCalled();
+  if (path.startsWith("C:/repo/")) {
+    expect(document.querySelector('[data-testid="markdown-file-link-download"]')).not.toBeNull();
+  }
 });
 
 it.each([

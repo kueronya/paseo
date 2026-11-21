@@ -63,6 +63,7 @@ export interface DesktopNotificationBridge {
 
 export interface DesktopOpenerBridge {
   openUrl?: (url: string) => Promise<void>;
+  runExecutable?: (input: { workspacePath: string; filePath: string }) => Promise<void>;
 }
 
 export interface DesktopEditorTargetDescriptor {

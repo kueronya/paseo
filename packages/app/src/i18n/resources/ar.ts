@@ -599,6 +599,8 @@ export const ar: TranslationResources = {
       copied: "تم النسخ",
     },
     fileActions: {
+      runExecutable: "تشغيل الملف التنفيذي",
+      runExecutableFailed: "تعذّر تشغيل الملف التنفيذي",
       openFile: "افتح الملف",
       openIn: "فتح في {{target}}",
       openToSide: "فتح إلى الجانب",

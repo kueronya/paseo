@@ -598,6 +598,8 @@ export const en = {
       copied: "Copied",
     },
     fileActions: {
+      runExecutable: "Run executable",
+      runExecutableFailed: "Failed to run the executable",
       openFile: "Open file",
       openIn: "Open in {{target}}",
       openToSide: "Open to the side",
