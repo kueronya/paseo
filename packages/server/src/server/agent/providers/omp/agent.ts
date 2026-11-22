@@ -1706,9 +1706,6 @@ export class OmpAgentSession implements AgentSession {
   }
 
   private handleExtraRuntimeEvent(event: OmpRuntimeEvent): boolean {
-    if (this.handleThinkingLevelChanged(event)) {
-      return true;
-    }
     if (event.type === "model_changed") {
       void this.refreshState()
         .then(() =>
@@ -1780,6 +1777,9 @@ export class OmpAgentSession implements AgentSession {
       return false;
     }
     if (mappedEvent.item) {
+      if (mappedEvent.goal !== undefined) {
+        this.emit({ type: "goal_updated", provider: this.provider, goal: mappedEvent.goal });
+      }
       this.emit({
         type: "timeline",
         provider: this.provider,
@@ -1853,7 +1853,7 @@ export class OmpAgentSession implements AgentSession {
       }
       return;
     }
-    if (this.handleExtraRuntimeEvent(event)) {
+    if (this.handleThinkingLevelChanged(event) || this.handleExtraRuntimeEvent(event)) {
       return;
     }
     if (isOmpAgentSessionEvent(event)) {

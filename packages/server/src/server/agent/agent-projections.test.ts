@@ -117,6 +117,23 @@ it("projects the daemon-owned active turn identity", () => {
   });
 });
 
+it("preserves native goal state through live, persisted, and closed snapshots", () => {
+  const goal = {
+    objective: "Ship the feature",
+    status: "budgetLimited",
+    tokenBudget: 8000,
+    tokensUsed: 8001,
+    timeUsedSeconds: 123,
+  };
+  const agent = createManagedAgent({ goal });
+  expect(toAgentPayload(agent).goal).toEqual(goal);
+  const record = toStoredAgentRecord(agent);
+  expect(record.goal).toEqual(goal);
+  expect(buildStoredAgentPayload(record, ["claude"]).goal).toEqual(goal);
+  const cleared = toStoredAgentRecord(createManagedAgent({ goal: null }));
+  expect(buildStoredAgentPayload(cleared, ["claude"]).goal).toBeNull();
+});
+
 function createPermission(overrides: Partial<AgentPermissionRequest> = {}): AgentPermissionRequest {
   const base: AgentPermissionRequest = {
     id: "perm-1",

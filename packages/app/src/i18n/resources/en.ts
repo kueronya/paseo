@@ -1,6 +1,41 @@
 import { pluginGallery } from "./plugin-gallery";
 
 export const en = {
+  composerModes: {
+    plan: "Plan",
+    clearPlan: "Clear plan",
+    commandDescription: "Describe your task to generate a plan",
+    placeholder: "Describe your task to generate a plan…",
+  },
+  agentGoals: {
+    commandDescription: "Set a goal to keep pursuing",
+    placeholder: "Describe your goal and the outcomes to achieve",
+    cancelEntry: "Clear goal",
+    textOnly: "Goals support text only. Remove attachments before setting a goal.",
+    pursuing: "Pursuing goal",
+    title: "Goal",
+    set: "Set goal",
+    accessibilityLabel: "Goal: {{objective}}",
+    tokensUsed: "Tokens used: {{count}}",
+    tokenBudgetValue: "Token budget: {{count}}",
+    timeUsed: "Time used: {{seconds}}s",
+    pause: "Pause goal",
+    resume: "Resume goal",
+    edit: "Edit goal",
+    clear: "Clear goal",
+    objective: "Objective",
+    tokenBudget: "Token budget",
+    unlimited: "Unlimited",
+    invalidBudget: "Enter a positive whole number.",
+    save: "Save goal",
+    active: "Active",
+    paused: "Paused",
+    blocked: "Blocked",
+    usageLimited: "Usage limit reached",
+    budgetLimited: "Budget reached",
+    complete: "Complete",
+  },
+
   pluginCombobox: {
     searching: "Searching…",
     empty: "No results",
@@ -129,6 +164,17 @@ export const en = {
     },
   },
   composer: {
+    queue: {
+      steerNow: "Steer",
+      interruptNow: "Interrupt and send",
+      actions: "Queued message actions",
+      edit: "Edit message",
+      delete: "Delete",
+      moveUp: "Move up",
+      moveDown: "Move down",
+      save: "Save",
+      cancel: "Cancel",
+    },
     placeholders: {
       desktop: "Message the agent, tag @files, or use /commands and /skills",
       mobile: "Message, @files, /commands",

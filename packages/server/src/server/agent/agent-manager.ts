@@ -1,4 +1,5 @@
 import type { AttachedAgentTool, PluginAgentToolsRuntime } from "../plugins/agent-tools.js";
+import type { AgentGoal, AgentGoalUpdate } from "@getpaseo/protocol/agent-goals";
 import { ProviderOptionsValidationError } from "./provider-options.js";
 import type { AgentToolResult } from "@getpaseo/plugin/server";
 import type { RuntimeCleanupCandidate } from "./idle-runtime-cleanup/index.js";
@@ -516,6 +517,7 @@ interface ManagedAgentBase {
   activeTurnId: string | null;
   activeTurnStartedAt: Date | null;
   lastUsage?: AgentUsage;
+  goal?: AgentGoal | null;
   /** Provider-owned session metrics, replaced whole on every provider update. */
   sessionMetrics?: AgentMetric[];
   lastError?: string;
@@ -1474,6 +1476,11 @@ export class AgentManager {
     return agent ? { ...agent } : null;
   }
 
+  hasInteractiveSession(agentId: string): boolean {
+    const agent = this.agents.get(agentId);
+    return agent?.session != null && !this.historySessions.has(agent.session);
+  }
+
   async waitForAgentClose(agentId: string): Promise<void> {
     // Loading during reload must wait for the replacement, not resume another writer.
     await this.lifecycleMutationTails.get(agentId);
@@ -2000,6 +2007,11 @@ export class AgentManager {
     );
     const hadPreviousPaseoToolPolicy = this.paseoToolPolicies.has(agentId);
     const previousPaseoToolPolicy = this.paseoToolPolicies.get(agentId);
+    const initialPersistedState = await this.resolveInitialPersistedState(
+      agentId,
+      existing.config,
+      null,
+    );
     const launchContext = await this.buildLaunchContext(
       agentId,
       client,
@@ -2010,7 +2022,7 @@ export class AgentManager {
         reason: "refresh",
         purpose: "interactive",
         workspaceId: existing.workspaceId,
-        title: await this.resolveInitialPersistedTitle(agentId, existing.config, null),
+        title: initialPersistedState.title,
         background: existing.background,
         labels: existing.labels,
         metadata: existing.metadata,
@@ -2527,6 +2539,7 @@ export class AgentManager {
         historyPrimed: true,
         lastUserMessageAt: record.lastUserMessageAt ? new Date(record.lastUserMessageAt) : null,
         lastUsage: undefined,
+        goal: record.goal,
         sessionMetrics: record.sessionMetrics,
         lastError: record.lastError ?? undefined,
         attention,
@@ -2753,6 +2766,47 @@ export class AgentManager {
       if (error instanceof MalformedLegacyOptionError) return own;
       throw error;
     }
+  }
+
+  async getAgentGoal(agentId: string): Promise<AgentGoal | null> {
+    return this.runLifecycleMutation(agentId, async () => {
+      const agent = this.requireSessionAgent(agentId);
+      if (!this.hasInteractiveSession(agentId)) return agent.goal ?? null;
+      if (!agent.session.getGoal) throw new Error("Agent session does not support goals");
+      agent.goal = await agent.session.getGoal();
+      await this.drainSessionEvents(agentId);
+      this.touchUpdatedAt(agent);
+      this.emitState(agent);
+      return agent.goal;
+    });
+  }
+
+  async setAgentGoal(agentId: string, update: AgentGoalUpdate): Promise<AgentGoal | null> {
+    return this.runLifecycleMutation(agentId, async () => {
+      const agent = await this.ensureInteractiveSessionUnlocked(agentId);
+      if (!agent.session.setGoal || !agent.capabilities.supportsGoalControl) {
+        throw new Error("Agent session does not support goal controls");
+      }
+      agent.goal = await agent.session.setGoal(update);
+      await this.drainSessionEvents(agentId);
+      this.touchUpdatedAt(agent);
+      this.emitState(agent);
+      return agent.goal;
+    });
+  }
+
+  async clearAgentGoal(agentId: string): Promise<void> {
+    return this.runLifecycleMutation(agentId, async () => {
+      const agent = await this.ensureInteractiveSessionUnlocked(agentId);
+      if (!agent.session.clearGoal || !agent.capabilities.supportsGoalControl) {
+        throw new Error("Agent session does not support goal controls");
+      }
+      await agent.session.clearGoal();
+      await this.drainSessionEvents(agentId);
+      agent.goal = null;
+      this.touchUpdatedAt(agent);
+      this.emitState(agent);
+    });
   }
 
   async setTitle(agentId: string, title: string): Promise<void> {
@@ -4549,7 +4603,7 @@ export class AgentManager {
       if (this.agents.has(resolvedAgentId)) {
         throw new Error(`Agent with id ${resolvedAgentId} already exists`);
       }
-      const initialPersistedTitle = await this.resolveInitialPersistedTitle(
+      const initialPersistedState = await this.resolveInitialPersistedState(
         resolvedAgentId,
         config,
         options?.initialTitle ?? null,
@@ -4575,6 +4629,7 @@ export class AgentManager {
         background: options?.background === true,
         options,
       });
+      managed.goal = initialPersistedState.goal;
 
       // Read history before publishing the agent: a provider failure must leave the
       // session unregistered so the registration catch closes it.
@@ -4605,7 +4660,7 @@ export class AgentManager {
       await this.refreshRuntimeInfo(managed, { emit: false });
       this.assertAgentRegistrationActive(managed);
       await this.persistSnapshot(managed, {
-        title: initialPersistedTitle,
+        title: initialPersistedState.title,
       });
       this.assertAgentRegistrationActive(managed);
       if (!options?.publishWhenReady) {
@@ -4952,6 +5007,11 @@ export class AgentManager {
     agent: ActiveManagedAgent,
     event: AgentStreamEvent,
   ): Promise<void> {
+    if (event.type === "goal_updated") {
+      agent.goal = event.goal;
+      this.emitState(agent);
+      return;
+    }
     if (event.type === "provider_subagent") {
       const update = this.providerSubagents.apply(agent.id, event.provider, event.event);
       this.dispatch({ type: "provider_subagent", event: update });
@@ -5006,20 +5066,20 @@ export class AgentManager {
     );
   }
 
-  private async resolveInitialPersistedTitle(
+  private async resolveInitialPersistedState(
     agentId: string,
     config: AgentSessionConfig,
     fallbackTitle: string | null,
-  ): Promise<string | null> {
+  ): Promise<Pick<StoredAgentRecord, "title" | "goal">> {
     const existing = await this.registry?.get(agentId);
     if (existing) {
-      return existing.title ?? null;
+      return { title: existing.title ?? null, goal: existing.goal };
     }
     const explicitTitle =
       typeof config.title === "string" && config.title.trim().length > 0
         ? config.title.trim()
         : null;
-    return explicitTitle ?? fallbackTitle;
+    return { title: explicitTitle ?? fallbackTitle };
   }
 
   private async persistSnapshot(
@@ -5081,6 +5141,9 @@ export class AgentManager {
     }
 
     this.syncControls(agent);
+    if (agent.session.getGoal && agent.capabilities.supportsGoalControl) {
+      agent.goal = await agent.session.getGoal();
+    }
     await this.refreshRuntimeInfo(agent, options);
   }
 

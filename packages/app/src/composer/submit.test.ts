@@ -16,6 +16,54 @@ function createDeferredPromise<T>() {
 }
 
 describe("submitAgentInput", () => {
+  it("retains the draft until durable queue admission succeeds", async () => {
+    const admission = createDeferredPromise<void>();
+    const drafts: string[] = [];
+    const attachments: string[][] = [];
+    const pending = submitAgentInput({
+      message: "Wait for me",
+      attachments: ["image"],
+      isAgentRunning: true,
+      canSubmit: true,
+      queueMessage: () => admission.promise,
+      submitMessage: async () => undefined,
+      clearDraft: () => undefined,
+      setUserInput: (value) => drafts.push(value),
+      setAttachments: (value) => attachments.push(value),
+      setSendError: () => undefined,
+      setIsProcessing: () => undefined,
+    });
+    expect(drafts).toEqual([]);
+    expect(attachments).toEqual([]);
+    admission.resolve();
+    await expect(pending).resolves.toBe("queued");
+    expect(drafts).toEqual([""]);
+    expect(attachments).toEqual([[]]);
+  });
+
+  it("keeps the draft and reports a durable queue admission failure", async () => {
+    const drafts: string[] = [];
+    const errors: Array<string | null> = [];
+    await expect(
+      submitAgentInput({
+        message: "Keep me",
+        attachments: ["image"],
+        isAgentRunning: true,
+        canSubmit: true,
+        queueMessage: async () => {
+          throw new Error("disk full");
+        },
+        submitMessage: async () => undefined,
+        clearDraft: () => undefined,
+        setUserInput: (value) => drafts.push(value),
+        setAttachments: () => undefined,
+        setSendError: (error) => errors.push(error),
+        setIsProcessing: () => undefined,
+      }),
+    ).resolves.toBe("failed");
+    expect(drafts).toEqual([]);
+    expect(errors).toEqual(["disk full"]);
+  });
   it("clears the composer before an in-flight submit resolves", async () => {
     const deferred = createDeferredPromise<void>();
     const queueMessage = vi.fn();

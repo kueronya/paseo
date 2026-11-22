@@ -26,6 +26,7 @@ import { CodexAppServerAgentSession } from "./providers/codex-app-server-agent.j
 import { createFakeCodexAppServer } from "./providers/codex/test-utils/fake-app-server.js";
 import { InMemoryAgentTimelineStore } from "./agent-timeline-store.js";
 import { limitAgentTimelineItemContent } from "./agent-timeline-content.js";
+import type { AgentGoal, AgentGoalUpdate } from "@getpaseo/protocol/agent-goals";
 import { buildStoredAgentPayload, toAgentPayload } from "./agent-projections.js";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { projectTimelineRows } from "./timeline-projection.js";
@@ -679,6 +680,75 @@ async function startAndSteerThroughManager(
   return { manager, agentId: agent.id, workdir };
 }
 
+test("goal state hydrates, persists, and updates without changing the foreground lifecycle", async () => {
+  const workdir = mkdtempSync(join(tmpdir(), "agent-manager-goals-"));
+  const storage = new AgentStorage(workdir, logger);
+  class GoalSession extends TestAgentSession {
+    override readonly capabilities = { ...TEST_CAPABILITIES, supportsGoalControl: true };
+    goal: AgentGoal | null = {
+      objective: "Ship it",
+      status: "active",
+      tokenBudget: 6000,
+      tokensUsed: 10,
+    };
+    async getGoal(): Promise<AgentGoal | null> {
+      return this.goal;
+    }
+    async setGoal(update: AgentGoalUpdate): Promise<AgentGoal> {
+      this.goal = { objective: "Ship it", status: "active", ...this.goal, ...update };
+      this.pushEvent({ type: "goal_updated", provider: this.provider, goal: this.goal });
+      return this.goal;
+    }
+    async clearGoal(): Promise<void> {
+      this.goal = null;
+      this.pushEvent({ type: "goal_updated", provider: this.provider, goal: null });
+    }
+  }
+  const session = new GoalSession({ provider: "codex", cwd: workdir });
+  class GoalClient extends TestAgentClient {
+    override async createSession(): Promise<AgentSession> {
+      return session;
+    }
+  }
+  const manager = new AgentManager({
+    clients: { codex: new GoalClient() },
+    registry: storage,
+    logger,
+  });
+  const events: AgentManagerEvent[] = [];
+  manager.subscribe((event) => events.push(event));
+  try {
+    const agent = await manager.createAgent({ provider: "codex", cwd: workdir }, undefined, {
+      workspaceId: undefined,
+    });
+    expect(toAgentPayload(agent).goal).toEqual(session.goal);
+    expect((await storage.get(agent.id))?.goal).toEqual(session.goal);
+    const previousUpdatedAt = agent.updatedAt.getTime();
+    expect(await manager.setAgentGoal(agent.id, { status: "paused" })).toMatchObject({
+      status: "paused",
+    });
+    const paused = manager.getAgent(agent.id);
+    expect(paused?.lifecycle).toBe("idle");
+    expect(paused?.updatedAt.getTime()).toBeGreaterThan(previousUpdatedAt);
+    await manager.clearAgentGoal(agent.id);
+    expect(manager.getAgent(agent.id)?.goal).toBeNull();
+    expect(manager.getAgent(agent.id)?.lifecycle).toBe("idle");
+    expect(
+      events.some((event) => event.type === "agent_stream" && event.event.type === "goal_updated"),
+    ).toBe(false);
+    expect(events.findLast((event) => event.type === "agent_state")).toMatchObject({
+      agent: { goal: null },
+    });
+    await manager.flush();
+    await storage.flush();
+    expect((await storage.get(agent.id))?.goal).toBeNull();
+  } finally {
+    await manager.flush();
+    await storage.flush();
+    rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
 test("OpenCode persistence excludes launch-only instructions from storage and clients", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-plugin-persistence-"));
   const harness = new V2Harness();
@@ -718,6 +788,109 @@ test("OpenCode persistence excludes launch-only instructions from storage and cl
     await manager.closeAgent(agent.id);
     await client.shutdown();
     rmSync(workdir, { recursive: true, force: true });
+  }
+});
+
+test("history-only goal reads retain the last observed goal and mutations upgrade the session", async () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-manager-history-goals-"));
+  const cwd = join(root, "workspace");
+  const storage = new AgentStorage(join(root, "agents"), logger);
+  let providerGoal: AgentGoal | null = { objective: "Ship it", status: "active" };
+  class GoalHistorySession extends TestAgentSession {
+    override readonly capabilities;
+    goalReads = 0;
+    constructor(
+      config: AgentSessionConfig,
+      readonly history: boolean,
+    ) {
+      super(config);
+      this.capabilities = { ...TEST_CAPABILITIES, supportsGoalControl: !history };
+    }
+    async getGoal(): Promise<AgentGoal | null> {
+      this.goalReads += 1;
+      return this.history ? null : providerGoal;
+    }
+    async setGoal(update: AgentGoalUpdate): Promise<AgentGoal> {
+      providerGoal = { objective: "Ship it", status: "active", ...providerGoal, ...update };
+      return providerGoal;
+    }
+    async clearGoal(): Promise<void> {
+      providerGoal = null;
+    }
+  }
+  class GoalHistoryClient extends TestAgentClient {
+    readonly sessions: GoalHistorySession[] = [];
+    override async resumeSession(
+      _handle: AgentPersistenceHandle,
+      config?: Partial<AgentSessionConfig>,
+      _launchContext?: AgentLaunchContext,
+      options?: AgentResumeSessionOptions,
+    ): Promise<AgentSession> {
+      const session = new GoalHistorySession(
+        { provider: "codex", cwd: config?.cwd ?? cwd },
+        options?.purpose === "history",
+      );
+      this.sessions.push(session);
+      return session;
+    }
+  }
+  const client = new GoalHistoryClient();
+  const manager = new AgentManager({ clients: { codex: client }, registry: storage, logger });
+  const agentId = randomUUID();
+  const now = new Date().toISOString();
+  try {
+    await storage.upsert({
+      id: agentId,
+      provider: "codex",
+      cwd,
+      createdAt: now,
+      updatedAt: now,
+      labels: {},
+      lastStatus: "closed",
+      goal: providerGoal,
+      persistence: { provider: "codex", sessionId: "history-goals", metadata: { cwd } },
+    });
+    expect(manager.hasInteractiveSession(agentId)).toBe(false);
+    await ensureAgentLoaded(agentId, {
+      agentManager: manager,
+      agentStorage: storage,
+      logger,
+      purpose: "history",
+    });
+    expect(manager.hasInteractiveSession(agentId)).toBe(false);
+    expect(await manager.getAgentGoal(agentId)).toEqual(providerGoal);
+    expect(client.sessions[0]?.goalReads).toBe(0);
+    await manager.flush();
+    expect((await storage.get(agentId))?.goal).toEqual(providerGoal);
+
+    mkdirSync(cwd);
+    expect(await manager.setAgentGoal(agentId, { status: "paused" })).toEqual({
+      objective: "Ship it",
+      status: "paused",
+    });
+    expect(manager.hasInteractiveSession(agentId)).toBe(true);
+    expect(client.sessions.map((session) => session.history)).toEqual([true, false]);
+
+    await manager.closeAgent(agentId);
+    rmSync(cwd, { recursive: true });
+    await ensureAgentLoaded(agentId, {
+      agentManager: manager,
+      agentStorage: storage,
+      logger,
+      purpose: "history",
+    });
+    mkdirSync(cwd);
+    await manager.clearAgentGoal(agentId);
+    expect(manager.hasInteractiveSession(agentId)).toBe(true);
+    expect(manager.getAgent(agentId)?.goal).toBeNull();
+    expect(client.sessions.map((session) => session.history)).toEqual([true, false, true, false]);
+    await manager.flush();
+    expect((await storage.get(agentId))?.goal).toBeNull();
+  } finally {
+    await manager.closeAgent(agentId);
+    await manager.flush();
+    await storage.flush();
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

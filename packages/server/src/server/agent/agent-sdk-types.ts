@@ -10,6 +10,7 @@ import type {
   ToolPolicy,
 } from "@getpaseo/protocol/agent-types";
 import type { AgentMessage } from "@getpaseo/protocol/agent-message";
+import type { AgentGoal, AgentGoalUpdate } from "@getpaseo/protocol/agent-goals";
 import type { AgentAttachment, ProviderInstallationInspection } from "@getpaseo/protocol/messages";
 import type {
   ProviderInspection,
@@ -189,6 +190,7 @@ export interface AgentCapabilityFlags {
   supportsRewindConversation?: boolean;
   supportsRewindFiles?: boolean;
   supportsRewindBoth?: boolean;
+  supportsGoalControl?: boolean;
 }
 
 export interface AgentPersistenceHandle {
@@ -423,6 +425,7 @@ export type AgentTimelineItem =
   | PluginTimelineItem;
 
 export type AgentStreamEvent =
+  | { type: "goal_updated"; provider: AgentProvider; goal: AgentGoal | null }
   | { type: "thread_started"; sessionId: string; provider: AgentProvider }
   | { type: "turn_started"; provider: AgentProvider; turnId?: string }
   | {
@@ -749,6 +752,9 @@ export interface AgentSession {
   getRuntimeInfo(): Promise<AgentRuntimeInfo>;
   getAvailableModes(): Promise<AgentMode[]>;
   getCurrentMode(): Promise<string | null>;
+  getGoal?(): Promise<AgentGoal | null>;
+  setGoal?(update: AgentGoalUpdate): Promise<AgentGoal | null>;
+  clearGoal?(): Promise<void>;
   setMode(modeId: string): Promise<void | AgentProviderNotice>;
   getPendingPermissions(): AgentPermissionRequest[];
   respondToPermission(

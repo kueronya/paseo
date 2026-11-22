@@ -98,6 +98,7 @@ export function toStoredAgentRecord(
     metadata: agent.metadata,
     lastStatus: agent.lifecycle,
     lastModeId: agent.currentModeId ?? config?.modeId ?? null,
+    goal: agent.goal,
     config: config ?? null,
     launchEnv: agent.launchEnv ? { ...agent.launchEnv } : undefined,
     runtimeInfo,
@@ -153,6 +154,7 @@ export function toAgentPayload(
         }
       : null,
     capabilities: cloneCapabilities(agent.capabilities),
+    goal: agent.goal,
     currentModeId: agent.currentModeId,
     availableModes: cloneAvailableModes(agent.availableModes),
     // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01.
@@ -317,6 +319,7 @@ export function buildStoredAgentPayload(
     status: record.lastStatus,
     backgroundWork: visibleStoredBackgroundWork(record, backgroundWork),
     capabilities: defaultCapabilities,
+    goal: record.goal,
     currentModeId: record.lastModeId ?? null,
     availableModes: [],
     ...optionControls,

@@ -189,6 +189,53 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+test("goal RPCs return authoritative state and surface rejected controls", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "goal_test",
+    transportFactory: () => mock.transport,
+    reconnect: { enabled: false },
+  });
+  clients.push(client);
+  const connected = client.connect();
+  mock.triggerOpen({ features: { agentGoals: true } });
+  await connected;
+  const update = { objective: "Ship it", tokenBudget: 9000 };
+  const setting = client.setAgentGoal("agent-1", update);
+  const request = parseSentFrame(mock.sent.at(-1));
+  expect(request).toMatchObject({ type: "agent.goal.set.request", agentId: "agent-1", update });
+  const goal = { ...update, status: "active", tokensUsed: 123 };
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.goal.set.response",
+      payload: {
+        requestId: request.requestId,
+        agentId: "agent-1",
+        accepted: true,
+        goal,
+        error: null,
+      },
+    }),
+  );
+  await expect(setting).resolves.toEqual(goal);
+  const clearing = client.clearAgentGoal("agent-1");
+  const clearRequest = parseSentFrame(mock.sent.at(-1));
+  mock.triggerMessage(
+    wrapSessionMessage({
+      type: "agent.goal.clear.response",
+      payload: {
+        requestId: clearRequest.requestId,
+        agentId: "agent-1",
+        accepted: false,
+        goal: null,
+        error: "Native clear failed",
+      },
+    }),
+  );
+  await expect(clearing).rejects.toThrow("Native clear failed");
+});
+
 test("traces WebSocket frames, message types, and JSON parse duration", async () => {
   const mock = createMockTransport();
   const recorder = createTraceRecorder();

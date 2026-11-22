@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
+import type { AgentGoal } from "@getpaseo/protocol/agent-goals";
 import { CodexInstructionSnapshot } from "./codex/instruction-snapshot.js";
 
 import type {
@@ -6872,6 +6873,9 @@ describe("Codex app-server provider", () => {
         if (method === "thread/loaded/list") {
           return { data: ["test-thread"] };
         }
+        if (method === "thread/goal/set") {
+          return { goal: { objective: "ship feature", status: "active" } };
+        }
         return {};
       }),
     };
@@ -6888,6 +6892,7 @@ describe("Codex app-server provider", () => {
         threadId: "test-thread",
         objective: "ship feature",
         status: "active",
+        origin: "user",
       },
     });
     expect(events).toEqual([
@@ -8549,6 +8554,170 @@ describe("Codex denied plan approvals", () => {
       metadata: { approved: false },
     });
   });
+});
+
+test("Codex goals hydrate native state, track lifecycle events, and preserve an active turn", async () => {
+  let goal: AgentGoal | null = {
+    objective: "Ship the feature",
+    status: "active",
+    tokenBudget: 8000,
+    tokensUsed: 123,
+    timeUsedSeconds: 9,
+  };
+  const appServer = createFakeCodexAppServer({
+    "thread/goal/get": () => ({ goal }),
+    "thread/goal/set": () => {
+      goal = {
+        objective: "Ship the feature",
+        status: "paused",
+        tokenBudget: 12000,
+        tokensUsed: 123,
+        timeUsedSeconds: 9,
+      };
+      return { goal };
+    },
+    "thread/goal/clear": () => {
+      goal = null;
+      return {};
+    },
+  });
+  const session = new CodexAppServerAgentSession(
+    createConfig(),
+    null,
+    createTestLogger(),
+    async () => appServer.child,
+    {},
+    false,
+    true,
+  );
+  const events: AgentStreamEvent[] = [];
+  const cleared = deferred<void>();
+  session.subscribe((event) => {
+    events.push(event);
+    if (event.type === "goal_updated" && event.goal === null) cleared.resolve();
+  });
+  try {
+    expect(session.capabilities.supportsGoalControl).toBe(true);
+    const { turnId } = await session.startTurn("Continue working");
+    await appServer.waitForTurnStart();
+    expect(await session.getGoal()).toEqual(goal);
+    expect(await session.setGoal({ status: "paused", tokenBudget: 12000 })).toEqual(goal);
+    appServer.updatesGoal({
+      threadId: "unrelated-child",
+      goal: { objective: "Another goal", status: "complete" },
+    });
+    appServer.updatesGoal({
+      threadId: "thread-1",
+      goal: {
+        objective: "Ship the feature",
+        status: "budgetLimited",
+        tokenBudget: 12000,
+        tokensUsed: 12001,
+      },
+    });
+    appServer.clearsGoal("thread-1");
+    await cleared.promise;
+    expect(events.filter((event) => event.type === "goal_updated")).toEqual([
+      {
+        type: "goal_updated",
+        provider: "codex",
+        turnId,
+        goal: {
+          objective: "Ship the feature",
+          status: "paused",
+          tokenBudget: 12000,
+          tokensUsed: 123,
+          timeUsedSeconds: 9,
+        },
+      },
+      {
+        type: "goal_updated",
+        provider: "codex",
+        turnId,
+        goal: {
+          objective: "Ship the feature",
+          status: "budgetLimited",
+          tokenBudget: 12000,
+          tokensUsed: 12001,
+        },
+      },
+      { type: "goal_updated", provider: "codex", turnId, goal: null },
+    ]);
+    await session.clearGoal();
+    expect(await session.getGoal()).toBeNull();
+    expect(
+      appServer.requests().find((request) => request.method === "thread/goal/set"),
+    ).toMatchObject({
+      params: { threadId: "thread-1", status: "paused", tokenBudget: 12000, origin: "user" },
+    });
+    expect(
+      appServer.requests().find((request) => request.method === "thread/goal/clear"),
+    ).toMatchObject({ params: { threadId: "thread-1", origin: "user" } });
+    expect(appServer.requests().some((request) => request.method === "turn/interrupt")).toBe(false);
+    appServer.assertNoErrors();
+  } finally {
+    await session.close();
+  }
+});
+
+test("native goal activation indexes resumed history before autonomous turns can start", async () => {
+  const goal = { objective: "Review the repo", status: "active" };
+  const appServer = createFakeCodexAppServer({
+    "thread/goal/set": () => ({ goal }),
+  });
+  const session = new CodexAppServerAgentSession(
+    createConfig(),
+    { sessionId: "saved-thread" },
+    createTestLogger(),
+    async () => appServer.child,
+    {},
+    false,
+    true,
+  );
+  try {
+    await session.connect();
+    expect(appServer.requests().some((request) => request.method === "thread/read")).toBe(false);
+    await session.setGoal({ objective: goal.objective, status: "active" });
+    const requests = appServer.requests();
+    const historyIndex = requests.findIndex(
+      (request) =>
+        request.method === "thread/read" &&
+        (request.params as { includeTurns?: boolean }).includeTurns === true,
+    );
+    expect(historyIndex).toBeGreaterThanOrEqual(0);
+    expect(historyIndex).toBeLessThan(
+      requests.findIndex((request) => request.method === "thread/goal/set"),
+    );
+    await session.setGoal({ status: "paused" });
+    expect(
+      appServer
+        .requests()
+        .filter(
+          (request) =>
+            request.method === "thread/read" &&
+            (request.params as { includeTurns?: boolean }).includeTurns === true,
+        ),
+    ).toHaveLength(1);
+    appServer.assertNoErrors();
+  } finally {
+    await session.close();
+  }
+});
+
+test("older Codex runtimes do not advertise or dispatch goal controls", async () => {
+  const appServer = createFakeCodexAppServer();
+  const session = new CodexAppServerAgentSession(
+    createConfig(),
+    null,
+    createTestLogger(),
+    async () => appServer.child,
+  );
+  expect(session.capabilities.supportsGoalControl).toBe(false);
+  await expect(session.getGoal()).resolves.toBeNull();
+  await expect(session.setGoal({ objective: "Ship it" })).rejects.toThrow("does not support goals");
+  await expect(session.clearGoal()).rejects.toThrow("does not support goals");
+  expect(appServer.requests()).toEqual([]);
+  await session.close();
 });
 
 describe("Codex interactive resume startup", () => {

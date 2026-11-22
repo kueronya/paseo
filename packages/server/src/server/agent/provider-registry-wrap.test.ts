@@ -11,6 +11,7 @@ import type {
   ImportedTimelineEntry,
 } from "./agent-sdk-types.js";
 import { wrapSessionProvider } from "./provider-registry.js";
+import type { AgentGoalUpdate } from "@getpaseo/protocol/agent-goals";
 
 type OptionalAgentSessionMethodName = {
   [K in keyof AgentSession]-?: undefined extends AgentSession[K]
@@ -21,6 +22,8 @@ type OptionalAgentSessionMethodName = {
 }[keyof AgentSession];
 
 const OPTIONAL_AGENT_SESSION_METHOD_NAMES = [
+  "usageSession",
+  "canStopRuntime",
   "steerActiveTurn",
   "listCommands",
   "setModel",
@@ -30,6 +33,10 @@ const OPTIONAL_AGENT_SESSION_METHOD_NAMES = [
   "revertFiles",
   "revertBoth",
   "tryHandleOutOfBand",
+  "getGoal",
+  "setGoal",
+  "clearGoal",
+  "stopBackgroundWork",
 ] as const satisfies readonly OptionalAgentSessionMethodName[];
 
 type MissingOptionalAgentSessionMethod = Exclude<
@@ -139,6 +146,34 @@ class FakeSession implements AgentSession {
     this.recordedCalls.push("close");
   }
 
+  usageSession() {
+    this.recordedCalls.push("usageSession");
+    return null;
+  }
+
+  async canStopRuntime() {
+    this.recordedCalls.push("canStopRuntime");
+    return true;
+  }
+
+  async getGoal() {
+    this.recordedCalls.push("getGoal");
+    return { objective: "Ship feature", status: "active" };
+  }
+
+  async setGoal(update: AgentGoalUpdate) {
+    this.recordedCalls.push(`setGoal:${update.objective}`);
+    return { objective: update.objective ?? "Ship feature", status: "active" };
+  }
+
+  async clearGoal() {
+    this.recordedCalls.push("clearGoal");
+  }
+
+  async stopBackgroundWork(id: string) {
+    this.recordedCalls.push(`stopBackgroundWork:${id}`);
+  }
+
   async listCommands() {
     this.recordedCalls.push("listCommands");
     return [];
@@ -189,6 +224,8 @@ describe("wrapSessionProvider", () => {
     const session = new FakeSession();
     const wrapped = wrapSessionProvider("custom-claude", session);
 
+    wrapped.usageSession?.();
+    await wrapped.canStopRuntime?.();
     await wrapped.steerActiveTurn?.("follow-up", { expectedTurnId: "turn-1" });
     await wrapped.listCommands?.();
     await wrapped.setModel?.("sonnet");
@@ -199,11 +236,20 @@ describe("wrapSessionProvider", () => {
     await wrapped.revertBoth?.({ messageId: "message-1" });
     const handler = wrapped.tryHandleOutOfBand?.("/compact");
     await handler?.run({ emit: () => {} });
+    expect(await wrapped.getGoal?.()).toEqual({ objective: "Ship feature", status: "active" });
+    expect(await wrapped.setGoal?.({ objective: "Ship alias feature" })).toEqual({
+      objective: "Ship alias feature",
+      status: "active",
+    });
+    await wrapped.clearGoal?.();
+    await wrapped.stopBackgroundWork?.("task-1");
 
     expect(session.steers).toEqual([
       { prompt: "follow-up", options: { expectedTurnId: "turn-1" } },
     ]);
     expect(session.recordedCalls).toEqual([
+      "usageSession",
+      "canStopRuntime",
       "steerActiveTurn",
       "listCommands",
       "setModel",
@@ -214,6 +260,10 @@ describe("wrapSessionProvider", () => {
       "revertBoth",
       "tryHandleOutOfBand",
       "tryHandleOutOfBand.run",
+      "getGoal",
+      "setGoal:Ship alias feature",
+      "clearGoal",
+      "stopBackgroundWork:task-1",
     ]);
   });
   test("keeps provider-owned session values live", () => {
@@ -243,9 +293,11 @@ describe("wrapSessionProvider", () => {
     expect(session.recordedCalls).toEqual([]);
   });
 
-  test("leaves steering unavailable when the provider has no implementation", () => {
+  test("leaves optional capabilities unavailable when the provider has no implementation", () => {
     const session: AgentSession = new FakeSession();
-    session.steerActiveTurn = undefined;
-    expect(wrapSessionProvider("custom-claude", session).steerActiveTurn).toBeUndefined();
+    for (const method of OPTIONAL_AGENT_SESSION_METHOD_NAMES) session[method] = undefined;
+    const wrapped = wrapSessionProvider("custom-claude", session);
+    for (const method of OPTIONAL_AGENT_SESSION_METHOD_NAMES)
+      expect(wrapped[method]).toBeUndefined();
   });
 });

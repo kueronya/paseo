@@ -30,6 +30,7 @@ export interface ComposerRetainedEditor {
  */
 export class ComposerEditingSession {
   private fullscreen = false;
+  private mode: { kind: "plan" | "goal"; provider: string } | null = null;
   private editor: {
     getText(): string;
     replaceText(text: string, selection: ComposerSelection): void;
@@ -39,6 +40,12 @@ export class ComposerEditingSession {
   private listeners = new Set<() => void>();
   constructor(private readonly onChange?: () => void) {}
   getFullscreen = () => this.fullscreen;
+  getMode = () => this.mode;
+  setMode(mode: { kind: "plan" | "goal"; provider: string } | null) {
+    if (mode?.kind === this.mode?.kind && mode?.provider === this.mode?.provider) return;
+    this.mode = mode;
+    for (const listener of this.listeners) listener();
+  }
   attachEditor(editor: NonNullable<ComposerEditingSession["editor"]>) {
     this.editor = editor;
     return () => {

@@ -2,6 +2,41 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const ptBR: TranslationResources = {
+  composerModes: {
+    plan: "Plano",
+    clearPlan: "Limpar plano",
+    commandDescription: "Descreva sua tarefa para gerar um plano",
+    placeholder: "Descreva sua tarefa para gerar um plano…",
+  },
+  agentGoals: {
+    commandDescription: "Definir uma meta para continuar buscando",
+    placeholder: "Descreva sua meta e os resultados que deseja alcançar",
+    cancelEntry: "Limpar meta",
+    textOnly: "Metas aceitam apenas texto. Remova os anexos antes de definir uma meta.",
+    pursuing: "Buscando o objetivo",
+    title: "Objetivo",
+    set: "Definir objetivo",
+    accessibilityLabel: "Objetivo: {{objective}}",
+    tokensUsed: "Tokens usados: {{count}}",
+    tokenBudgetValue: "Orçamento de tokens: {{count}}",
+    timeUsed: "Tempo usado: {{seconds}}s",
+    pause: "Pausar objetivo",
+    resume: "Retomar objetivo",
+    edit: "Editar objetivo",
+    clear: "Limpar objetivo",
+    objective: "Objetivo",
+    tokenBudget: "Orçamento de tokens",
+    unlimited: "Sem limite",
+    invalidBudget: "Digite um número inteiro positivo.",
+    save: "Salvar objetivo",
+    active: "Ativo",
+    paused: "Pausado",
+    blocked: "Bloqueado",
+    usageLimited: "Limite de uso atingido",
+    budgetLimited: "Orçamento atingido",
+    complete: "Concluído",
+  },
+
   pluginCombobox: {
     searching: "Pesquisando…",
     empty: "Nenhum resultado",
@@ -132,6 +167,17 @@ export const ptBR: TranslationResources = {
     },
   },
   composer: {
+    queue: {
+      steerNow: "Orientar",
+      interruptNow: "Interromper e enviar",
+      actions: "Ações da mensagem na fila",
+      edit: "Editar mensagem",
+      delete: "Excluir",
+      moveUp: "Mover para cima",
+      moveDown: "Mover para baixo",
+      save: "Salvar",
+      cancel: "Cancelar",
+    },
     placeholders: {
       desktop: "Envie uma mensagem ao agente, marque @files ou use /commands e /skills",
       mobile: "Mensagem, @files, /commands",

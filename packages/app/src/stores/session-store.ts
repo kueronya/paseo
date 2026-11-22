@@ -4,6 +4,7 @@ import { subscribeWithSelector } from "zustand/middleware";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type { ViewedTimelineOwner } from "@/timeline/viewed-timeline-sync";
 import type { AgentDirectoryEntry } from "@/types/agent-directory";
+import type { AgentGoal } from "@getpaseo/protocol/agent-goals";
 import {
   appendSubmittedUserMessage,
   handoffCreatedAgentUserMessageToStream,
@@ -43,6 +44,7 @@ import type {
   ServerCapabilities,
   WorkspaceDescriptorPayload,
   WorkspaceProjectDescriptorPayload,
+  QueuedAgentMessage,
 } from "@getpaseo/protocol/messages";
 import {
   normalizeWorkspaceOpaqueId,
@@ -76,6 +78,8 @@ export interface AgentRuntimeInfo {
 }
 
 export interface Agent {
+  promptQueue?: QueuedAgentMessage[];
+  goal?: AgentGoal | null;
   serverId: string;
   id: string;
   provider: AgentProvider;

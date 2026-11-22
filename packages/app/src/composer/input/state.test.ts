@@ -172,6 +172,26 @@ describe("dictation keyboard behavior", () => {
 });
 
 describe("dictation transcript behavior", () => {
+  it("leaves a queued transcript in the composer until its owner accepts it", () => {
+    const actions: string[] = [];
+    applyDictationTranscript("spoken prompt", {
+      value: "typed context",
+      defaultSendBehavior: "queue",
+      isAgentRunning: true,
+      onQueue: (payload) => actions.push(`queue:${payload.text}`),
+      replaceText: (text) => actions.push(`replace:${text}`),
+      onSubmit: () => {
+        throw new Error("must queue");
+      },
+      attachments: [],
+      cwd: "/repo",
+      autoSend: true,
+    });
+    expect(actions).toEqual([
+      "replace:typed context spoken prompt",
+      "queue:typed context spoken prompt",
+    ]);
+  });
   it("publishes an auto-sent transcript to the composer before submitting it", () => {
     const actions: string[] = [];
 

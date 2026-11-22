@@ -159,6 +159,8 @@ import {
 import { parsePluginClientId } from "./plugins/plugin-session-identity.js";
 import { buildAgentForkContextAttachment } from "./agent/activity-curator.js";
 import { buildAgentPrompt } from "./agent/prompt-attachments.js";
+import type { PromptQueue } from "./agent/prompt-queue/index.js";
+import { AgentAttachmentSchema } from "@getpaseo/protocol/messages";
 import type { StructuredGenerationDaemonConfig } from "./agent/structured-generation-providers.js";
 import {
   getAgentStreamEventTurnId,
@@ -522,6 +524,7 @@ export interface SessionOptions {
   agentStorage: AgentStorage;
   messageReceipts: Pick<MessageReceipts, "send">;
   agentMessages: AgentMessageDelivery;
+  promptQueue?: PromptQueue;
   creationService: Pick<CreationService, "create" | "subscribe">;
   projectRegistry: ProjectRegistry;
   workspaceRegistry: WorkspaceRegistry;
@@ -839,6 +842,8 @@ export class Session {
   private readonly pluginRuntime: SessionOptions["pluginRuntime"];
   private readonly orchestrationSkills: SessionOptions["orchestrationSkills"];
   private unsubscribeAgentEvents: (() => void) | null = null;
+  private unsubscribePromptQueueEvents: (() => void) | null = null;
+  private readonly promptQueue: SessionOptions["promptQueue"];
   private unsubscribeProjectMutations: (() => void) | null = null;
   private unsubscribePluginChanges: (() => void) | null = null;
   private unsubscribeWorkspaceMutations: (() => void) | null = null;
@@ -990,6 +995,7 @@ export class Session {
     this.paseoHome = paseoHome;
     this.messageReceipts = options.messageReceipts;
     this.agentMessages = options.agentMessages;
+    this.promptQueue = options.promptQueue;
     this.creationService = options.creationService;
     this.projectIcons = new ProjectIconReader(paseoHome);
     this.worktreesRoot = worktreesRoot;
@@ -1183,6 +1189,9 @@ export class Session {
         setMode: async (agentId, modeId) =>
           (await setAgentModeCommand({ agentManager }, { agentId, modeId })).notice,
         setModel: (agentId, modelId) => agentManager.setAgentModel(agentId, modelId),
+        getGoal: (agentId) => agentManager.getAgentGoal(agentId),
+        setGoal: (agentId, update) => agentManager.setAgentGoal(agentId, update),
+        clearGoal: (agentId) => agentManager.clearAgentGoal(agentId),
         setOptions: (agentId, patch) => agentManager.setAgentOptions(agentId, patch),
         setThinking: (agentId, thinkingOptionId) =>
           agentManager.setAgentThinkingOption(agentId, thinkingOptionId),
@@ -1918,6 +1927,8 @@ export class Session {
     if (!agents) {
       this.unsubscribeAgentEvents?.();
       this.unsubscribeAgentEvents = null;
+      this.unsubscribePromptQueueEvents?.();
+      this.unsubscribePromptQueueEvents = null;
     }
     this.refreshWorkspaceProducers(workspaces);
     this.refreshCatalogProducers(legacy);
@@ -2186,6 +2197,13 @@ export class Session {
   }
 
   private subscribeToAgentEvents(): void {
+    this.unsubscribePromptQueueEvents?.();
+    this.unsubscribePromptQueueEvents =
+      this.promptQueue?.subscribe((agentId) => {
+        void this.forwardPromptQueueUpdate(agentId).catch((err) =>
+          this.sessionLogger.error({ err, agentId }, "Failed to publish message queue"),
+        );
+      }) ?? null;
     if (this.unsubscribeAgentEvents) {
       this.unsubscribeAgentEvents();
     }
@@ -2385,6 +2403,16 @@ export class Session {
     };
   }
 
+  private async forwardPromptQueueUpdate(agentId: string): Promise<void> {
+    const agent = this.agentManager.getAgent(agentId);
+    if (agent) {
+      await this.agentUpdates.forwardLiveAgent(agent);
+      return;
+    }
+    const record = await this.agentStorage.get(agentId);
+    if (record) await this.agentUpdates.emitStoredRecord(record);
+  }
+
   private async enrichAgentPayload(payload: AgentSnapshotPayload): Promise<AgentSnapshotPayload> {
     const storedRecord = await this.agentStorage.get(payload.id);
     payload.title = storedRecord?.title ?? null;
@@ -2392,6 +2420,7 @@ export class Session {
     if (!payload.internal && !storedRecord?.internal && !payload.archivedAt) {
       payload.backgroundWork = this.agentManager.getAgentBackgroundWorkSummary(payload.id);
     }
+    if (this.promptQueue) payload.promptQueue = this.promptQueue.snapshot(payload.id);
     return payload;
   }
 
@@ -2403,12 +2432,14 @@ export class Session {
     record: StoredAgentRecord,
     registeredProviderIds = new Set(this.providerSnapshotManager.listRegisteredProviderIds()),
   ): AgentSnapshotPayload {
-    return buildStoredAgentPayload(
+    const payload = buildStoredAgentPayload(
       record,
       registeredProviderIds,
       (provider, own) => this.agentManager.effectiveOptionsFor(provider, own),
       this.agentManager.getAgentBackgroundWorkSummary(record.id),
     );
+    if (this.promptQueue) payload.promptQueue = this.promptQueue.snapshot(record.id);
+    return payload;
   }
 
   private isProviderVisibleToClient(provider: string): boolean {
@@ -2741,18 +2772,25 @@ export class Session {
       this.dispatchHubExecutionMessage(msg) ??
       this.dispatchCreationMessage(msg, source) ??
       this.dispatchAgentLifecycleMessage(msg) ??
+      this.dispatchAgentControlMessage(msg) ??
       this.dispatchAgentConfigMessage(msg) ??
       this.dispatchCheckoutMessage(msg) ??
       this.dispatchWorkspaceLifecycleMessage(msg) ??
       this.dispatchWorkspaceFileMessage(msg, source) ??
       this.dispatchProviderMessage(msg) ??
       this.dispatchOrchestrationSkillsMessage(msg) ??
-      this.dispatchPluginDirectoryMessage(msg) ??
-      this.dispatchPluginMessage(msg) ??
-      this.dispatchPluginRpcMessage(msg) ??
+      this.dispatchPluginOperationMessage(msg) ??
       this.dispatchHostServiceMessage(msg) ??
       this.dispatchMiscMessage(msg);
     if (promise) await promise;
+  }
+
+  private dispatchPluginOperationMessage(msg: SessionInboundMessage): Promise<void> | undefined {
+    return (
+      this.dispatchPluginDirectoryMessage(msg) ??
+      this.dispatchPluginMessage(msg) ??
+      this.dispatchPluginRpcMessage(msg)
+    );
   }
 
   private dispatchAgentObservationMessage(
@@ -3333,6 +3371,19 @@ export class Session {
         return this.handleAgentPermissionResponse(msg.agentId, msg.requestId, msg.response);
       case "clear_agent_attention":
         return this.handleClearAgentAttention(msg.agentId, msg.requestId);
+      default:
+        return undefined;
+    }
+  }
+
+  private dispatchAgentControlMessage(msg: SessionInboundMessage): Promise<void> | undefined {
+    switch (msg.type) {
+      case "agent.queue.mutate.request":
+        return this.handleAgentQueueMutation(msg);
+      case "agent.goal.get.request":
+      case "agent.goal.set.request":
+      case "agent.goal.clear.request":
+        return this.agentConfigSession.handleGoalRequest(msg);
       default:
         return undefined;
     }
@@ -9123,6 +9174,34 @@ export class Session {
     }
   }
 
+  private async handleAgentQueueMutation(
+    msg: Extract<SessionInboundMessage, { type: "agent.queue.mutate.request" }>,
+  ): Promise<void> {
+    try {
+      if (!this.promptQueue) throw new Error("The host does not support durable message queues.");
+      const resolved = await this.resolveAgentIdentifier(msg.agentId);
+      if (!resolved.ok) throw new Error(resolved.error);
+      if (msg.mutation.kind === "enqueue") {
+        AgentAttachmentSchema.array().parse(msg.mutation.message.attachments ?? []);
+      }
+      const messages = await this.promptQueue.mutate(resolved.agentId, msg.mutation);
+      this.emit({
+        type: "agent.queue.mutate.response",
+        payload: { requestId: msg.requestId, agentId: resolved.agentId, messages, error: null },
+      });
+    } catch (error) {
+      this.emit({
+        type: "agent.queue.mutate.response",
+        payload: {
+          requestId: msg.requestId,
+          agentId: msg.agentId,
+          messages: this.promptQueue?.snapshot(msg.agentId) ?? [],
+          error: errorToFriendlyMessage(error),
+        },
+      });
+    }
+  }
+
   /** An agent sender's message waits for the running turn to end unless it asks otherwise. */
   private agentSenderBehavior(
     requested: AgentActiveTurnBehavior | undefined,
@@ -9611,6 +9690,8 @@ export class Session {
   public async cleanup(): Promise<void> {
     this.sessionLogger.trace({}, "agent.session.lifecycle.cleanup");
     this.isCleanedUp = true;
+    this.unsubscribePromptQueueEvents?.();
+    this.unsubscribePromptQueueEvents = null;
     this.unsubscribeSetupObservation();
     await this.delivery.close();
 

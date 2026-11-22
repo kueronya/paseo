@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AgentGoalSchema, AgentGoalSetRequestSchema } from "./agent-goals.js";
 
 import {
   AgentFeatureSchema,
@@ -8,6 +9,31 @@ import {
 } from "./messages.js";
 
 describe("agent feature schemas", () => {
+  it("keeps native goal lifecycle states extensible and validates goal budgets", () => {
+    expect(
+      AgentGoalSchema.parse({
+        objective: "Ship it",
+        status: "futureNativeStatus",
+        tokenBudget: null,
+      }),
+    ).toEqual({ objective: "Ship it", status: "futureNativeStatus", tokenBudget: null });
+    expect(
+      AgentGoalSetRequestSchema.safeParse({
+        type: "agent.goal.set.request",
+        requestId: "req",
+        agentId: "agent",
+        update: { objective: "Ship it", tokenBudget: -1 },
+      }).success,
+    ).toBe(false);
+    expect(
+      AgentGoalSetRequestSchema.parse({
+        type: "agent.goal.set.request",
+        requestId: "req",
+        agentId: "agent",
+        update: { status: "paused", tokenBudget: null },
+      }).update,
+    ).toEqual({ status: "paused", tokenBudget: null });
+  });
   it("parses valid toggle features", () => {
     const parsed = AgentFeatureSchema.parse({
       type: "toggle",

@@ -488,6 +488,9 @@ export function wrapSessionProvider(provider: AgentProvider, inner: AgentSession
     revertFiles: inner.revertFiles?.bind(inner),
     revertBoth: inner.revertBoth?.bind(inner),
     tryHandleOutOfBand: inner.tryHandleOutOfBand?.bind(inner),
+    getGoal: inner.getGoal?.bind(inner),
+    setGoal: inner.setGoal?.bind(inner),
+    clearGoal: inner.clearGoal?.bind(inner),
   } satisfies ForwardedAgentSession;
 }
 

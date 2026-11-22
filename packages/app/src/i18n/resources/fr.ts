@@ -2,6 +2,42 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
+  composerModes: {
+    plan: "Plan",
+    clearPlan: "Effacer le plan",
+    commandDescription: "Décrivez votre tâche pour générer un plan",
+    placeholder: "Décrivez votre tâche pour générer un plan…",
+  },
+  agentGoals: {
+    commandDescription: "Définir un objectif à poursuivre",
+    placeholder: "Décrivez votre objectif et les résultats à atteindre",
+    cancelEntry: "Effacer l’objectif",
+    textOnly:
+      "Les objectifs acceptent uniquement du texte. Retirez les pièces jointes avant de définir un objectif.",
+    pursuing: "Objectif en cours",
+    title: "Objectif",
+    set: "Définir un objectif",
+    accessibilityLabel: "Objectif : {{objective}}",
+    tokensUsed: "Tokens utilisés : {{count}}",
+    tokenBudgetValue: "Budget de tokens : {{count}}",
+    timeUsed: "Temps écoulé : {{seconds}}s",
+    pause: "Mettre l’objectif en pause",
+    resume: "Reprendre l’objectif",
+    edit: "Modifier l’objectif",
+    clear: "Effacer l’objectif",
+    objective: "Objectif",
+    tokenBudget: "Budget de tokens",
+    unlimited: "Illimité",
+    invalidBudget: "Saisissez un nombre entier positif.",
+    save: "Enregistrer l’objectif",
+    active: "Actif",
+    paused: "En pause",
+    blocked: "Bloqué",
+    usageLimited: "Limite d’utilisation atteinte",
+    budgetLimited: "Budget atteint",
+    complete: "Terminé",
+  },
+
   pluginCombobox: {
     searching: "Recherche…",
     empty: "Aucun résultat",
@@ -133,6 +169,17 @@ export const fr: TranslationResources = {
     },
   },
   composer: {
+    queue: {
+      steerNow: "Guider",
+      interruptNow: "Interrompre et envoyer",
+      actions: "Actions du message en attente",
+      edit: "Modifier le message",
+      delete: "Supprimer",
+      moveUp: "Monter",
+      moveDown: "Descendre",
+      save: "Enregistrer",
+      cancel: "Annuler",
+    },
     placeholders: {
       desktop: "Écrivez à l’agent, mentionnez des @fichiers ou utilisez les /commandes et /skills",
       mobile: "Message, @fichiers, /commandes",

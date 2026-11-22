@@ -2,6 +2,42 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const es: TranslationResources = {
+  composerModes: {
+    plan: "Plan",
+    clearPlan: "Borrar plan",
+    commandDescription: "Describe tu tarea para generar un plan",
+    placeholder: "Describe tu tarea para generar un plan…",
+  },
+  agentGoals: {
+    commandDescription: "Establece un objetivo para seguir trabajando en él",
+    placeholder: "Describe tu objetivo y los resultados que quieres lograr",
+    cancelEntry: "Borrar objetivo",
+    textOnly:
+      "Los objetivos solo admiten texto. Elimina los archivos adjuntos antes de establecer un objetivo.",
+    pursuing: "Persiguiendo el objetivo",
+    title: "Objetivo",
+    set: "Establecer objetivo",
+    accessibilityLabel: "Objetivo: {{objective}}",
+    tokensUsed: "Tokens usados: {{count}}",
+    tokenBudgetValue: "Presupuesto de tokens: {{count}}",
+    timeUsed: "Tiempo usado: {{seconds}}s",
+    pause: "Pausar objetivo",
+    resume: "Reanudar objetivo",
+    edit: "Editar objetivo",
+    clear: "Borrar objetivo",
+    objective: "Objetivo",
+    tokenBudget: "Presupuesto de tokens",
+    unlimited: "Sin límite",
+    invalidBudget: "Introduce un número entero positivo.",
+    save: "Guardar objetivo",
+    active: "Activo",
+    paused: "En pausa",
+    blocked: "Bloqueado",
+    usageLimited: "Límite de uso alcanzado",
+    budgetLimited: "Presupuesto alcanzado",
+    complete: "Completado",
+  },
+
   pluginCombobox: {
     searching: "Buscando…",
     empty: "Sin resultados",
@@ -132,6 +168,17 @@ export const es: TranslationResources = {
     },
   },
   composer: {
+    queue: {
+      steerNow: "Orientar",
+      interruptNow: "Interrumpir y enviar",
+      actions: "Acciones del mensaje en cola",
+      edit: "Editar mensaje",
+      delete: "Eliminar",
+      moveUp: "Mover arriba",
+      moveDown: "Mover abajo",
+      save: "Guardar",
+      cancel: "Cancelar",
+    },
     placeholders: {
       desktop: "Envíe un mensaje al agente, etiquete@fileso use/commandsy/skills",
       mobile: "Mensaje,@files,/commands",

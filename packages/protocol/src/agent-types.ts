@@ -1,4 +1,5 @@
 import type { AgentMessage } from "./agent-message.js";
+import type { AgentGoal } from "./agent-goals.js";
 import type {
   AgentAttachment,
   AgentOptionChoiceSchema,
@@ -189,6 +190,7 @@ export interface AgentCapabilityFlags {
   supportsRewindConversation?: boolean;
   supportsRewindFiles?: boolean;
   supportsRewindBoth?: boolean;
+  supportsGoalControl?: boolean;
 }
 
 export interface AgentPersistenceHandle {
@@ -423,6 +425,7 @@ export type AgentTimelineItem =
   | PluginTimelineItem;
 
 export type AgentStreamEvent =
+  | { type: "goal_updated"; provider: AgentProvider; goal: AgentGoal | null }
   | { type: "thread_started"; sessionId: string; provider: AgentProvider }
   | { type: "turn_started"; provider: AgentProvider; turnId?: string }
   | {

@@ -22,6 +22,7 @@ import type { PluginClientSlashCommand } from "@/plugins/client-slash-commands";
 import { mergeSlashCommandSources } from "@/plugins/client-slash-commands/model";
 import {
   applySlashCommandReplacement,
+  commitProviderSlashCommand,
   filterAndRankCommandAutocompleteEntries,
   filterInlineSkillCommandEntries,
   findActiveSlashCommand,
@@ -42,6 +43,8 @@ interface UseAgentAutocompleteInput {
   draft?: DraftCommandTarget;
   onAutocompleteApplied?: () => void;
   onClientSlashCommand?: (command: ClientSlashCommand) => void;
+  onProviderSlashCommand?: (name: string, remainingText: string) => boolean;
+  planModeAvailable?: boolean;
   canExecuteClientSlashCommand?: boolean;
   pluginClientSlashCommands?: readonly PluginClientSlashCommand[];
 }
@@ -184,6 +187,12 @@ function mapCommandToOption(
   context: CommandOptionContext,
 ): AgentAutocompleteOption {
   const command = entry.command;
+  const isGoal = entry.source === "provider" && command.name === "goal";
+  const isPlan = entry.source === "provider" && command.name === "plan";
+  let description = command.description;
+  if (entry.source === "client") description = context.t(entry.command.descriptionKey);
+  if (isGoal) description = context.t("agentGoals.commandDescription");
+  if (isPlan) description = context.t("composerModes.commandDescription");
   const base = {
     id: command.name,
     label: `/${command.name}`,
@@ -192,7 +201,8 @@ function mapCommandToOption(
       start: range.start + 1,
       length: range.length,
     })),
-    argumentHint: command.argumentHint || undefined,
+    argumentHint: isGoal || isPlan ? undefined : command.argumentHint || undefined,
+    description,
   };
   if (entry.source === "client") {
     return {
@@ -219,7 +229,7 @@ function mapCommandToOption(
     ...base,
     type: "provider_command",
     icon: isSkill ? "skill" : "command",
-    description: entry.command.description,
+    description,
     tag: isSkill ? context.t("agentAutocomplete.skillTag") : undefined,
   };
 }
@@ -229,6 +239,7 @@ type AutocompleteMode = "command" | "file" | null;
 interface BuildAutocompleteOptionsInput {
   mode: AutocompleteMode;
   commands: AgentSlashCommand[];
+  planModeAvailable?: boolean;
   pluginCommands: readonly PluginClientSlashCommand[];
   pluginNames: ReadonlyMap<string, string>;
   isDraftContext: boolean;
@@ -241,14 +252,18 @@ interface BuildAutocompleteOptionsInput {
 
 function buildAutocompleteOptions(input: BuildAutocompleteOptionsInput): AgentAutocompleteOption[] {
   if (input.mode === "command") {
-    const providerCommands = input.commands.map((command) => ({
+    const commands =
+      input.planModeAvailable && !input.commands.some((command) => command.name === "plan")
+        ? [...input.commands, { name: "plan", description: "", argumentHint: "", kind: "command" }]
+        : input.commands;
+    const providerCommands = commands.map((command) => ({
       source: "provider" as const,
       command,
     }));
     const rootCommands: AvailableCommand[] = mergeSlashCommandSources({
       builtIn: CLIENT_SLASH_COMMANDS,
       plugins: input.pluginCommands,
-      provider: input.commands,
+      provider: commands,
       onPluginCollision(command, winner) {
         console.warn(
           `[Plugins] Client slash command /${command.name} from ${command.pluginId} ignored; ${winner} command wins`,
@@ -503,6 +518,8 @@ export function useAgentAutocomplete(input: UseAgentAutocompleteInput): AgentAut
     draft,
     onAutocompleteApplied,
     onClientSlashCommand,
+    onProviderSlashCommand,
+    planModeAvailable,
     canExecuteClientSlashCommand,
     pluginClientSlashCommands = [],
   } = input;
@@ -638,6 +655,7 @@ export function useAgentAutocomplete(input: UseAgentAutocompleteInput): AgentAut
         activeFileMention,
         commandFilterQuery,
         commands: commandsQuery.commands,
+        planModeAvailable,
         pluginCommands: pluginClientSlashCommands,
         pluginNames,
         activeSlashCommand,
@@ -669,6 +687,7 @@ export function useAgentAutocomplete(input: UseAgentAutocompleteInput): AgentAut
     activeSlashCommand,
     commandFilterQuery,
     commandsEmptyText,
+    planModeAvailable,
     commandsQuery.commands,
     commandsQuery.error,
     commandsState,
@@ -701,6 +720,18 @@ export function useAgentAutocomplete(input: UseAgentAutocompleteInput): AgentAut
         selected.type === "plugin_command" ||
         selected.type === "provider_command";
       if (snapshot && selectedIsCommand && !current.slashCommand) return;
+      if (
+        selected.type === "provider_command" &&
+        commitProviderSlashCommand({
+          text: current.text,
+          command: current.slashCommand,
+          commandName: selected.id,
+          onCommit: onProviderSlashCommand,
+        })
+      ) {
+        onAutocompleteApplied?.();
+        return;
+      }
       if (
         selected.type === "client_command" &&
         selected.command.execution === "immediate" &&
@@ -741,6 +772,7 @@ export function useAgentAutocomplete(input: UseAgentAutocompleteInput): AgentAut
       canExecuteClientSlashCommand,
       onAutocompleteApplied,
       onClientSlashCommand,
+      onProviderSlashCommand,
       setUserInput,
       userInput,
       cursorIndex,

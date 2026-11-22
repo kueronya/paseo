@@ -11,8 +11,36 @@ beforeEach(() => vi.stubGlobal("React", React));
 function TestIcon() {
   return null;
 }
+function ModeIcon() {
+  return <span>Mode icon</span>;
+}
+function CloseIcon() {
+  return <span>Close icon</span>;
+}
 
 describe("AgentControlTrigger", () => {
+  it("shows a close icon on hover and restores the mode icon when the pointer leaves", () => {
+    const onPress = vi.fn();
+    const view = render(
+      <AgentControlTrigger
+        icon={ModeIcon}
+        hoverIcon={CloseIcon}
+        surface="toolbar"
+        label="Plan"
+        onPress={onPress}
+        accessibilityLabel="Clear plan"
+      />,
+    );
+    const trigger = view.getByRole("button", { name: "Clear plan" });
+    expect(view.queryByText("Mode icon")).not.toBeNull();
+    fireEvent.mouseEnter(trigger);
+    expect(view.queryByText("Close icon")).not.toBeNull();
+    expect(view.queryByText("Mode icon")).toBeNull();
+    fireEvent.mouseLeave(trigger);
+    expect(view.queryByText("Mode icon")).not.toBeNull();
+    fireEvent.click(trigger);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
   it("forwards interaction handlers to the rendered trigger", () => {
     const onPointerEnter = vi.fn();
     const onFocus = vi.fn();

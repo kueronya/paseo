@@ -9,6 +9,7 @@ import {
 } from "./agent/agent-messages/index.js";
 import {
   sendPreparedPromptToAgent,
+  sendPromptToAgent,
   waitForAgentRunStartWithTimeout,
 } from "./agent/agent-prompt.js";
 import { createToolHosts } from "./agent/host-operations/index.js";
@@ -23,6 +24,10 @@ import {
 import type { CreationSnapshot } from "@getpaseo/protocol/messages";
 import { CreationService } from "./creation/index.js";
 import { MessageReceipts } from "./message-receipts/index.js";
+import { PromptQueue } from "./agent/prompt-queue/index.js";
+import { FilePromptQueueStorage } from "./agent/prompt-queue/store.js";
+import { buildAgentPrompt } from "./agent/prompt-attachments.js";
+import { AgentAttachmentSchema } from "@getpaseo/protocol/messages";
 import { WebSocket, WebSocketServer } from "ws";
 import type { IncomingMessage, Server as HTTPServer } from "http";
 import { join } from "path";
@@ -582,6 +587,9 @@ export class VoiceAssistantWebSocketServer {
   private readonly agentManager: AgentManager;
   private readonly agentStorage: AgentStorage;
   private readonly messageReceipts: MessageReceipts;
+  private readonly promptQueue: PromptQueue;
+  private readonly unsubscribePromptQueueAgents: () => void;
+  private readonly unsubscribePromptQueueRemovals: () => void;
   readonly agentMessages: AgentMessageDelivery;
   private readonly creationService: CreationService;
   private readonly projectRegistry: ProjectRegistry;
@@ -785,6 +793,58 @@ export class VoiceAssistantWebSocketServer {
         ),
     });
     this.messageReceipts = new MessageReceipts(join(paseoHome, "agent-requests"));
+    this.promptQueue = new PromptQueue({
+      storage: new FilePromptQueueStorage(join(paseoHome, "prompt-queues.json")),
+      agentState: async (agentId) => {
+        const agent = agentManager.getAgent(agentId);
+        const record = await agentStorage.get(agentId);
+        if (agentStorage.isDeleting(agentId)) return { exists: false, canDrain: false };
+        const exists = agent !== null || record !== null;
+        const canDrain =
+          agent?.lifecycle === "idle" &&
+          agentManager.hasInteractiveSession(agentId) &&
+          !agentManager.hasInFlightRun(agentId) &&
+          agent.pendingPermissions.size === 0 &&
+          !record?.archivedAt;
+        return { exists, canDrain };
+      },
+      dispatch: async (agentId, message, behavior) => {
+        const attachments = AgentAttachmentSchema.array().parse(message.attachments ?? []);
+        const prompt = buildAgentPrompt(message.text, message.images, attachments);
+        await this.messageReceipts.send({
+          agentId,
+          messageId: message.id,
+          request: { prompt, activeTurnBehavior: behavior },
+          send: async () => {
+            const result = await sendPromptToAgent({
+              agentMessages: this.agentMessages,
+              agentManager,
+              agentStorage,
+              agentId,
+              prompt,
+              activeTurnBehavior: behavior,
+              clearPendingPermissions: true,
+              messageId: message.id,
+              logger: this.logger,
+            });
+            if (result.disposition === "turn_started")
+              await waitForAgentRunStartWithTimeout(agentManager, agentId, result.started);
+          },
+        });
+      },
+      onError: (err, agentId) =>
+        this.logger.error({ err, agentId }, "Queued message dispatch failed"),
+    });
+    this.unsubscribePromptQueueAgents = agentManager.subscribe(
+      (event) => {
+        if (event.type === "agent_state" && event.agent.lifecycle === "idle")
+          this.promptQueue.drain(event.agent.id);
+      },
+      { includeInternal: true },
+    );
+    this.unsubscribePromptQueueRemovals = agentStorage.subscribeRemovals((agentId) =>
+      this.promptQueue.discard(agentId),
+    );
     this.creationService = new CreationService(
       join(paseoHome, "creations"),
       this.logger.child({ module: "creation" }),
@@ -1203,6 +1263,9 @@ export class VoiceAssistantWebSocketServer {
 
   public async close(): Promise<void> {
     this.prepareForShutdown();
+    this.unsubscribePromptQueueAgents();
+    this.unsubscribePromptQueueRemovals();
+    await this.promptQueue.close();
     await this.agentMessages.close();
     await this.connectedHosts.close();
     this.unsubscribeSpeechReadiness?.();
@@ -1723,6 +1786,7 @@ export class VoiceAssistantWebSocketServer {
       agentStorage: this.agentStorage,
       messageReceipts: this.messageReceipts,
       agentMessages: this.agentMessages,
+      promptQueue: this.promptQueue,
       creationService: this.creationService,
       projectRegistry: this.projectRegistry,
       workspaceRegistry: this.workspaceRegistry,
@@ -2068,6 +2132,7 @@ export class VoiceAssistantWebSocketServer {
       desktopManaged: this.daemonRuntimeConfig?.desktopManaged === true,
       ...(this.serverCapabilities ? { capabilities: this.serverCapabilities } : {}),
       features: {
+        durableAgentQueue: true,
         connectedHosts: true,
         hostMultiplexing: true,
         // COMPAT(relayProtectedSecurity): added in v0.13.0, remove gate after 2027-04-21.
@@ -2196,6 +2261,7 @@ export class VoiceAssistantWebSocketServer {
         providerUsageList: true,
         // COMPAT(agentDetach): added in v0.1.98, remove gate after 2026-12-19 once daemon floor >= v0.1.98.
         agentDetach: true,
+        agentGoals: true,
         // COMPAT(agentThinkingUpdate): added in v0.2.4, remove gate after 2027-01-28.
         agentThinkingUpdate: true,
         // COMPAT(daemonDiagnostics): added in v0.1.100, remove gate after 2026-12-25 once daemon floor >= v0.1.100.
@@ -2750,6 +2816,7 @@ export class VoiceAssistantWebSocketServer {
     activeConnection: SessionConnection,
     message: Extract<WSInboundMessage, { type: "session" }>,
   ): Promise<void> {
+    await this.promptQueue.ready;
     const link = this.hostLink(ws, activeConnection);
     if (link.handles(message.message)) {
       await activeConnection.session.delivery.request(ws, message.message, () =>

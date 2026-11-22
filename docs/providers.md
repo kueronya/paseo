@@ -183,6 +183,8 @@ A steering adapter also owes its interrupt: stopping a turn must discard the ste
 
 `SteerActiveTurnOptions.clearPendingPermissions` makes permission release part of the provider contract. A provider that accepts such a steer queues it first, denies permissions blocking its delivery, and stops once the steer is read. Steers without the flag leave permissions open. A denied plan remains in the timeline because the pending card was the only other copy of its text.
 
+Provider goals remain distinct from task lists. Read the objective, lifecycle, and budget counters from native goal state rather than reconstructing them from assistant text or todo progress. Codex goal mutations include `origin: "user"`; current Codex runtimes require that provenance for explicit user actions. Goal changes update agent snapshots without adding a chat turn or interrupting one. OMP goal events provide observation only because its RPC contract has no goal mutation operation. Persist the last observed goal so closing an idle runtime does not hide it; a capable provider refreshes it on resume.
+
 Rewind accepts the canonical wire `messageId` and resolves it to the provider identity before calling the adapter. A submitted prompt cannot be rewound until its provider echo supplies that identity.
 
 Submitted user-message wire items carry the same Paseo ID in `messageId` and `clientMessageId`. Provider adapters attach `clientMessageId` only to the echo for that foreground submission; provider history and externally initiated user rows do not have a Paseo client ID.

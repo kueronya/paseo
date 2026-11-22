@@ -1,3 +1,8 @@
+import {
+  AgentGoalSchema,
+  type AgentGoal,
+  type AgentGoalUpdate,
+} from "@getpaseo/protocol/agent-goals";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
 import { applyProviderOptionsPatch } from "../option-controls.js";
 import { assertChangesAreLive, validateProviderOptions } from "../provider-options.js";
@@ -3755,7 +3760,12 @@ interface ConsumedRootCompaction {
 
 export class CodexAppServerAgentSession implements AgentSession {
   readonly provider = CODEX_PROVIDER;
-  readonly capabilities = CODEX_APP_SERVER_CAPABILITIES;
+  get capabilities(): AgentCapabilityFlags {
+    return {
+      ...CODEX_APP_SERVER_CAPABILITIES,
+      supportsGoalControl: this.goalsEnabled && this.initialResumePurpose !== "history",
+    };
+  }
   readonly persistenceUpdatedOnResume = true;
 
   private readonly logger: Logger;
@@ -5897,49 +5907,79 @@ export class CodexAppServerAgentSession implements AgentSession {
     }
   }
 
+  async getGoal(): Promise<AgentGoal | null> {
+    if (!this.goalsEnabled || !this.currentThreadId || this.initialResumePurpose === "history") {
+      return null;
+    }
+    await this.connect();
+    await this.ensureThreadLoaded();
+    if (!this.client) throw new Error("Codex thread is not available");
+    const response = z
+      .object({ goal: AgentGoalSchema.nullish() })
+      .parse(await this.client.request("thread/goal/get", { threadId: this.currentThreadId }));
+    return response.goal ?? null;
+  }
+
+  async setGoal(update: AgentGoalUpdate): Promise<AgentGoal> {
+    if (!this.goalsEnabled) throw new Error("This Codex runtime does not support goals");
+    const objective = update.objective?.trim();
+    if (objective === "") throw new Error("A goal needs an objective");
+    if (Object.keys(update).length === 0) throw new Error("A goal update cannot be empty");
+    await this.connect();
+    if (this.currentThreadId) {
+      await this.ensureThreadLoaded();
+      // Native goal RPCs can start turns without passing through sendPrompt.
+      await this.ensureHistoryIndexed();
+    } else await this.ensureThread();
+    if (!this.client || !this.currentThreadId) throw new Error("Codex thread is not available");
+    const response = z.object({ goal: AgentGoalSchema }).parse(
+      await this.client.request("thread/goal/set", {
+        ...update,
+        ...(objective === undefined ? {} : { objective }),
+        threadId: this.currentThreadId,
+        origin: "user",
+      }),
+    );
+    this.emitEvent({ type: "goal_updated", provider: CODEX_PROVIDER, goal: response.goal });
+    return response.goal;
+  }
+
+  async clearGoal(): Promise<void> {
+    if (!this.goalsEnabled) throw new Error("This Codex runtime does not support goals");
+    await this.connect();
+    if (this.currentThreadId) await this.ensureThreadLoaded();
+    else await this.ensureThread();
+    if (!this.client || !this.currentThreadId) throw new Error("Codex thread is not available");
+    await this.client.request("thread/goal/clear", {
+      threadId: this.currentThreadId,
+      origin: "user",
+    });
+    this.emitEvent({ type: "goal_updated", provider: CODEX_PROVIDER, goal: null });
+  }
+
   private async executeGoalSubcommand(subcommand: GoalSubcommand): Promise<string> {
     if (subcommand.kind === "usage") {
       return "Usage: /goal <objective>|pause|resume|clear";
     }
     try {
-      await this.connect();
-      if (this.currentThreadId) {
-        await this.ensureThreadLoaded();
-        // A goal runs turns of its own.
-        await this.ensureHistoryIndexed();
-      } else {
-        await this.ensureThread();
-      }
-      if (!this.client || !this.currentThreadId) {
-        throw new Error("Codex thread is not available");
-      }
       switch (subcommand.kind) {
         case "set": {
-          await this.client.request("thread/goal/set", {
-            threadId: this.currentThreadId,
+          await this.setGoal({
             objective: subcommand.objective,
             status: "active",
           });
           return `Goal set: ${subcommand.objective}`;
         }
         case "pause": {
-          await this.client.request("thread/goal/set", {
-            threadId: this.currentThreadId,
-            status: "paused",
-          });
+          await this.setGoal({ status: "paused" });
           return "Goal paused.";
         }
         case "resume": {
-          await this.client.request("thread/goal/set", {
-            threadId: this.currentThreadId,
-            status: "active",
-          });
+          await this.setGoal({ status: "active" });
           return "Goal resumed.";
         }
         case "clear": {
-          await this.client.request("thread/goal/clear", {
-            threadId: this.currentThreadId,
-          });
+          await this.clearGoal();
           return "Goal cleared.";
         }
       }
@@ -6150,7 +6190,34 @@ export class CodexAppServerAgentSession implements AgentSession {
     return this.pendingNotifications;
   }
 
+  private processGoalNotification(method: string, params: unknown): boolean {
+    if (method === "thread/goal/updated") {
+      const parsed = z.object({ threadId: z.string(), goal: AgentGoalSchema }).safeParse(params);
+      if (!parsed.success) {
+        this.warnInvalidNotificationPayload(method, params);
+        return true;
+      }
+      if (parsed.data.threadId === this.currentThreadId) {
+        this.emitEvent({ type: "goal_updated", provider: CODEX_PROVIDER, goal: parsed.data.goal });
+      }
+      return true;
+    }
+    if (method === "thread/goal/cleared") {
+      const parsed = z.object({ threadId: z.string() }).safeParse(params);
+      if (!parsed.success) {
+        this.warnInvalidNotificationPayload(method, params);
+        return true;
+      }
+      if (parsed.data.threadId === this.currentThreadId) {
+        this.emitEvent({ type: "goal_updated", provider: CODEX_PROVIDER, goal: null });
+      }
+      return true;
+    }
+    return false;
+  }
+
   private async processNotification(method: string, params: unknown): Promise<void> {
+    if (this.processGoalNotification(method, params)) return;
     const notificationParams = toObjectRecord(params);
     if (method === "serverRequest/resolved" && typeof notificationParams?.requestId === "number") {
       const requestId = this.mcpElicitationPermissionIds.get(notificationParams.requestId);

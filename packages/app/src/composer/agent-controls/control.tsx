@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, type ComponentProps } from "react";
+import { forwardRef, useCallback, useState, type ComponentProps } from "react";
 import { Text, View, type PressableStateCallbackType } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
@@ -6,12 +6,14 @@ import { toolbarContentSlot, toolbarSlot } from "@/components/ui/control-geometr
 import { useComposerControlLayout } from "@/composer/agent-controls/layout-context";
 import { ComposerToolbarGlyph } from "@/composer/agent-controls/glyph";
 import type { AgentControlIcon } from "@/agent-controls/icons";
+import { isNative } from "@/constants/platform";
 
 type AgentControlTriggerProps = Omit<
   ComponentProps<typeof ComboboxTrigger>,
   "accessibilityLabel" | "block" | "children" | "chevron" | "onPress" | "style"
 > & {
   icon: AgentControlIcon;
+  hoverIcon?: AgentControlIcon;
   iconColor?: string;
   surface: "toolbar" | "sheet";
   label: string;
@@ -27,6 +29,7 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
   function AgentControlTrigger(
     {
       icon: Icon,
+      hoverIcon: HoverIcon,
       iconColor,
       surface,
       label,
@@ -38,6 +41,8 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
       onPress,
       accessibilityLabel,
       testID,
+      onHoverIn,
+      onHoverOut,
       ...triggerProps
     },
     ref,
@@ -45,6 +50,22 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
     const { glyphs } = useComposerControlLayout();
     const glyphRole = showToolbarLabel ? "label" : "icon";
     const glyph = glyphs[glyphRole];
+    const [isHovered, setHovered] = useState(false);
+    const handleHoverIn = useCallback<NonNullable<typeof onHoverIn>>(
+      (event) => {
+        setHovered(true);
+        onHoverIn?.(event);
+      },
+      [onHoverIn],
+    );
+    const handleHoverOut = useCallback<NonNullable<typeof onHoverOut>>(
+      (event) => {
+        setHovered(false);
+        onHoverOut?.(event);
+      },
+      [onHoverOut],
+    );
+    const DisplayIcon = HoverIcon && (isHovered || isNative) ? HoverIcon : Icon;
     const isSheet = surface === "sheet";
     const toolbarIconColor =
       glyph.tone === "foreground" ? styles.iconColorForeground.color : styles.iconColor.color;
@@ -68,6 +89,8 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
         collapsable={false}
         disabled={disabled}
         onPress={onPress}
+        onHoverIn={handleHoverIn}
+        onHoverOut={handleHoverOut}
         style={triggerStyle}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
@@ -77,11 +100,15 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
       >
         {isSheet ? (
           <View style={styles.sheetGlyph}>
-            <Icon size={16} color={resolvedIconColor} />
+            <DisplayIcon size={16} color={resolvedIconColor} />
           </View>
         ) : (
           <ComposerToolbarGlyph role={glyphRole}>
-            <Icon size={glyph.size} strokeWidth={glyph.strokeWidth} color={resolvedIconColor} />
+            <DisplayIcon
+              size={glyph.size}
+              strokeWidth={glyph.strokeWidth}
+              color={resolvedIconColor}
+            />
           </ComposerToolbarGlyph>
         )}
         {isSheet ? (

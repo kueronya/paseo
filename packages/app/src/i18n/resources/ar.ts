@@ -2,6 +2,41 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const ar: TranslationResources = {
+  composerModes: {
+    plan: "خطة",
+    clearPlan: "مسح الخطة",
+    commandDescription: "صِف مهمتك لإنشاء خطة",
+    placeholder: "صِف مهمتك لإنشاء خطة…",
+  },
+  agentGoals: {
+    commandDescription: "عيّن هدفًا لمواصلة السعي لتحقيقه",
+    placeholder: "صف هدفك والنتائج المطلوب تحقيقها",
+    cancelEntry: "مسح الهدف",
+    textOnly: "تدعم الأهداف النص فقط. أزل المرفقات قبل تعيين هدف.",
+    pursuing: "جارٍ السعي لتحقيق الهدف",
+    title: "الهدف",
+    set: "تعيين هدف",
+    accessibilityLabel: "الهدف: {{objective}}",
+    tokensUsed: "الرموز المستخدمة: {{count}}",
+    tokenBudgetValue: "ميزانية الرموز: {{count}}",
+    timeUsed: "الوقت المستخدم: {{seconds}} ثانية",
+    pause: "إيقاف الهدف مؤقتًا",
+    resume: "استئناف الهدف",
+    edit: "تعديل الهدف",
+    clear: "مسح الهدف",
+    objective: "الغاية",
+    tokenBudget: "ميزانية الرموز",
+    unlimited: "غير محدودة",
+    invalidBudget: "أدخل عددًا صحيحًا موجبًا.",
+    save: "حفظ الهدف",
+    active: "نشط",
+    paused: "متوقف مؤقتًا",
+    blocked: "محظور",
+    usageLimited: "تم بلوغ حد الاستخدام",
+    budgetLimited: "تم بلوغ الميزانية",
+    complete: "مكتمل",
+  },
+
   pluginCombobox: {
     searching: "جارٍ البحث…",
     empty: "لا توجد نتائج",
@@ -131,6 +166,17 @@ export const ar: TranslationResources = {
     },
   },
   composer: {
+    queue: {
+      steerNow: "توجيه",
+      interruptNow: "مقاطعة وإرسال",
+      actions: "إجراءات الرسالة في قائمة الانتظار",
+      edit: "تعديل الرسالة",
+      delete: "حذف",
+      moveUp: "نقل لأعلى",
+      moveDown: "نقل لأسفل",
+      save: "حفظ",
+      cancel: "إلغاء",
+    },
     placeholders: {
       desktop: "أرسل رسالة إلى الوكيل أو ضع علامة على @files أو استخدم /commands و /skills",
       mobile: "الرسالة، @files ، /commands",

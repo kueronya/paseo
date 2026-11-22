@@ -6,6 +6,7 @@ import {
   type AgentConfigSessionHost,
 } from "./agent-config-session.js";
 import type { AgentProviderNotice } from "../../agent/agent-sdk-types.js";
+import type { AgentGoal, AgentGoalUpdate } from "@getpaseo/protocol/agent-goals";
 import type { SessionOutboundMessage } from "../../messages.js";
 
 class FakeAgentConfigOperations implements AgentConfigOperations {
@@ -20,6 +21,27 @@ class FakeAgentConfigOperations implements AgentConfigOperations {
   thinkingNotice: AgentProviderNotice | null = null;
   loadFailure: Error | null = null;
   failWith: Error | null = null;
+  goal: AgentGoal | null = null;
+
+  async getGoal(): Promise<AgentGoal | null> {
+    if (this.failWith) throw this.failWith;
+    return this.goal;
+  }
+
+  async setGoal(_agentId: string, update: AgentGoalUpdate): Promise<AgentGoal | null> {
+    if (this.failWith) throw this.failWith;
+    this.goal = {
+      objective: update.objective ?? "Current objective",
+      status: update.status ?? "active",
+      ...update,
+    };
+    return this.goal;
+  }
+
+  async clearGoal(): Promise<void> {
+    if (this.failWith) throw this.failWith;
+    this.goal = null;
+  }
 
   async ensureLoaded(agentId: string): Promise<void> {
     this.loadedAgentIds.push(agentId);
@@ -69,6 +91,82 @@ function makeSubsystem() {
 }
 
 describe("AgentConfigSession", () => {
+  test("goal controls return authoritative state without submitting a prompt", async () => {
+    const { subsystem, emitted, operations } = makeSubsystem();
+    await subsystem.handleGoalRequest({
+      type: "agent.goal.set.request",
+      agentId: "agent-1",
+      requestId: "set",
+      update: { objective: "Ship the feature", tokenBudget: 5000 },
+    });
+    await subsystem.handleGoalRequest({
+      type: "agent.goal.get.request",
+      agentId: "agent-1",
+      requestId: "get",
+    });
+    await subsystem.handleGoalRequest({
+      type: "agent.goal.clear.request",
+      agentId: "agent-1",
+      requestId: "clear",
+    });
+    expect(emitted).toEqual([
+      {
+        type: "agent.goal.set.response",
+        payload: {
+          requestId: "set",
+          agentId: "agent-1",
+          accepted: true,
+          error: null,
+          goal: { objective: "Ship the feature", status: "active", tokenBudget: 5000 },
+        },
+      },
+      {
+        type: "agent.goal.get.response",
+        payload: {
+          requestId: "get",
+          agentId: "agent-1",
+          accepted: true,
+          error: null,
+          goal: { objective: "Ship the feature", status: "active", tokenBudget: 5000 },
+        },
+      },
+      {
+        type: "agent.goal.clear.response",
+        payload: {
+          requestId: "clear",
+          agentId: "agent-1",
+          accepted: true,
+          error: null,
+          goal: null,
+        },
+      },
+    ]);
+    expect(operations.loadedAgentIds).toEqual(["agent-1", "agent-1", "agent-1"]);
+    expect(operations.callLog).toEqual([]);
+  });
+
+  test("goal rejection is explicit and preserves the correlated response type", async () => {
+    const { subsystem, emitted, operations } = makeSubsystem();
+    operations.failWith = new Error("Goals are unavailable");
+    await subsystem.handleGoalRequest({
+      type: "agent.goal.set.request",
+      agentId: "agent-1",
+      requestId: "failed",
+      update: { status: "paused" },
+    });
+    expect(emitted).toEqual([
+      {
+        type: "agent.goal.set.response",
+        payload: {
+          requestId: "failed",
+          agentId: "agent-1",
+          accepted: false,
+          error: "Goals are unavailable",
+          goal: null,
+        },
+      },
+    ]);
+  });
   test("set mode: forwards the args and emits an accepted response carrying the notice", async () => {
     const { subsystem, emitted, operations } = makeSubsystem();
     operations.modeNotice = { type: "info", message: "Switched to plan mode" };

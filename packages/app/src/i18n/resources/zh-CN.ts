@@ -2,6 +2,41 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const zhCN: TranslationResources = {
+  composerModes: {
+    plan: "计划",
+    clearPlan: "清除计划",
+    commandDescription: "描述任务以生成计划",
+    placeholder: "描述任务以生成计划…",
+  },
+  agentGoals: {
+    commandDescription: "设定一个持续推进的目标",
+    placeholder: "描述你的目标和希望达成的结果",
+    cancelEntry: "清除目标",
+    textOnly: "目标仅支持文本。请先移除附件，再设定目标。",
+    pursuing: "正在追求目标",
+    title: "目标",
+    set: "设置目标",
+    accessibilityLabel: "目标：{{objective}}",
+    tokensUsed: "已用令牌：{{count}}",
+    tokenBudgetValue: "令牌预算：{{count}}",
+    timeUsed: "已用时间：{{seconds}}秒",
+    pause: "暂停目标",
+    resume: "继续目标",
+    edit: "编辑目标",
+    clear: "清除目标",
+    objective: "目标",
+    tokenBudget: "令牌预算",
+    unlimited: "不限",
+    invalidBudget: "请输入正整数。",
+    save: "保存目标",
+    active: "进行中",
+    paused: "已暂停",
+    blocked: "受阻",
+    usageLimited: "已达用量上限",
+    budgetLimited: "已达预算上限",
+    complete: "已完成",
+  },
+
   pluginCombobox: {
     searching: "搜索中…",
     empty: "无结果",
@@ -131,6 +166,17 @@ export const zhCN: TranslationResources = {
     },
   },
   composer: {
+    queue: {
+      steerNow: "引导",
+      interruptNow: "中断并发送",
+      actions: "排队消息操作",
+      edit: "编辑消息",
+      delete: "删除",
+      moveUp: "上移",
+      moveDown: "下移",
+      save: "保存",
+      cancel: "取消",
+    },
     placeholders: {
       desktop: "给 Agent 发消息，标记 @files，或使用 /commands 和 /skills",
       mobile: "发消息，@files，/commands",

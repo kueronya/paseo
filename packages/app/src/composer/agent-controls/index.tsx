@@ -103,6 +103,8 @@ import {
   type DraftAgentProfileControls,
 } from "@/agent-profiles";
 import { buildSettingsHostSectionRoute } from "@/utils/host-routes";
+import { ComposerModeControl, useComposerModeControls } from "@/composer/modes";
+import { PLAN_MODE_FEATURE_ID } from "@/agent-controls/policy";
 
 interface AgentControlOption {
   id: string;
@@ -769,7 +771,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     selectedModelId,
     thinkingItems,
     effortKeys,
-    featureItems,
+    featureItems: allFeatureItems,
     onApplyAgentProfile,
     onEditAgentProfiles,
     onCreateAgentProfile,
@@ -796,6 +798,10 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
     handleCloseSheet,
     modelSelectorServerId,
   } = props;
+  const composerModes = useComposerModeControls();
+  const featureItems = composerModes
+    ? allFeatureItems.filter((item) => item.id !== `feature-${PLAN_MODE_FEATURE_ID}`)
+    : allFeatureItems;
   const { action: toggleAction, keys: modelKeys } = useModelPickerShortcut(disabled);
   const modelTooltipLabel = t(getAgentControlHintKey("model"));
   const modelToolbar = useMemo(
@@ -897,6 +903,7 @@ function DesktopAgentControlsContent(props: DesktopAgentControlsContentProps) {
           onActionComplete={onDropdownClose}
         />
       )}
+      <ComposerModeControl disabled={disabled} />
     </>
   );
 }
@@ -915,7 +922,7 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     selectedModelId,
     thinkingItems,
     effortKeys,
-    featureItems,
+    featureItems: allFeatureItems,
     onApplyAgentProfile,
     onEditAgentProfiles,
     onCreateAgentProfile,
@@ -939,6 +946,10 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     modelSelectorServerId,
     canSwitchProvider,
   } = props;
+  const composerModes = useComposerModeControls();
+  const featureItems = composerModes
+    ? allFeatureItems.filter((item) => item.id !== `feature-${PLAN_MODE_FEATURE_ID}`)
+    : allFeatureItems;
 
   const sheetControls = (
     <View style={styles.combinedSheetControls} testID="agent-controls-combined-sheet-controls">
@@ -963,34 +974,39 @@ function SheetAgentControlsContent(props: SheetAgentControlsContentProps) {
     </View>
   );
 
-  return canSelectModel ? (
-    <CompactModelSheet
-      providers={modelSelectorProviders}
-      selectedProvider={provider}
-      selectedModel={selectedModelId ?? ""}
-      thinkingLabel={displayThinking}
-      effortKeys={effortKeys}
-      onSelect={handleSheetModelSelect}
-      profiles={agentProfiles}
-      onApplyProfile={onApplyAgentProfile}
-      onEditProfiles={onEditAgentProfiles}
-      onCreateProfile={onCreateAgentProfile}
-      onEditProfile={onEditAgentProfile}
-      contextBridge={sheetBridge}
-      isLoading={isModelLoading}
-      disabled={disabled}
-      onOpen={onModelSelectorOpen}
-      onClose={onDropdownClose}
-      onRetryProvider={onRetryModelProvider}
-      isRetryingProvider={isRetryingModelProvider}
-      serverId={modelSelectorServerId}
-      glyphs={glyphs}
-      showLabels={showLabels}
-      canSwitchProvider={canSwitchProvider}
-    >
-      {sheetControls}
-    </CompactModelSheet>
-  ) : null;
+  return (
+    <>
+      {canSelectModel ? (
+        <CompactModelSheet
+          providers={modelSelectorProviders}
+          selectedProvider={provider}
+          selectedModel={selectedModelId ?? ""}
+          thinkingLabel={displayThinking}
+          effortKeys={effortKeys}
+          onSelect={handleSheetModelSelect}
+          profiles={agentProfiles}
+          onApplyProfile={onApplyAgentProfile}
+          onEditProfiles={onEditAgentProfiles}
+          onCreateProfile={onCreateAgentProfile}
+          onEditProfile={onEditAgentProfile}
+          contextBridge={sheetBridge}
+          isLoading={isModelLoading}
+          disabled={disabled}
+          onOpen={onModelSelectorOpen}
+          onClose={onDropdownClose}
+          onRetryProvider={onRetryModelProvider}
+          isRetryingProvider={isRetryingModelProvider}
+          serverId={modelSelectorServerId}
+          glyphs={glyphs}
+          showLabels={showLabels}
+          canSwitchProvider={canSwitchProvider}
+        >
+          {sheetControls}
+        </CompactModelSheet>
+      ) : null}
+      <ComposerModeControl disabled={disabled} />
+    </>
+  );
 }
 
 function useAgentOptionControls(

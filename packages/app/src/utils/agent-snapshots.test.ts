@@ -40,6 +40,20 @@ function createSnapshot(
 }
 
 describe("normalizeAgentSnapshot", () => {
+  it("round-trips active, cleared, and absent goal snapshots", () => {
+    const goal = {
+      objective: "Ship importer",
+      status: "active",
+      tokenBudget: 5000,
+      tokensUsed: 1200,
+    };
+    for (const value of [goal, null, undefined]) {
+      const snapshot = { ...createSnapshot(), goal: value };
+      const projected = projectAgentSnapshot(normalizeAgentSnapshot(snapshot, "server-1"));
+      expect(projected.goal).toEqual(value);
+    }
+  });
+
   it("keeps a closed agent's stored options and controls, so its Fast control draws", () => {
     const speed = {
       type: "select" as const,
