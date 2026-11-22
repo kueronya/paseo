@@ -185,7 +185,7 @@ export function EmbeddedSurface() {
       {snapshot.error ? (
         <View style={styles.error}>
           <Text style={styles.errorText}>{snapshot.error}</Text>
-          <Button variant="ghost" size="xs" onPress={dismissError}>
+          <Button variant="ghost" size="sm" onPress={dismissError}>
             Dismiss
           </Button>
         </View>

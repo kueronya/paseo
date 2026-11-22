@@ -63,8 +63,12 @@ export function TVNewChat({
   const snapshot = useProvidersSnapshot(target.serverId, { cwd: target.cwd });
   const agentProfiles = useAgentProfiles(target.serverId);
   const providers = useMemo(
-    () => buildSelectableProviderSelectorProviders(snapshot.entries),
-    [snapshot.entries],
+    () =>
+      buildSelectableProviderSelectorProviders(snapshot.entries, {
+        isConnected: connected,
+        selectedProvider: null,
+      }),
+    [snapshot.entries, connected],
   );
   const [busy, setBusy] = useState(false);
   const close = useCallback(() => {

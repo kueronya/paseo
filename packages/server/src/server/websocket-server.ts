@@ -824,6 +824,7 @@ export class VoiceAssistantWebSocketServer {
           request: { prompt, activeTurnBehavior: behavior },
           send: async () => {
             const result = await sendPromptToAgent({
+              agentMessages: this.agentMessages,
               agentManager,
               agentStorage,
               agentId,
