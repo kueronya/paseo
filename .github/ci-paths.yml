@@ -36,6 +36,7 @@ hub:
 server:
   - "plugins/**"
   - "packages/server/**"
+  - "packages/vscode/src/**"
   - "packages/app/e2e/support/fixtures/recording.*"
 
 desktop:
@@ -52,6 +53,12 @@ app:
   - "packages/expo-two-way-audio/**"
 
 sdk:
+  - "packages/app/src/vscode/**"
+  - "packages/app/src/**/*.vscode.*"
+  - "packages/app/metro.config.cjs"
+  - "packages/app/app.config.js"
+  - "packages/app/package.json"
+  - "packages/vscode/**"
   - "packages/plugin/**"
   - "plugin-examples/**"
   - "public-docs/plugins/**"

@@ -187,6 +187,8 @@ function buildFirstAgentContext(input: {
 }
 
 interface NewWorkspaceScreenProps {
+  hideHeader?: boolean;
+  allowTerminalLaunch?: boolean;
   serverId: string;
   sourceDirectory?: string;
   projectId?: string;
@@ -916,6 +918,8 @@ function useNewWorkspaceInitialContext({
 }
 
 export function NewWorkspaceScreen({
+  hideHeader,
+  allowTerminalLaunch,
   serverId,
   sourceDirectory: sourceDirectoryProp,
   projectId,
@@ -996,8 +1000,14 @@ export function NewWorkspaceScreen({
   // daemon-side falls back to chat rather than leaving a dead selection.
   const [manualLaunchTarget, setManualLaunchTarget] = useState<LaunchTarget | null>(null);
   const launchTarget = useMemo(
-    () => resolveLaunchTarget(manualLaunchTarget ?? formPreferences.launchTarget, terminalProfiles),
-    [manualLaunchTarget, formPreferences.launchTarget, terminalProfiles],
+    () =>
+      resolveLaunchTarget(
+        allowTerminalLaunch === false
+          ? undefined
+          : (manualLaunchTarget ?? formPreferences.launchTarget),
+        terminalProfiles,
+      ),
+    [allowTerminalLaunch, manualLaunchTarget, formPreferences.launchTarget, terminalProfiles],
   );
   const [terminalPromptText, setTerminalPromptText] = useState("");
   const {
@@ -1133,6 +1143,7 @@ export function NewWorkspaceScreen({
     cwd: selectedSourceDirectory ?? "",
   });
 
+  const launchDisabled = isPending || allowTerminalLaunch === false;
   const {
     effectiveIsolation,
     setIsolation,
@@ -1648,7 +1659,7 @@ export function NewWorkspaceScreen({
       target: launchTarget,
       onChange: setManualLaunchTarget,
       profiles: terminalProfiles,
-      disabled: isPending,
+      disabled: launchDisabled,
     },
   });
 
@@ -1722,6 +1733,7 @@ export function NewWorkspaceScreen({
       <NewWorkspaceLayout
         isCompact={isCompact}
         fullscreen={isComposerFullscreen}
+        hideHeader={hideHeader}
         title={t("newWorkspace.title")}
         formStack={formStack}
         onImportSession={importSession.open}
@@ -1816,6 +1828,7 @@ function useNewWorkspaceComposerEditing() {
 function NewWorkspaceLayout({
   isCompact,
   fullscreen,
+  hideHeader,
   title,
   formStack,
   onImportSession,
@@ -1824,6 +1837,7 @@ function NewWorkspaceLayout({
   isCompact: boolean;
   /** The composer covers the screen; the header leaves and the dock fills the content. */
   fullscreen: boolean;
+  hideHeader?: boolean;
   title: string;
   formStack: ReactNode;
   onImportSession: () => void;
@@ -1848,7 +1862,7 @@ function NewWorkspaceLayout({
   );
   return (
     <>
-      {fullscreen ? null : (
+      {fullscreen || hideHeader ? null : (
         <MenuHeader borderless rightContent={isCompact ? importSessionButton : undefined} />
       )}
       <View style={styles.content}>

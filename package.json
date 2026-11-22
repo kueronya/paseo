@@ -32,9 +32,13 @@
     "packages/relay",
     "packages/website",
     "packages/desktop",
-    "packages/cli"
+    "packages/cli",
+    "packages/vscode"
   ],
   "scripts": {
+    "build:vscode": "npm run build:app-deps && npm run build:vscode-ui --workspace=@getpaseo/app && npm run build --workspace=paseo-vscode",
+    "dev:vscode": "npm run build:vscode && npm run launch --workspace=paseo-vscode",
+    "package:vscode": "npm run build:vscode && npm run package --workspace=paseo-vscode",
     "dev": "npm run dev:server",
     "dev:win": "powershell ./scripts/dev.ps1",
     "dev:server": "cross-env PASEO_LISTEN=127.0.0.1:6768 ./scripts/dev-daemon.sh",
