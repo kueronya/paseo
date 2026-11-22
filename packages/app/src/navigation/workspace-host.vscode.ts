@@ -29,7 +29,7 @@ export function navigateInWorkspaceHost(route: string): boolean {
   // creation request alive until the agent is ready before opening its VS Code window.
   const creation =
     target?.kind === "draft"
-      ? useWorkspaceDraftSubmissionStore.getState().creationByDraftId[target.draftId]
+      ? useWorkspaceDraftSubmissionStore.getState().pendingByDraftId[target.draftId]?.agentCreation
       : undefined;
   void (async () => {
     if (creation) agentId = (await creation.result).id;

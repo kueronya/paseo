@@ -75,7 +75,7 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
     backgroundWork: agent.backgroundWork,
     ...projectActiveTurn(agent),
     capabilities: agent.capabilities,
-    ...(agent.goal !== undefined ? { goal: agent.goal } : {}),
+    goal: agent.goal,
     currentModeId: agent.currentModeId,
     availableModes: agent.availableModes,
     pendingPermissions: agent.pendingPermissions,
