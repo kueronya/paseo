@@ -106,6 +106,20 @@ Agent Provider，包括 Paseo 自带的一等 Provider 和你在 `agents.provide
 
 相对路径基于 `PASEO_HOME` 解析。已有的 worktree 保持原位；修改此设置只会改变 Paseo 之后创建和发现由 Paseo 管理的 worktree 的位置。
 
+### 创建钩子超时 {#creation-hook-timeout}
+
+`worktrees.createTimeoutMs` 设置每个插件的 `worktree.create.after` 钩子的超时时间，包括内置的 `.worktreeinclude` 文件复制步骤。这些钩子完成后才运行工作区 setup、打开终端或启动 Agent。默认值为 `120000` 毫秒（2 分钟）。
+
+```json
+{
+  "worktrees": {
+    "createTimeoutMs": 180000
+  }
+}
+```
+
+使用不大于 `2147483647` 的正整数。修改后需要重启 daemon；重新加载配置会将 `worktrees.createTimeoutMs` 列为需要重启的设置。其他钩子遵循[插件钩子超时契约](/docs/plugins/hooks#context-and-cleanup)。
+
 ## 语音 {#voice}
 
 语音通过 `features.dictation` 和 `features.voiceMode` 配置，Provider 凭据放在 `providers` 下。

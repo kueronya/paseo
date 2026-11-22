@@ -70,6 +70,15 @@ const ProvidersSchema = z
 const WorktreesConfigSchema = z
   .object({
     root: z.string().min(1).optional(),
+    createTimeoutMs: z
+      .number()
+      .int()
+      .positive()
+      .max(2_147_483_647)
+      .optional()
+      .describe(
+        "Timeout in milliseconds for each worktree.create.after plugin hook. Defaults to 120000. Requires a daemon restart.",
+      ),
     servicePorts: PaseoServicePortAllocationSchema.optional(),
   })
   .strict();

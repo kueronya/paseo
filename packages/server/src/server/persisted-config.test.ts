@@ -130,6 +130,21 @@ describe("PersistedConfigSchema daemon web UI feature config", () => {
 });
 
 describe("PersistedConfigSchema worktrees config", () => {
+  test("accepts a worktree creation hook timeout", () => {
+    const parsed = PersistedConfigSchema.parse({ worktrees: { createTimeoutMs: 120_000 } });
+
+    expect(parsed.worktrees?.createTimeoutMs).toBe(120_000);
+  });
+
+  test.each([0, -1, 1.5, 2_147_483_648, "120000"])(
+    "rejects an invalid worktree creation hook timeout: %j",
+    (createTimeoutMs) => {
+      expect(PersistedConfigSchema.safeParse({ worktrees: { createTimeoutMs } }).success).toBe(
+        false,
+      );
+    },
+  );
+
   test("accepts optional worktree root", () => {
     const parsed = PersistedConfigSchema.parse({
       worktrees: {

@@ -340,6 +340,12 @@
           "type": "string",
           "minLength": 1
         },
+        "createTimeoutMs": {
+          "description": "Timeout in milliseconds for each worktree.create.after plugin hook. Defaults to 120000. Requires a daemon restart.",
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 2147483647
+        },
         "servicePorts": {
           "type": "object",
           "properties": {

@@ -26,7 +26,7 @@ export default function contribute(server: PluginServerContext) {
 
 Names follow `subject.operation.position`: the subject, the operation, then `before` or `after`. The name identifies a lifecycle position. Whether Paseo waits is a per-hook property shown in the table below. `workspace` covers every workspace; `worktree` covers only git worktrees.
 
-- Waiting hooks finish before Paseo continues. Throwing, returning invalid data, or exceeding 30 seconds fails the operation with `Plugin <id> <hook> failed: …`. Request-changing hooks receive `{ request }` and may return a complete replacement request or `undefined`.
+- Waiting hooks finish before Paseo continues. Throwing, returning invalid data, or exceeding the [hook timeout](#context-and-cleanup) fails the operation with `Plugin <id> <hook> failed: …`. Request-changing hooks receive `{ request }` and may return a complete replacement request or `undefined`.
 - Notifications receive the event object and return `Promise<void>`. Paseo does not wait; errors are logged against the plugin and the operation continues. `agent.turn.before` and `agent.permission.before` are notifications fired when a turn starts or a permission becomes pending.
 
 All handlers must be async. Turn completion includes success, failure, and cancellation; inspect `outcome`. Permission completion includes every resolution; inspect `resolution`.
@@ -212,7 +212,7 @@ Ordering: `worktree.create.before` → worktree manager `create` (or `git worktr
 
 ## worktree.create.after
 
-Paseo waits for this hook after a new git worktree exists and before workspace registration, setup, terminals, or agents. Receives `{ worktree: { path, branch, sourceCheckout } }`: the absolute worktree path, branch name, and source checkout directory. There is no workspace id yet. Return nothing; write files directly into the worktree. Throwing or exceeding 30 seconds aborts creation and removes the new worktree.
+Paseo waits for this hook after a new git worktree exists and before workspace registration, setup, terminals, or agents. Receives `{ worktree: { path, branch, sourceCheckout } }`: the absolute worktree path, branch name, and source checkout directory. There is no workspace id yet. Return nothing; write files directly into the worktree. Throwing or exceeding the [worktree creation timeout](/docs/configuration#creation-hook-timeout) aborts creation and removes the new worktree.
 
 This covers branch-off, branch checkout, and PR checkout creation. Restoring a missing archived worktree uses a separate recovery path and does not fire this hook.
 
@@ -482,7 +482,7 @@ metadata and call inputs/results cross the process boundary. Paseo validates inp
 `execute`. Invalid input returns schema issues to the agent. A thrown error becomes
 `{ isError: true, text: message }` and the plugin keeps running. Canceling the call or closing its
 transport aborts `signal` and discards the result. Tool calls have a 10 minute ceiling, separate
-from the 30 second hook timeout. Closing or reopening an agent session drops its old definitions.
+from the [hook timeout](#context-and-cleanup). Closing or reopening an agent session drops its old definitions.
 
 Return model-visible text in `text`. `structuredContent` must be JSON-serializable; when `text` is
 omitted, Paseo formats that value as text for the model. Set `isError: true` to report a tool error.
@@ -679,18 +679,18 @@ replaces that scope's prior value.
 
 ## Context and cleanup
 
-| Contract                           | Behavior                                                                                                         |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `context.paseo`                    | Existing SDK connected to this daemon                                                                            |
-| `context.signal`                   | Aborted on invocation timeout or plugin stop; pass to external requests                                          |
-| Input data                         | Detached snapshot; change state through returned requests or SDK commands                                        |
-| Registration result                | Idempotent remover, e.g. `const remove = server.addHook(...); remove();`                                         |
-| Reload, disable, removal, shutdown | Remaining registrations removed                                                                                  |
-| Unknown hook name                  | Registration fails                                                                                               |
-| Hook timeout                       | 30 seconds; aborts the signal. A waiting hook fails the pending operation; a notification handler logs an error. |
-| Event-handler error                | Logged against plugin; original operation continues                                                              |
-| Event delivery                     | Live, best effort; no replay, persistence, or automatic retry                                                    |
-| Event concurrency                  | Different events may overlap; callback completion order is not guaranteed                                        |
+| Contract                           | Behavior                                                                                                                                                                                                                    |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `context.paseo`                    | Existing SDK connected to this daemon                                                                                                                                                                                       |
+| `context.signal`                   | Aborted on invocation timeout or plugin stop; pass to external requests                                                                                                                                                     |
+| Input data                         | Detached snapshot; change state through returned requests or SDK commands                                                                                                                                                   |
+| Registration result                | Idempotent remover, e.g. `const remove = server.addHook(...); remove();`                                                                                                                                                    |
+| Reload, disable, removal, shutdown | Remaining registrations removed                                                                                                                                                                                             |
+| Unknown hook name                  | Registration fails                                                                                                                                                                                                          |
+| Hook timeout                       | 30 seconds, except for the configurable [`worktree.create.after` deadline](/docs/configuration#creation-hook-timeout); aborts the signal. A waiting hook fails the pending operation; a notification handler logs an error. |
+| Event-handler error                | Logged against plugin; original operation continues                                                                                                                                                                         |
+| Event delivery                     | Live, best effort; no replay, persistence, or automatic retry                                                                                                                                                               |
+| Event concurrency                  | Different events may overlap; callback completion order is not guaranteed                                                                                                                                                   |
 
 ## Complete examples
 

@@ -62,6 +62,7 @@ import { InternalPluginChild } from "./internal-child.js";
 import { evaluateBundle } from "./bundle-evaluator.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
+const DEFAULT_WORKTREE_CREATE_TIMEOUT_MS = 120_000;
 const WORKTREE_MANAGER_TIMEOUT_MS = 120_000;
 const TOOL_CALL_TIMEOUT_MS = 10 * 60_000;
 
@@ -195,6 +196,7 @@ interface RemoteProviderConnection {
 
 interface PluginRuntimeDependencies {
   settingsDirectory?: string;
+  worktreeCreateTimeoutMs?: number;
   onSettingsChanged?: (pluginId: string, settingsId: string) => void;
   spawnChild?: () => PluginChild;
   sessionHost?: PluginPaseoSessionHost;
@@ -1004,6 +1006,10 @@ export class PluginRuntime {
     if (!child) throw new Error(`Plugin ${pluginId} has no server entry`);
     const requestId = message.requestId;
     signal?.throwIfAborted();
+    const worktreeCreateHookTimeout =
+      message.type === "hook" && message.name === "worktree.create.after"
+        ? (this.dependencies.worktreeCreateTimeoutMs ?? DEFAULT_WORKTREE_CREATE_TIMEOUT_MS)
+        : undefined;
     return new Promise((resolve, reject) => {
       const cancel = () => {
         clearTimeout(timeout);
@@ -1017,7 +1023,7 @@ export class PluginRuntime {
         signal?.removeEventListener("abort", cancel);
         reject(signal?.reason ?? new Error("Plugin request canceled"));
       };
-      const timeoutMs = options.timeoutMs ?? requestTimeoutMs(message);
+      const timeoutMs = options.timeoutMs ?? worktreeCreateHookTimeout ?? requestTimeoutMs(message);
       const timeout =
         timeoutMs === null
           ? undefined

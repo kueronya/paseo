@@ -31,4 +31,10 @@ describe("daemon plugin config", () => {
 
     expect(loadConfig(home, { env: {} }).pluginsEnabled).toBe(true);
   });
+
+  test("loads the configured worktree creation hook timeout", async () => {
+    const home = await createPaseoHome({ worktrees: { createTimeoutMs: 60_000 } });
+
+    expect(loadConfig(home, { env: {} }).worktreeCreateTimeoutMs).toBe(60_000);
+  });
 });
