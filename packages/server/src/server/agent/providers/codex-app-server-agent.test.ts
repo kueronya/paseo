@@ -189,11 +189,15 @@ function createProviderWithFakeAppServer(
     runtimeSettings?: ConstructorParameters<typeof CodexAppServerAgentClient>[1];
     customProvider?: { id: string; label: string; extends: string };
     goalsEnabled?: boolean;
+    onSpawn?: (args: string[]) => void;
   },
 ): CodexAppServerAgentClient {
   const provider = new CodexAppServerAgentClient(createTestLogger(), options?.runtimeSettings, {
     customProvider: options?.customProvider,
-    appServerProcess: createFakeCodexAppServerProcess(() => appServer.child),
+    appServerProcess: createFakeCodexAppServerProcess(({ args }) => {
+      options?.onSpawn?.(args);
+      return appServer.child;
+    }),
   });
   const internals = castInternals<{
     goalsEnabledPromise: Promise<boolean> | null;
@@ -204,10 +208,12 @@ function createProviderWithFakeAppServer(
   return provider;
 }
 
-function createFakeCodexAppServerProcess(spawn: () => ChildProcessWithoutNullStreams) {
+function createFakeCodexAppServerProcess(
+  spawn: (input: { args: string[] }) => ChildProcessWithoutNullStreams,
+) {
   return {
     resolvePrefix: async () => ({ command: "codex", args: [] }),
-    spawn: () => spawn(),
+    spawn,
   };
 }
 
@@ -1839,12 +1845,35 @@ describe("Codex app-server provider", () => {
   });
 
   test.each([true, false])(
-    "advertises /goal only for persisted Codex sessions (persistSession: %s)",
+    "looks up goals only for persisted Codex sessions (persistSession: %s)",
     async (persistSession) => {
-      const appServer = createFakeCodexAppServer({});
-      const provider = createProviderWithFakeAppServer(appServer, { goalsEnabled: true });
+      const goal: AgentGoal = { objective: "Ship the feature", status: "active" };
+      const appServer = createFakeCodexAppServer({
+        "thread/goal/get": () =>
+          persistSession
+            ? { goal }
+            : {
+                __jsonRpcError: {
+                  code: -32600,
+                  message: "ephemeral thread does not support goals",
+                },
+              },
+      });
+      const onSpawn = vi.fn();
+      const provider = createProviderWithFakeAppServer(appServer, { goalsEnabled: true, onSpawn });
       const session = await provider.createSession(createConfig(), undefined, { persistSession });
       try {
+        await session.startTurn("Generate metadata");
+        await expect(session.getGoal!()).resolves.toEqual(persistSession ? goal : null);
+        expect(session.capabilities.supportsGoalControl).toBe(persistSession);
+        const goalRequests = appServer
+          .requests()
+          .filter((request) => request.method === "thread/goal/get");
+        expect(goalRequests.map((request) => request.params)).toEqual(
+          persistSession ? [{ threadId: "thread-1" }] : [],
+        );
+        const expectedArgs = persistSession ? ["app-server", "--enable", "goals"] : ["app-server"];
+        expect(onSpawn).toHaveBeenCalledExactlyOnceWith(expectedArgs);
         const commands = await session.listCommands!();
         expect(
           commands.some((command) => command.name === "goal" && command.kind === "command"),
