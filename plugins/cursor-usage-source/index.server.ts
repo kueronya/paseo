@@ -1,14 +1,15 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { inputSchema } from "./shared/input.js";
-import { fetchUsage, discover } from "./server/usage.js";
+import { fetchUsage, discover, discoverSession } from "./server/usage.js";
 
 export default function contribute(server: PluginServerContext) {
   server.registerUsageSource({
     id: "cursor",
     label: "Cursor",
     icon: "icon.svg",
+    providers: ["cursor"],
     input: inputSchema,
-    discover: () => discover(),
+    discover: (scope) => (scope.kind === "global" ? discover() : discoverSession(scope)),
     fetch: fetchUsage,
   });
   return () => {};
