@@ -21,7 +21,6 @@ import {
   BrowserWindow,
   ClipboardItem,
   clipboard,
-  dialog,
   Menu,
   ipcMain,
   nativeImage,
