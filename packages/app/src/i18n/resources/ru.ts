@@ -2,6 +2,27 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const ru: TranslationResources = {
+  workspaceWindows: {
+    settingsTitle: "Дополнительные окна",
+    raiseOnFocus: "Выводить на передний план при фокусе на Paseo",
+    unsupportedPanel: "Эту панель нельзя переместить в окно рабочего пространства.",
+    moveTab: "Переместить вкладку в окно",
+    movePane: "Переместить панель в окно",
+    newWindow: "Новое окно",
+    mainWindow: "Главное окно",
+    windowNumber: "Окно {{number}}",
+    showWindow: "Показать окно рабочего пространства",
+    moving: "Перемещение в окно…",
+    failed: "Не удалось обновить окна рабочего пространства",
+    workspaceUnavailable: "Это рабочее пространство больше недоступно.",
+    unsavedFile: "Сохраните или отмените изменения этой панели перед перемещением в другое окно.",
+    moveBrowserTitle: "Переместить вкладку браузера?",
+    moveBrowserMessage:
+      "При перемещении вкладки браузера в другое окно страница перезагрузится. Несохранённый ввод и история переходов будут потеряны. Вход в браузер сохранится.",
+    moveAndReload: "Переместить и перезагрузить",
+    dontAskAgain: "Больше не спрашивать",
+  },
+
   pluginCombobox: {
     searching: "Поиск…",
     empty: "Нет результатов",

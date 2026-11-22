@@ -2,6 +2,27 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const ja: TranslationResources = {
+  workspaceWindows: {
+    settingsTitle: "コンパニオンウィンドウ",
+    raiseOnFocus: "Paseo にフォーカスしたときに前面に表示",
+    unsupportedPanel: "このパネルはワークスペースのウィンドウに移動できません。",
+    moveTab: "タブをウィンドウに移動",
+    movePane: "ペインをウィンドウに移動",
+    newWindow: "新しいウィンドウ",
+    mainWindow: "メインウィンドウ",
+    windowNumber: "ウィンドウ {{number}}",
+    showWindow: "ワークスペースのウィンドウを表示",
+    moving: "ウィンドウに移動中…",
+    failed: "ワークスペースのウィンドウを更新できませんでした",
+    workspaceUnavailable: "このワークスペースは利用できなくなりました。",
+    unsavedFile: "別のウィンドウに移動する前に、このパネルの変更を保存するか破棄してください。",
+    moveBrowserTitle: "ブラウザータブを移動しますか？",
+    moveBrowserMessage:
+      "ブラウザータブを別のウィンドウに移動すると、ページが再読み込みされます。未保存の入力内容と閲覧履歴は失われます。ブラウザーのログイン状態は保持されます。",
+    moveAndReload: "移動して再読み込み",
+    dontAskAgain: "次回から確認しない",
+  },
+
   pluginCombobox: {
     searching: "検索中…",
     empty: "結果がありません",

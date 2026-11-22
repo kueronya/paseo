@@ -768,6 +768,10 @@ const SplitPaneView = memo(function SplitPaneView({
     () => onTogglePaneMaximized(paneId),
     [onTogglePaneMaximized, paneId],
   );
+  const dropPaneData = useMemo(
+    () => ({ workspaceDropPane: pane.id, workspaceDropZone: "content" }),
+    [pane.id],
+  );
   const compactHeaderActions = useMemo(
     () => ({
       pane: {
@@ -876,7 +880,7 @@ const SplitPaneView = memo(function SplitPaneView({
           </WindowChromeRegion>
         </AdaptiveWorkspaceChrome>
 
-        <View style={styles.paneContent}>
+        <View style={styles.paneContent} dataSet={dropPaneData}>
           <WorkspacePanelHost
             paneId={pane.id}
             tabs={paneTabs}

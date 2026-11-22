@@ -48,7 +48,11 @@ export function removeWorkspaceAttachmentsMatching(selectedKey: string): void {
       (attachment) => getAttachmentKey(attachment) !== selectedKey,
     );
     if (nextAttachments.length !== attachments.length) {
-      setWorkspaceAttachments({ scopeKey, attachments: nextAttachments });
+      setWorkspaceAttachments({
+        scopeKey,
+        attachments: (current) =>
+          current.filter((attachment) => getAttachmentKey(attachment) !== selectedKey),
+      });
     }
   }
 }

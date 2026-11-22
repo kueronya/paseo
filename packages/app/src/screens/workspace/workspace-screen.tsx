@@ -63,6 +63,9 @@ import {
   FloatingPanelPortalHostNameProvider,
 } from "@/components/ui/floating-panel-portal";
 import { SplitContainer } from "@/components/split-container";
+import { layoutForCurrentWindow } from "@/desktop/workspace-windows/layout";
+import { WorkspaceWindowsProvider, focusWindowForTab } from "@/desktop/workspace-windows/provider";
+import { NewWorkspaceWindowButton } from "@/desktop/workspace-windows/button";
 import { RetainedPanel } from "@/components/retained-panel";
 import { WorkspaceActions } from "@/git/workspace-actions";
 import { WorkspaceOpenInEditorButton } from "@/workspace/open-in-editor/button";
@@ -775,18 +778,31 @@ function WorkspaceScreenGateFrame({ children }: { children: ReactNode }) {
 function WorkspaceContentProviders({
   children,
   workspaceKey,
+  serverId,
+  workspaceId,
+  active,
   sheetPaneHost,
 }: {
   children: ReactNode;
   workspaceKey: string | null;
+  serverId: string;
+  workspaceId: string;
+  active: boolean;
   sheetPaneHost: SheetPaneHost | null;
 }) {
   return (
-    <WorkspaceFocusProvider workspaceKey={workspaceKey}>
-      <DiffDocumentWorkspaceCacheProvider>
-        <SheetPaneHostProvider value={sheetPaneHost}>{children}</SheetPaneHostProvider>
-      </DiffDocumentWorkspaceCacheProvider>
-    </WorkspaceFocusProvider>
+    <WorkspaceWindowsProvider
+      serverId={serverId}
+      workspaceId={workspaceId}
+      workspaceKey={workspaceKey ?? ""}
+      active={active}
+    >
+      <WorkspaceFocusProvider workspaceKey={workspaceKey}>
+        <DiffDocumentWorkspaceCacheProvider>
+          <SheetPaneHostProvider value={sheetPaneHost}>{children}</SheetPaneHostProvider>
+        </DiffDocumentWorkspaceCacheProvider>
+      </WorkspaceFocusProvider>
+    </WorkspaceWindowsProvider>
   );
 }
 
@@ -802,11 +818,17 @@ function WorkspacePanelSurface({
   tabIds: readonly string[];
 }) {
   const isCompact = useIsCompactFormFactor();
+  const dropWorkspaceData = useMemo(
+    () => ({ workspaceDropWorkspace: workspaceKey }),
+    [workspaceKey],
+  );
   return (
     <WorkspaceComposerEditingSessionsProvider workspaceKey={workspaceKey} tabIds={tabIds}>
       <NewTabLauncherProvider value={launcher}>
         <SheetHostScope enabled={!isCompact}>
-          <View style={styles.threePaneRow}>{children}</View>
+          <View style={styles.threePaneRow} dataSet={dropWorkspaceData}>
+            {children}
+          </View>
         </SheetHostScope>
       </NewTabLauncherProvider>
     </WorkspaceComposerEditingSessionsProvider>
@@ -1126,8 +1148,11 @@ function WorkspaceScreenContent({
   const openTab = useWorkspaceLayoutStore((state) => state.openTab);
   const replaceWorkspaceTabTarget = useWorkspaceLayoutStore((state) => state.replaceTab);
   const openWorkspaceTabFocused = useCallback(
-    (workspaceKey: string, target: WorkspaceTabTarget, placement?: WorkspaceTabPlacement) =>
-      openTab({ workspaceKey, target, intent: "reveal", placement }),
+    (workspaceKey: string, target: WorkspaceTabTarget, placement?: WorkspaceTabPlacement) => {
+      const tabId = openTab({ workspaceKey, target, intent: "reveal", placement });
+      if (tabId) focusWindowForTab(workspaceKey, tabId);
+      return tabId;
+    },
     [openTab],
   );
   const createWorkspaceTab = useCallback(
@@ -1311,9 +1336,13 @@ function WorkspaceScreenContent({
     return () => handler.remove();
   }, [isExplorerSidebarShowing, isMobile, isRouteFocused, showMobileAgent]);
 
-  const workspaceLayout = useWorkspaceLayoutStore((state) =>
+  const fullWorkspaceLayout = useWorkspaceLayoutStore((state) =>
     persistenceKey ? (state.layoutByWorkspace[persistenceKey] ?? null) : null,
   );
+  const workspaceLayout = useMemo(() => {
+    const windowId = getDesktopHost()?.workspaceWindows?.windowId;
+    return layoutForCurrentWindow(fullWorkspaceLayout, windowId);
+  }, [fullWorkspaceLayout]);
   const unfocusedPaneId = useWorkspaceLayoutStore((state) =>
     persistenceKey ? state.focusRestorationByWorkspace[persistenceKey]?.restorePaneId : undefined,
   );
@@ -1600,6 +1629,7 @@ function WorkspaceScreenContent({
         return;
       }
       revealWorkspaceTab(persistenceKey, tabId);
+      focusWindowForTab(persistenceKey, tabId);
     },
     [persistenceKey],
   );
@@ -3218,6 +3248,7 @@ function WorkspaceScreenContent({
     () => (
       <View style={styles.headerRight}>
         <PluginHeaderButtons serverId={normalizedServerId} workspaceId={normalizedWorkspaceId} />
+        {!isMobile ? <NewWorkspaceWindowButton /> : null}
         {workspaceDescriptor && workspaceDescriptor.scripts.length > 0 ? (
           <WorkspaceScriptsButton
             actions={scriptActions}
@@ -3247,6 +3278,7 @@ function WorkspaceScreenContent({
     ),
     [
       workspaceDescriptor,
+      isMobile,
       normalizedServerId,
       normalizedWorkspaceId,
       workspaceDirectory,
@@ -3786,6 +3818,8 @@ function WorkspaceScreenContent({
         >
           <FloatingPanelPortalHostNameProvider hostName={workspaceFloatingPanelPortalHostName}>
             <WorkspaceTabDragScope
+              workspaceKey={workspacePanelKey}
+              isWorkspaceFocused={isRouteFocused}
               layout={workspaceLayout}
               explorerSidebarPaneId={explorerSidebarPaneId}
               allowCrossPane={layoutMode === "split-panes"}
@@ -3829,6 +3863,9 @@ function WorkspaceScreenContent({
     <WorkspaceContentProviders
       key={persistenceKey}
       workspaceKey={persistenceKey}
+      serverId={normalizedServerId}
+      workspaceId={normalizedWorkspaceId}
+      active={isRouteFocused}
       sheetPaneHost={sheetPaneHost}
     >
       <WorkspaceMarkdownLinks

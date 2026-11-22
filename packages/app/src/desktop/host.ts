@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 import { getElectronHost } from "@/desktop/electron/host";
 import type { BrowserKeyboardPolicy } from "@/keyboard";
+import type { WorkspaceWindowsBridge } from "../../../desktop/src/window/workspace-windows/contract";
 import type { SessionInboundMessage, SessionOutboundMessage } from "@getpaseo/protocol/messages";
 
 type BrowserAutomationExecuteRequest = Extract<
@@ -173,6 +174,7 @@ export interface DesktopInvokeBridge {
 }
 
 export interface DesktopHostBridge {
+  workspaceWindows?: WorkspaceWindowsBridge;
   platform?: string;
   windowChromeMode?: string;
   browserHostLabel?: string;
@@ -206,6 +208,11 @@ export function getDesktopHost(): DesktopHostBridge | null {
 
 export function isElectronRuntime(): boolean {
   return getDesktopHost() !== null;
+}
+
+export function isWorkspaceCompanionWindow(): boolean {
+  const windowId = getDesktopHost()?.workspaceWindows?.windowId;
+  return windowId !== undefined && windowId !== "main";
 }
 
 export function isElectronRuntimeMac(): boolean {

@@ -99,7 +99,8 @@ import { LegacyAgentSkillsMigration } from "@/agent-skills/legacy-migration";
 import { legacyFavoriteProfileMigration } from "@/agent-profiles/migration";
 import { listenToDesktopEvent } from "@/desktop/electron/events";
 import { updateDesktopWindowChrome } from "@/desktop/electron/window";
-import { getDesktopHost } from "@/desktop/host";
+import { isWorkspaceCompanionWindow, getDesktopHost } from "@/desktop/host";
+import { WorkspaceWindowNavigation } from "@/desktop/workspace-windows/navigation";
 import { loadDesktopSettings } from "@/desktop/settings/desktop-settings";
 import { RosettaCalloutSource } from "@/desktop/updates/rosetta-callout-source";
 import { UpdateCalloutSource } from "@/desktop/updates/update-callout-source";
@@ -390,6 +391,20 @@ interface AppContainerProps {
 
 const WINDOW_SIDEBAR_TOGGLE_HORIZONTAL_PADDING = 12;
 
+interface AppContainerChromeInput {
+  chromeEnabledOverride: boolean | undefined;
+  hasDaemons: boolean;
+  isCompanionWindow: boolean;
+  isSettingsRoute: boolean;
+}
+
+function resolveAppContainerChrome(input: AppContainerChromeInput) {
+  const hostChromeEnabled = input.chromeEnabledOverride ?? input.hasDaemons;
+  const chromeEnabled = hostChromeEnabled && !input.isCompanionWindow;
+  const keyboardShortcutsEnabled = hostChromeEnabled || input.isSettingsRoute;
+  return { chromeEnabled, keyboardShortcutsEnabled };
+}
+
 function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppContainerProps) {
   const keyboardActionDispatcher = useKeyboardActionDispatcher();
   const daemons = useHosts();
@@ -420,7 +435,12 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
   const pathname = usePathname();
   const isWorkspaceRoute = parseHostWorkspaceRouteFromPathname(pathname) !== null;
   const isWorkspaceFocusModeEnabled = isWorkspaceRoute && isFocusModeEnabled;
-  const chromeEnabled = chromeEnabledOverride ?? daemons.length > 0;
+  const { chromeEnabled, keyboardShortcutsEnabled } = resolveAppContainerChrome({
+    chromeEnabledOverride,
+    hasDaemons: daemons.length > 0,
+    isCompanionWindow: isWorkspaceCompanionWindow(),
+    isSettingsRoute: pathname.startsWith("/settings"),
+  });
   const hasMountedDesktopSidebar = useLatchedBoolean(chromeEnabled);
   const toggleAgentList = isCompactLayout ? toggleMobileAgentList : toggleDesktopAgentList;
   const toggleDesktopSidebars = useCallback(() => {
@@ -434,12 +454,6 @@ function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppCon
     // Off a workspace route there is no explorer — only the agent list.
     toggleAgentList();
   }, [keyboardActionDispatcher, toggleAgentList]);
-  // TODO: stop matching pathname here as a branch. `chromeEnabled` should not
-  // conflate workspace/project-specific chrome (sidebar, mobile gesture) with
-  // global concerns like keyboard shortcuts. Split those out so settings (and
-  // other non-workspace routes) don't need a special-case to keep shortcuts alive.
-  const keyboardShortcutsEnabled = chromeEnabled || pathname.startsWith("/settings");
-
   useKeyboardShortcuts({
     enabled: keyboardShortcutsEnabled,
     isMobile: isCompactLayout,
@@ -964,6 +978,7 @@ function AppShell() {
         <AgentNavigationListener />
         <AppWithSidebar>
           <WorkspaceRouteNavigationBridge />
+          <WorkspaceWindowNavigation />
           <RootStack />
         </AppWithSidebar>
       </HorizontalScrollProvider>

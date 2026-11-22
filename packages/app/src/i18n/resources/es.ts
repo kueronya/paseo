@@ -2,6 +2,27 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const es: TranslationResources = {
+  workspaceWindows: {
+    settingsTitle: "Ventanas auxiliares",
+    raiseOnFocus: "Traer al frente cuando Paseo reciba el foco",
+    unsupportedPanel: "Este panel no se puede mover a una ventana del espacio de trabajo.",
+    moveTab: "Mover pestaña a ventana",
+    movePane: "Mover panel a ventana",
+    newWindow: "Nueva ventana",
+    mainWindow: "Ventana principal",
+    windowNumber: "Ventana {{number}}",
+    showWindow: "Mostrar ventana del espacio de trabajo",
+    moving: "Moviendo a la ventana…",
+    failed: "No se pudieron actualizar las ventanas del espacio de trabajo",
+    workspaceUnavailable: "Este espacio de trabajo ya no está disponible.",
+    unsavedFile: "Guarda o descarta los cambios de este panel antes de moverlo a otra ventana.",
+    moveBrowserTitle: "¿Mover pestaña del navegador?",
+    moveBrowserMessage:
+      "Mover una pestaña del navegador a otra ventana recarga la página. Se perderán los datos sin guardar y el historial de navegación. Se conservará la sesión del navegador.",
+    moveAndReload: "Mover y recargar",
+    dontAskAgain: "No volver a preguntar",
+  },
+
   pluginCombobox: {
     searching: "Buscando…",
     empty: "Sin resultados",

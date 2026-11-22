@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import {
   createElectronSpawnOptions,
+  createMetroSpawnOptions,
   registerDevRunnerShutdownSignals,
   resolveChildKillTarget,
 } from "./dev-runner-config.mjs";
@@ -60,6 +61,7 @@ function prefixStream(name, stream, target) {
 
 function spawnChild(name, command, args, options = {}) {
   const child = spawn(command, args, {
+    windowsHide: true,
     cwd: rootDir,
     env: {
       ...process.env,
@@ -103,7 +105,12 @@ function killChild({ process: child, detached }, signal) {
   }
 
   try {
-    process.kill(resolveChildKillTarget(child.pid, detached), signal);
+    if (process.platform === "win32")
+      execFileSync("taskkill.exe", ["/pid", String(child.pid), "/t", "/f"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
+    else process.kill(resolveChildKillTarget(child.pid, detached), signal);
   } catch {
     // The child may have exited between the liveness check and the signal.
   }
@@ -136,18 +143,23 @@ function stopAll(signal) {
 
 registerDevRunnerShutdownSignals({ signalSource: process, stop: stopAll });
 
-spawnChild("metro", "npx", ["expo", "start", "--port", String(expoPort)], {
-  cwd: appDir,
-  detached: true,
-  env: {
-    ...process.env,
-    ...colorEnv,
-    BROWSER: "none",
-    APP_VARIANT: "development",
-    EXPO_PUBLIC_PASEO_DEV_BUILD_LABEL: devBuildLabel,
-    PASEO_WEB_PLATFORM: "electron",
+spawnChild(
+  "metro",
+  process.execPath,
+  [require.resolve("expo/bin/cli", { paths: [appDir] }), "start", "--port", String(expoPort)],
+  {
+    cwd: appDir,
+    ...createMetroSpawnOptions(process.platform),
+    env: {
+      ...process.env,
+      ...colorEnv,
+      BROWSER: "none",
+      APP_VARIANT: "development",
+      EXPO_PUBLIC_PASEO_DEV_BUILD_LABEL: devBuildLabel,
+      PASEO_WEB_PLATFORM: "electron",
+    },
   },
-});
+);
 
 try {
   await waitForMetro(expoDevUrl);

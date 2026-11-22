@@ -2,6 +2,27 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const ko: TranslationResources = {
+  workspaceWindows: {
+    settingsTitle: "보조 창",
+    raiseOnFocus: "Paseo에 포커스를 맞추면 맨 앞으로 가져오기",
+    unsupportedPanel: "이 패널은 작업 공간 창으로 이동할 수 없습니다.",
+    moveTab: "탭을 창으로 이동",
+    movePane: "창으로 패널 이동",
+    newWindow: "새 창",
+    mainWindow: "기본 창",
+    windowNumber: "창 {{number}}",
+    showWindow: "작업 공간 창 표시",
+    moving: "창으로 이동 중…",
+    failed: "작업 공간 창을 업데이트할 수 없습니다",
+    workspaceUnavailable: "이 작업 공간을 더 이상 사용할 수 없습니다.",
+    unsavedFile: "다른 창으로 이동하기 전에 이 패널의 변경 사항을 저장하거나 삭제하세요.",
+    moveBrowserTitle: "브라우저 탭을 이동할까요?",
+    moveBrowserMessage:
+      "브라우저 탭을 다른 창으로 이동하면 페이지가 새로고침됩니다. 저장되지 않은 입력과 탐색 기록이 사라집니다. 브라우저 로그인 상태는 유지됩니다.",
+    moveAndReload: "이동 및 새로고침",
+    dontAskAgain: "다시 묻지 않기",
+  },
+
   pluginCombobox: {
     searching: "검색 중…",
     empty: "결과 없음",

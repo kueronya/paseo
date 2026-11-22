@@ -2,6 +2,27 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const ar: TranslationResources = {
+  workspaceWindows: {
+    settingsTitle: "النوافذ المرافقة",
+    raiseOnFocus: "إظهارها في المقدمة عند التركيز على Paseo",
+    unsupportedPanel: "لا يمكن نقل هذه اللوحة إلى نافذة مساحة العمل.",
+    moveTab: "نقل علامة التبويب إلى نافذة",
+    movePane: "نقل اللوحة إلى نافذة",
+    newWindow: "نافذة جديدة",
+    mainWindow: "النافذة الرئيسية",
+    windowNumber: "النافذة {{number}}",
+    showWindow: "إظهار نافذة مساحة العمل",
+    moving: "جارٍ النقل إلى النافذة…",
+    failed: "تعذّر تحديث نوافذ مساحة العمل",
+    workspaceUnavailable: "لم تعد مساحة العمل هذه متاحة.",
+    unsavedFile: "احفظ تغييرات هذه اللوحة أو تجاهلها قبل نقلها إلى نافذة أخرى.",
+    moveBrowserTitle: "نقل علامة تبويب المتصفح؟",
+    moveBrowserMessage:
+      "يؤدي نقل علامة تبويب المتصفح إلى نافذة أخرى إلى إعادة تحميل الصفحة. ستُفقد المدخلات غير المحفوظة وسجل التنقل. سيبقى تسجيل الدخول إلى المتصفح محفوظًا.",
+    moveAndReload: "نقل وإعادة تحميل",
+    dontAskAgain: "لا تسأل مرة أخرى",
+  },
+
   pluginCombobox: {
     searching: "جارٍ البحث…",
     empty: "لا توجد نتائج",

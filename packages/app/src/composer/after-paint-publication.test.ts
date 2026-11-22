@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { AfterPaintPublication, type AfterPaintScheduler } from "./after-paint-publication";
+import {
+  AfterPaintPublication,
+  flushPendingComposerPublications,
+  type AfterPaintScheduler,
+} from "./after-paint-publication";
 
 function createManualScheduler(): AfterPaintScheduler & {
   run: () => void;
@@ -23,6 +27,19 @@ function createManualScheduler(): AfterPaintScheduler & {
 }
 
 describe("AfterPaintPublication", () => {
+  it("publishes the latest text from each composer before a window handover", () => {
+    const scheduler = createManualScheduler();
+    const published: string[] = [];
+    const first = new AfterPaintPublication((text: string) => published.push(text), scheduler);
+    const second = new AfterPaintPublication((text: string) => published.push(text), scheduler);
+    first.stage("old");
+    first.stage("latest draft");
+    second.stage("other draft");
+    flushPendingComposerPublications();
+    expect(published).toEqual(["latest draft", "other draft"]);
+    scheduler.run();
+    expect(published).toHaveLength(2);
+  });
   it("publishes the latest staged value once after paint", () => {
     const scheduler = createManualScheduler();
     const published: string[] = [];

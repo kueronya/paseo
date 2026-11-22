@@ -66,7 +66,11 @@ export function SplitDropZone({ paneId, active, preview }: SplitDropZoneProps) {
       {previewStyles ? (
         <>
           <View pointerEvents="none" style={previewStyles.overlay} />
-          <View pointerEvents="none" style={previewStyles.frame} />
+          <View
+            testID={`workspace-pane-drop-${preview?.position}`}
+            pointerEvents="none"
+            style={previewStyles.frame}
+          />
         </>
       ) : null}
     </View>

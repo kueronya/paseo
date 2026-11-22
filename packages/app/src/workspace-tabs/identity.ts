@@ -1,6 +1,11 @@
 import { normalizeWorkspaceFileLocation, workspaceFileLocationsEqual } from "@/workspace/file-open";
 import type { WorkspaceDraftTabSetup, WorkspaceTabTarget } from "@/workspace-tabs/model";
 
+/** Navigation trees have one instance per window; editable resources remain workspace-wide. */
+export function isExplorerNavigationTarget(target: WorkspaceTabTarget): boolean {
+  return target.kind === "files" || target.kind === "changes_tree";
+}
+
 export function normalizeWorkspaceTabTarget(
   value: WorkspaceTabTarget | null | undefined,
 ): WorkspaceTabTarget | null {

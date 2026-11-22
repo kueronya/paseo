@@ -2,6 +2,29 @@ import { en, type TranslationResources } from "./en";
 import { pluginSettings } from "./plugin-settings";
 
 export const fr: TranslationResources = {
+  workspaceWindows: {
+    settingsTitle: "Fenêtres complémentaires",
+    raiseOnFocus: "Mettre au premier plan lorsque Paseo reçoit le focus",
+    unsupportedPanel:
+      "Ce panneau ne peut pas être déplacé vers une fenêtre de l’espace de travail.",
+    moveTab: "Déplacer l’onglet vers une fenêtre",
+    movePane: "Déplacer le panneau vers une fenêtre",
+    newWindow: "Nouvelle fenêtre",
+    mainWindow: "Fenêtre principale",
+    windowNumber: "Fenêtre {{number}}",
+    showWindow: "Afficher une fenêtre de l’espace de travail",
+    moving: "Déplacement vers la fenêtre…",
+    failed: "Impossible de mettre à jour les fenêtres de l’espace de travail",
+    workspaceUnavailable: "Cet espace de travail n’est plus disponible.",
+    unsavedFile:
+      "Enregistrez ou abandonnez les modifications de ce panneau avant de le déplacer vers une autre fenêtre.",
+    moveBrowserTitle: "Déplacer l’onglet du navigateur ?",
+    moveBrowserMessage:
+      "Déplacer un onglet du navigateur vers une autre fenêtre recharge sa page. Les saisies non enregistrées et l’historique de navigation seront perdus. Votre connexion au navigateur sera conservée.",
+    moveAndReload: "Déplacer et recharger",
+    dontAskAgain: "Ne plus demander",
+  },
+
   pluginCombobox: {
     searching: "Recherche…",
     empty: "Aucun résultat",

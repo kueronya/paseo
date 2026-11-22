@@ -16,7 +16,7 @@ fixed-target labels and icons from that registration, filter by host, and never 
 panel type for another. Tab moves reject unsupported destinations, and placement resolves only to
 a compatible pane.
 
-Files and Changes are the Explorer defaults. Their panel manifests mark them as singletons,
+Files and Changes are the Explorer defaults in each workspace window. Their panel manifests mark them as singletons,
 so a pane’s + menu omits each while that pane already contains it. Closing one makes its menu
 item available again. Other compatible tabs, including agents, terminals, files, and diffs,
 can move between Explorer and main panes.
@@ -93,7 +93,10 @@ routes later presses to the working diff through the shared diff preference.
 
 The persisted layout still contains the Explorer pane so tabs survive reloads. The renderer removes
 that pane from the workspace split tree and docks it separately. Persisted identifiers retain the
-literal `"explorer"` pane id and `explorerPaneIdByWorkspace` key for compatibility.
+literal `"explorer"` pane id and `explorerPaneIdByWorkspace` key for the main window's compatibility.
+Companions use their own pane and navigation-tab identities in the same layout. Resolve the dock
+against the current window, including when it is hidden. The main-window registry must not change
+when a companion shows its dock or hydrates the shared layout.
 
 Explorer uses the shared workspace tab row and ordinary tab context menus. Files and Changes
 hide their close buttons through the panel manifest; close them from the tab context menu.
@@ -109,7 +112,7 @@ between compatible panes, but the dock cannot be split or maximized. Selecting a
 does not change workspace focus. Web dragging shares the workspace drag scope; compact layouts
 accept only reordering inside the source pane.
 
-Cmd+E shows or hides Explorer without changing its selected view. All layouts use the same
+Cmd+E shows or hides Explorer in the active window without changing its selected view. All layouts use the same
 workspace tabs, launcher, and panel host. Below 600 points the shell is the swipeable Explorer
 overlay; at 600 points and above it reserves width beside the workspace. Native docking keeps its
 touch resize handle. Full workspace splits remain a separate web-only capability.
@@ -137,18 +140,21 @@ Discovery uses ordinary PR tabs and their existing once-per-workspace close opt-
 ## Side pane
 
 `packages/app/src/workspace-tabs/open-beside.ts` owns content opened beside the user's work. The
-layout store remembers one ordinary pane per workspace. The first side open creates a full-height
-right split around the workspace root; later side opens reuse it. Only the `split-panes` layout
-mode opens beside. Compact and single-pane layouts (touch tablets) open the same target in the main
+layout store remembers one ordinary side pane per workspace window. The first side open creates a
+full-height right split around that window's workspace content; later side opens reuse it.
+Only the `split-panes` layout mode opens beside. Compact and single-pane layouts (touch tablets) open the same target in the main
 pane, so callers never check whether splits render.
 
 Removing a pane clears its remembered id; a later side open creates a new pane. The last visible
-ordinary pane stays when its final tab closes and shows the New launcher. An empty workspace does
+ordinary pane in each window stays when its final tab closes and shows the New launcher. An empty workspace does
 not automatically create an agent draft tab; choosing Agent opens one. Explorer cannot replace the
 workspace canvas, even when visible. Restoring a saved layout enforces the same rule while preserving Explorer and saved
 tab content. There is no hidden side-pane lifecycle.
 
 Placement intent still controls existing tabs:
+
+Across [workspace windows](workspace-windows.md), revealing an existing resource focuses its current
+window. Only an explicit window move performs the editor or browser handover.
 
 | Mode      | New target                  | Existing target                   |
 | --------- | --------------------------- | --------------------------------- |

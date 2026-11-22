@@ -13,7 +13,10 @@ import { FilePanelPicker, FilePanelView, useFilePanelChoice, type FilePanel } fr
 import { resolveFilePreviewReadTarget } from "@/file-explorer/preview-target";
 import { useFileDownload } from "@/hooks/use-file-download";
 import { useAppActivelyVisible } from "@/hooks/use-app-visible";
-import { usePublishPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
+import {
+  usePublishPanelInstanceAttributes,
+  type PanelInstanceAttributes,
+} from "@/panels/panel-instance-attributes";
 import { useSessionStore } from "@/stores/session-store";
 import { buildAbsoluteExplorerPath } from "@/utils/explorer-paths";
 import { formatFileSize } from "@/utils/format-file-size";
@@ -79,7 +82,19 @@ export function FilePane({
     lineNavigation: location.lineStart ? navigationRevision : null,
   });
   const [modified, setModified] = useState(false);
-  usePublishPanelInstanceAttributes({ modified, suspendPendingSave: handle?.holdWrites });
+  const [prepareWindowMove, setPrepareWindowMove] =
+    useState<PanelInstanceAttributes["prepareWindowMove"]>();
+  const handlePrepareWindowMoveChange = useCallback(
+    (prepare: PanelInstanceAttributes["prepareWindowMove"]) => {
+      setPrepareWindowMove(() => prepare);
+    },
+    [],
+  );
+  usePublishPanelInstanceAttributes({
+    modified,
+    suspendPendingSave: handle?.holdWrites,
+    prepareWindowMove,
+  });
   const panelLocation = useMemo(
     () => ({
       lineStart: location.lineStart,
@@ -130,6 +145,7 @@ export function FilePane({
           params={panelLocation}
           revision={navigationRevision}
           onModifiedChange={setModified}
+          onPrepareWindowMoveChange={handlePrepareWindowMoveChange}
         />
       </View>
     );
@@ -148,12 +164,14 @@ function MountedFilePanel({
   params,
   revision,
   onModifiedChange,
+  onPrepareWindowMoveChange,
 }: {
   panel: FilePanel;
   file: PluginFile;
   params: { path: string; lineStart?: number; lineEnd?: number };
   revision: number;
   onModifiedChange: (modified: boolean) => void;
+  onPrepareWindowMoveChange: (prepare: PanelInstanceAttributes["prepareWindowMove"]) => void;
 }) {
   const { state, setCurrentTabState } = usePaneContext();
   const tab = useMemo<PluginTab>(
@@ -165,7 +183,16 @@ function MountedFilePanel({
     [onModifiedChange, state, setCurrentTabState],
   );
   useEffect(() => () => onModifiedChange(false), [onModifiedChange]);
-  return <FilePanelView panel={panel} file={file} tab={tab} params={params} revision={revision} />;
+  return (
+    <FilePanelView
+      panel={panel}
+      file={file}
+      tab={tab}
+      params={params}
+      revision={revision}
+      onPrepareWindowMoveChange={onPrepareWindowMoveChange}
+    />
+  );
 }
 
 const styles = StyleSheet.create((theme) => ({

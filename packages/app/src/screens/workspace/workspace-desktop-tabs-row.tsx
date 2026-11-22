@@ -95,6 +95,7 @@ import {
   useHorizontalScrollBoundary,
 } from "@/components/ui/horizontal-scroll-boundary";
 import { useSessionStore } from "@/stores/session-store";
+import { useWindowMoveMenu } from "@/desktop/workspace-windows/menu";
 
 const DROPDOWN_WIDTH = 220;
 const DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH = 36;
@@ -298,6 +299,7 @@ function WorkspacePaneToolbarActions({
   onSplitDown?: () => void;
   onTogglePaneMaximized?: () => void;
 }) {
+  const windowMenu = useWindowMoveMenu({ paneId: paneId ?? "" });
   const { t } = useTranslation();
   const splitRightKeys = useShortcutKeys("workspace-pane-split-right");
   const splitDownKeys = useShortcutKeys("workspace-pane-split-down");
@@ -367,7 +369,10 @@ function WorkspacePaneToolbarActions({
             offset={4}
             width={220}
             testID="workspace-split-pane-menu-content"
+            pages={windowMenu.pages}
           >
+            {windowMenu.trigger}
+            {windowMenu.showTrigger}
             <DropdownMenuItem
               leading={splitRightLeading}
               trailing={splitRightTrailing}
@@ -768,6 +773,7 @@ function TabChip({
   onCloseTab: (tabId: string) => Promise<void> | void;
   dragHandleProps: DraggableListDragHandleProps | undefined;
 }) {
+  const windowMenu = useWindowMoveMenu({ tabId: tab.tabId });
   const { closeButtonTestId, contextMenuTestId, menuEntries } = resolvedTab;
   const { t } = useTranslation();
   const openWith = useFilePanelOpenWithMenu(
@@ -849,6 +855,7 @@ function TabChip({
   );
 
   const tabAccessibilityState = useMemo(() => ({ selected: isActive }), [isActive]);
+  const dropTabData = useMemo(() => ({ workspaceDropTab: tab.tabId }), [tab.tabId]);
   const testIdentity =
     tab.target.kind === "new_tab" ? tab.tabId : buildDeterministicWorkspaceTabId(tab.target);
   const tabLabelSkeletonStyle = styles.tabLabelSkeleton;
@@ -871,6 +878,7 @@ function TabChip({
               {...(dragHandleProps?.attributes as object | undefined)}
               {...(dragHandleProps?.listeners as object | undefined)}
               testID={`workspace-tab-${testIdentity}`}
+              dataSet={dropTabData}
               triggerRef={dragHandleProps?.setActivatorNodeRef as unknown as undefined}
               style={tabChipStyle}
               onPress={handleNavigateTab}
@@ -954,9 +962,10 @@ function TabChip({
         <ContextMenuContent
           align="start"
           width={DROPDOWN_WIDTH}
-          pages={openWith.pages}
+          pages={[...windowMenu.pages, ...openWith.pages]}
           testID={contextMenuTestId}
         >
+          {windowMenu.trigger}
           {menuEntries.map((entry) => {
             if (entry.kind === "separator") return <ContextMenuSeparator key={entry.key} />;
             if (entry.kind === "file-panel-open-with") {
@@ -1401,10 +1410,15 @@ function ResolvedWorkspaceDesktopTabsRow({
     [layout.requiresHorizontalScrollFallback],
   );
 
+  const dropPaneData = useMemo(
+    () => ({ workspaceDropPane: paneId, workspaceDropZone: "tabs" }),
+    [paneId],
+  );
   const row = (
     <View
       style={[styles.tabsContainer, onSidebar && styles.tabsContainerSidebar]}
       testID="workspace-tabs-row"
+      dataSet={dropPaneData}
       onLayout={handleTabsContainerLayout}
     >
       <View
@@ -1601,7 +1615,10 @@ function ResolvedDesktopTabChip({
   return (
     <View style={styles.tabSlot}>
       {showDropIndicatorBefore ? (
-        <View style={[styles.tabDropIndicator, styles.tabDropIndicatorBefore]} />
+        <View
+          testID="workspace-tab-insertion-placeholder"
+          style={[styles.tabDropIndicator, styles.tabDropIndicatorBefore]}
+        />
       ) : null}
       <TabChip
         serverId={serverId}
@@ -1626,7 +1643,10 @@ function ResolvedDesktopTabChip({
         dragHandleProps={dragHandleProps}
       />
       {showDropIndicatorAfter ? (
-        <View style={[styles.tabDropIndicator, styles.tabDropIndicatorAfter]} />
+        <View
+          testID="workspace-tab-insertion-placeholder"
+          style={[styles.tabDropIndicator, styles.tabDropIndicatorAfter]}
+        />
       ) : null}
     </View>
   );

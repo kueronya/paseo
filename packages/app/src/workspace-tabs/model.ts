@@ -53,6 +53,7 @@ export interface WorkspaceTab {
   target: WorkspaceTabTarget;
   createdAt: number;
   state?: JsonValue;
+  windowTransfer?: JsonValue;
 }
 
 export function buildWorkspaceTabPersistenceKey(input: {

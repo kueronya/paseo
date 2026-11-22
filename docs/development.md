@@ -137,6 +137,10 @@ asks Electron to quit through its normal app lifecycle. Do not add an npm wrappe
 detach Electron: either change leaves an orphan holding the worktree's single-instance
 lock and broken output pipes.
 
+On Windows, keep Metro attached to the runner and hide its console. Detaching it
+creates extra console windows. Electron must override the helper's `windowsHide`
+setting: Windows otherwise suppresses its first `BrowserWindow.show()` call.
+
 With desktop dev running, verify the real BrowserWindow, titlebar clearance, fullscreen
 transition, and 751-pixel settings split with:
 

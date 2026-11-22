@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { usePaneContext } from "@/panels/pane-context";
+import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 
 export interface PanelInstanceIdentity {
@@ -11,6 +12,11 @@ export interface PanelInstanceIdentity {
 export interface PanelInstanceAttributes {
   modified: boolean;
   suspendPendingSave?: () => () => void;
+  prepareWindowMove?: () => Promise<{ snapshot: () => JsonValue; resume: () => void }>;
+}
+
+export interface PanelWindowMovePublisherProps {
+  onPrepareWindowMoveChange?: (prepare: PanelInstanceAttributes["prepareWindowMove"]) => void;
 }
 
 const DEFAULT_ATTRIBUTES: PanelInstanceAttributes = { modified: false };
@@ -49,11 +55,12 @@ export function setPanelInstanceAttributes(
   const previous = attributesByPanel.get(key) ?? DEFAULT_ATTRIBUTES;
   if (
     previous.modified === attributes.modified &&
-    previous.suspendPendingSave === attributes.suspendPendingSave
+    previous.suspendPendingSave === attributes.suspendPendingSave &&
+    previous.prepareWindowMove === attributes.prepareWindowMove
   ) {
     return;
   }
-  if (attributes.modified) attributesByPanel.set(key, attributes);
+  if (attributes.modified || attributes.prepareWindowMove) attributesByPanel.set(key, attributes);
   else attributesByPanel.delete(key);
   attributesRevision += 1;
   for (const listener of listenersByPanel.get(key) ?? []) listener();
@@ -123,9 +130,10 @@ export function usePublishPanelInstanceAttributes(attributes: PanelInstanceAttri
   const { serverId, workspaceId, tabId } = usePaneContext();
   const modified = attributes.modified;
   const suspendPendingSave = attributes.suspendPendingSave;
+  const prepareWindowMove = attributes.prepareWindowMove;
   useEffect(() => {
     const identity = { serverId, workspaceId, tabId };
-    setPanelInstanceAttributes(identity, { modified, suspendPendingSave });
+    setPanelInstanceAttributes(identity, { modified, suspendPendingSave, prepareWindowMove });
     return () => setPanelInstanceAttributes(identity, DEFAULT_ATTRIBUTES);
-  }, [modified, serverId, suspendPendingSave, tabId, workspaceId]);
+  }, [modified, serverId, suspendPendingSave, prepareWindowMove, tabId, workspaceId]);
 }

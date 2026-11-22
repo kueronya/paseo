@@ -21,6 +21,7 @@ import {
   BrowserWindow,
   ClipboardItem,
   clipboard,
+  dialog,
   Menu,
   ipcMain,
   nativeImage,
@@ -31,6 +32,8 @@ import {
   shell,
   webContents,
 } from "electron";
+import { registerWorkspaceWindows } from "./window/workspace-windows/index.js";
+import type { WorkspaceWindowLocation } from "./window/workspace-windows/contract.js";
 import { registerDaemonManager } from "./daemon/daemon-manager.js";
 import { parsePassthroughCliArgsFromArgv, runPassthroughCli } from "./daemon/cli/passthrough.js";
 import { closeAllTransportSessions } from "./daemon/local-transport.js";
@@ -670,6 +673,42 @@ function getWorkAreasPrimaryFirst(): Electron.Rectangle[] {
   return [primary, ...others].map((display) => display.workArea);
 }
 
+const appWindows = new Set<BrowserWindow>();
+const primaryWindows = new Set<BrowserWindow>();
+
+async function loadWorkspaceWindowGeometry(options: {
+  restoreWindowState?: boolean;
+  companionWindowId?: string;
+}) {
+  const saveGeometry = options.restoreWindowState || Boolean(options.companionWindowId);
+  const geometryPath = options.companionWindowId
+    ? path.join(app.getPath("userData"), "workspace-windows", options.companionWindowId)
+    : app.getPath("userData");
+  const windowStateStore = saveGeometry
+    ? createWindowStateStore({ userDataPath: geometryPath })
+    : null;
+  const saved = windowStateStore ? await windowStateStore.load() : null;
+  return {
+    windowStateStore,
+    restoredWindowState: saved
+      ? clampWindowStateToWorkAreas(saved, getWorkAreasPrimaryFirst())
+      : null,
+  };
+}
+
+function placeCompanionWindow(win: BrowserWindow, location: WorkspaceWindowLocation): void {
+  const point = { x: Math.round(location.x), y: Math.round(location.y) };
+  const area = screen.getDisplayNearestPoint(point).workArea;
+  const bounds = win.getBounds();
+  const width = Math.min(bounds.width, area.width);
+  const height = Math.min(bounds.height, area.height);
+  win.setBounds({
+    x: Math.max(area.x, Math.min(point.x - 80, area.x + area.width - width)),
+    y: Math.max(area.y, Math.min(point.y - 16, area.y + area.height - height)),
+    width,
+    height,
+  });
+}
 const browserHostComputerName =
   hostname()
     .replace(/\.local$/i, "")
@@ -682,6 +721,8 @@ async function createWindow(
   options: {
     initialRoute?: string | null;
     restoreWindowState?: boolean;
+    companionWindowId?: string;
+    initialLocation?: WorkspaceWindowLocation;
     onCreated?: (webContentsId: number) => void;
     onClosed?: (webContentsId: number) => void;
   } = {},
@@ -693,14 +734,7 @@ async function createWindow(
   // Additional windows (⌘N, second-instance, "Open in new window") open at the
   // default size and let the OS cascade them, so they neither stack on top of
   // the restored window nor fight over the single window-state store.
-  const restoreWindowState = options.restoreWindowState ?? false;
-  const windowStateStore = restoreWindowState
-    ? createWindowStateStore({ userDataPath: app.getPath("userData") })
-    : null;
-  const savedWindowState = windowStateStore ? await windowStateStore.load() : null;
-  const restoredWindowState = savedWindowState
-    ? clampWindowStateToWorkAreas(savedWindowState, getWorkAreasPrimaryFirst())
-    : null;
+  const { windowStateStore, restoredWindowState } = await loadWorkspaceWindowGeometry(options);
 
   const title = devWorktreeName ? `${APP_NAME} (${devWorktreeName})` : APP_NAME;
   const browserHostLabel = `${browserHostComputerName} · Window ${++browserHostWindowNumber} (${browserHostSessionCode})`;
@@ -717,6 +751,7 @@ async function createWindow(
       preload: getPreloadPath(),
       additionalArguments: [
         windowChromeModeArgument(DESKTOP_WINDOW_CHROME_MODE),
+        `--paseo-workspace-window=${options.companionWindowId ?? "main"}`,
         `--paseo-browser-host-label=${browserHostLabel}`,
         `--paseo-browser-host-instance-id=${randomUUID()}`,
       ],
@@ -726,6 +761,14 @@ async function createWindow(
     },
   });
   applyDesktopWindowChromeMode({ win: mainWindow, mode: DESKTOP_WINDOW_CHROME_MODE });
+  appWindows.add(mainWindow);
+  if (!options.companionWindowId) primaryWindows.add(mainWindow);
+  mainWindow.once("closed", () => {
+    appWindows.delete(mainWindow);
+    primaryWindows.delete(mainWindow);
+  });
+  if (options.companionWindowId) mainWindow.setMinimumSize(720, 400);
+  if (options.initialLocation) placeCompanionWindow(mainWindow, options.initialLocation);
 
   const webContentsId = mainWindow.webContents.id;
   options.onCreated?.(webContentsId);
@@ -794,9 +837,11 @@ async function createWindow(
     registerBrowserWebviewNavigationGuards(contents);
   });
 
-  showWindowWhenReady(mainWindow, {
-    showOnLoad: process.platform === "linux",
-  });
+  if (!options.companionWindowId) {
+    showWindowWhenReady(mainWindow, {
+      showOnLoad: process.platform === "linux",
+    });
+  }
 
   if (!app.isPackaged) {
     const { loadReactDevTools } = await import("./features/react-devtools.js");
@@ -835,10 +880,10 @@ desktopWindowOwner = createDesktopWindowOwner<AgentDeepLinkTarget>({
     });
     return ownedDesktopWindow(win);
   },
-  windows: () => BrowserWindow.getAllWindows().map(ownedDesktopWindow),
+  windows: () => [...primaryWindows].map(ownedDesktopWindow),
   focusedWindow: () => {
     const win = BrowserWindow.getFocusedWindow();
-    if (!win) return null;
+    if (!win || !primaryWindows.has(win)) return null;
     return ownedDesktopWindow(win);
   },
   agentRoute: buildAgentDeepLinkRoute,
@@ -984,6 +1029,16 @@ async function bootstrap(): Promise<void> {
   ensureNotificationCenterRegistration();
   registerDaemonManager();
   registerWindowManager({ mode: DESKTOP_WINDOW_CHROME_MODE });
+  registerWorkspaceWindows({
+    isAppWindow: (win) => appWindows.has(win),
+    place: placeCompanionWindow,
+    create: ({ windowId, selection, location }) =>
+      createWindow({
+        companionWindowId: windowId,
+        initialRoute: selection.route,
+        initialLocation: location,
+      }),
+  });
   registerDialogHandlers();
   registerNotificationHandlers();
   const openExternalUrl = createExternalUrlOpener({ open: shell.openExternal });

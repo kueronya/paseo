@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createServer } from "node:http";
 import net from "node:net";
@@ -19,6 +19,7 @@ import { runAdaptiveThemeRegression } from "./appearance-theme.electron.mjs";
 import { runSettingsScrollRegression } from "./settings-scroll.electron.mjs";
 import { buildFillFixture, verifyReactFormFill } from "./browser-fill.electron.mjs";
 import { runSettingsMemoryRegression } from "./settings-memory.electron.mjs";
+import { runWorkspaceWindowsRegression } from "./workspace-windows.electron.mjs";
 
 import { seedPluginLinks, runPluginLinksRegression } from "./plugin-links.electron.mjs";
 
@@ -140,6 +141,7 @@ function spawnLogged(name, command, args, options, logDir) {
   const logPath = path.join(logDir, `${name}.log`);
   const log = fs.createWriteStream(logPath, { flags: "a" });
   const child = spawn(command, args, {
+    windowsHide: true,
     ...options,
     detached: process.platform !== "win32",
     stdio: ["ignore", "pipe", "pipe"],
@@ -159,7 +161,11 @@ function spawnLogged(name, command, args, options, logDir) {
 function stopProcess(child) {
   if (!child?.pid || child.exitCode !== null) return;
   try {
-    if (process.platform === "win32") child.kill("SIGTERM");
+    if (process.platform === "win32")
+      execFileSync("taskkill.exe", ["/pid", String(child.pid), "/t", "/f"], {
+        windowsHide: true,
+        stdio: "ignore",
+      });
     else process.kill(-child.pid, "SIGTERM");
   } catch {
     // The process may exit between the liveness check and signal delivery.
@@ -1332,6 +1338,119 @@ async function runRegression({
   };
 }
 
+async function runCompanionAnnotationRegression({
+  page,
+  browser,
+  client,
+  serverId,
+  targetUrl,
+  callerAgentId,
+  artifactDir,
+}) {
+  const workspaceKey = `${serverId}:${workspaceIds[0]}`;
+  const workspace = page.getByTestId(`sidebar-workspace-row-${workspaceKey}`);
+  await workspace.waitFor({ state: "visible", timeout: 300000 });
+  await workspace.click();
+  await page.evaluate(
+    ({ workspaceKey: key, callerAgentId: agentId }) => {
+      const settings = JSON.parse(localStorage.getItem("@paseo:app-settings") ?? "{}");
+      localStorage.setItem(
+        "@paseo:app-settings",
+        JSON.stringify({ ...settings, confirmBrowserWindowMove: false }),
+      );
+      const bridge = window.paseoDesktop.workspaceWindows;
+      const snapshot = bridge.readState("workspace-layout-v1", "{}");
+      const state = JSON.parse(snapshot.value);
+      const tab = {
+        tabId: "annotation-agent",
+        target: { kind: "agent", agentId },
+        createdAt: Date.now(),
+      };
+      state.layoutByWorkspace[key] = {
+        root: {
+          kind: "pane",
+          pane: { id: "main", tabs: [tab], tabIds: [tab.tabId], focusedTabId: tab.tabId },
+        },
+        focusedPaneId: "main",
+      };
+      bridge.commitState("workspace-layout-v1", snapshot.revision, JSON.stringify(state));
+    },
+    { workspaceKey, callerAgentId },
+  );
+  const { browserId } = await callBrowserTool(client, "browser_new_tab", { url: targetUrl });
+  const tab = page.getByTestId(`workspace-tab-browser_${browserId}`).last();
+  await tab.click({ button: "right" });
+  await page.getByTestId("workspace-window-move-menu").click();
+  await page.getByTestId("workspace-window-move-new").click();
+  let companion;
+  await expect
+    .poll(
+      async () => {
+        for (const candidate of browser.contexts().flatMap((context) => context.pages())) {
+          if (candidate === page) continue;
+          if (await candidate.getByTestId(`workspace-tab-browser_${browserId}`).isVisible()) {
+            companion = candidate;
+            return true;
+          }
+        }
+        return false;
+      },
+      { timeout: timeoutMs },
+    )
+    .toBe(true);
+  await page.getByTestId(`workspace-tab-agent_${callerAgentId}`).last().click();
+  async function evaluateGuest(code) {
+    return companion.evaluate(
+      ({ id, script }) =>
+        document.querySelector(`[data-paseo-browser-id="${id}"]`).executeJavaScript(script),
+      { id: browserId, script: code },
+    );
+  }
+  await expect
+    .poll(
+      async () => {
+        return companion
+          .evaluate((id) => {
+            const guest = document.querySelector(`[data-paseo-browser-id="${id}"]`);
+            return guest?.getWebContentsId() > 0 && !guest.isLoading();
+          }, browserId)
+          .catch(() => false);
+      },
+      { timeout: timeoutMs },
+    )
+    .toBe(true);
+  await expect.poll(() => evaluateGuest("document.readyState")).toBe("complete");
+  const remove = page.getByRole("button", { name: "Remove browser element attachment" });
+  await expect(remove).toHaveCount(0);
+  await companion.getByRole("button", { name: "Annotate element" }).click();
+  await expect.poll(() => evaluateGuest("Boolean(window.__paseoSelector)")).toBe(true);
+  const elementRect = await evaluateGuest(
+    "document.querySelector('#bridge-target').getBoundingClientRect().toJSON()",
+  );
+  await companion.locator(`[data-paseo-browser-id="${browserId}"]`).click({
+    position: {
+      x: elementRect.x + elementRect.width / 2,
+      y: elementRect.y + elementRect.height / 2,
+    },
+  });
+  await companion
+    .getByRole("textbox", { name: "Message to the agent about this element…" })
+    .fill("Fix this button from the main window");
+  await companion.getByRole("button", { name: "Attach", exact: true }).click();
+  await expect(remove).toHaveCount(1, { timeout: 15000 });
+  await expect.poll(() => evaluateGuest("Boolean(window.__paseoAnnotationMarkers)")).toBe(true);
+  await page.screenshot({ path: path.join(artifactDir, "companion-annotation-main-chat.png") });
+  await page.evaluate(() => window.paseoDesktop.workspaceWindows.focus("main"));
+  await page.getByRole("button", { name: "Open browser element attachment" }).hover();
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect.poll(() => evaluateGuest("Boolean(window.__paseoAnnotationMarkers)")).toBe(false);
+  await companion.getByTestId(`workspace-tab-browser_${browserId}`).hover();
+  await companion.getByTestId(`workspace-browser-close-${browserId}`).click();
+  await expect(companion.locator(`[data-paseo-browser-id="${browserId}"]`)).toHaveCount(0);
+  return { deliveredToMainChat: true, removalClearsCompanionMarker: true };
+}
+
 async function main() {
   const artifactDir =
     process.env.PASEO_DESKTOP_BROWSER_E2E_ARTIFACT_DIR ??
@@ -1385,6 +1504,7 @@ async function main() {
       FORCE_COLOR: "0",
       NO_COLOR: "1",
     };
+    delete commonEnv.ELECTRON_RUN_AS_NODE;
     const daemon = spawnLogged(
       "daemon",
       process.execPath,
@@ -1446,11 +1566,50 @@ async function main() {
     children.push(desktop.child);
     await waitForPort(cdpPort, "Electron CDP", desktop);
 
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`, { timeout: 300000 });
     const page = await waitForAppPage(browser, expoPort);
+    page.on("pageerror", (error) =>
+      fs.appendFileSync(path.join(artifactDir, "renderer.log"), `${error.stack}\n`),
+    );
+    page.on("console", (message) => {
+      if (message.type() === "error")
+        fs.appendFileSync(path.join(artifactDir, "renderer.log"), `${message.text()}\n`);
+    });
     await hideDeveloperToasts(page);
     const status = await waitForDesktopStatus(page);
     await settleDesktopStartup(page);
+
+    if (process.env.PASEO_DESKTOP_WORKSPACE_WINDOWS_ONLY === "1") {
+      const callerAgentId = await createCallerAgent(daemonPort);
+      client = await experimental_createMCPClient({
+        transport: new StreamableHTTPClientTransport(
+          new URL(
+            `http://127.0.0.1:${daemonPort}/mcp/agents?callerAgentId=${encodeURIComponent(callerAgentId)}`,
+          ),
+        ),
+      });
+      const annotations = await runCompanionAnnotationRegression({
+        page,
+        browser,
+        client,
+        serverId: status.serverId,
+        targetUrl: target.url,
+        callerAgentId,
+        artifactDir,
+      });
+      const windows = await runWorkspaceWindowsRegression({
+        page,
+        browser,
+        serverId: status.serverId,
+        workspaceIds,
+        workspaceRoot,
+        artifactDir,
+        inspectorPort,
+      });
+      writeJson(path.join(artifactDir, "result.json"), { windows, annotations });
+      console.log("Workspace windows Electron regression passed.");
+      return;
+    }
 
     const checkPluginLinks = () =>
       runPluginLinksRegression({
@@ -1527,6 +1686,21 @@ async function main() {
       `Browser desktop browser E2E passed: WebContents ${report.originalWebContentsId} remained ${report.finalWebContentsId}; viewport, inactive capture, focus continuity, list, snapshot, click, local-page selectors passed.`,
     );
   } catch (error) {
+    for (const [index, currentPage] of (
+      browser?.contexts().flatMap((context) => context.pages()) ?? []
+    ).entries()) {
+      await currentPage
+        .screenshot({ path: path.join(artifactDir, `failure-${index}.png`) })
+        .catch(() => undefined);
+      const body = await currentPage
+        .locator("body")
+        .innerText()
+        .catch(() => "unavailable");
+      fs.writeFileSync(
+        path.join(artifactDir, `failure-${index}.txt`),
+        `${currentPage.url()}\n${body}`,
+      );
+    }
     console.error(`Browser desktop browser E2E failed. Artifacts: ${artifactDir}`);
     console.error(error);
     throw error;
@@ -1537,7 +1711,13 @@ async function main() {
     await closeServer(target.server);
     await delay(1_000);
     try {
-      fs.rmSync(runtimeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      const cleanupPath = path.resolve(runtimeDir);
+      if (
+        path.dirname(cleanupPath) === path.resolve(os.tmpdir()) &&
+        path.basename(cleanupPath).startsWith("paseo-desktop-browser-e2e-")
+      ) {
+        fs.rmSync(cleanupPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      } else console.warn(`Skipping unexpected E2E cleanup path: ${cleanupPath}`);
     } catch (error) {
       console.warn(`Failed to remove isolated E2E state ${runtimeDir}`, error);
     }

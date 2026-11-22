@@ -16,6 +16,16 @@ vi.mock("@react-native-async-storage/async-storage", () => {
 });
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createExplorerSidebarNode } from "@/stores/workspace-layout-actions";
+import * as desktopHost from "@/desktop/host";
+import { connectSharedDesktopStore } from "@/desktop/workspace-windows/shared-store";
+import { SharedWindowStates } from "../../../desktop/src/window/workspace-windows/shared-state";
+import type { WorkspaceWindowsBridge } from "../../../desktop/src/window/workspace-windows/contract";
+import {
+  layoutForWindow,
+  windowIdsInLayout,
+  windowForTab,
+} from "@/desktop/workspace-windows/layout";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { useSessionStore, type Agent } from "@/stores/session-store";
 import { setPanelInstanceAttributes } from "@/panels/panel-instance-attributes";
@@ -43,6 +53,8 @@ import {
   removeTabFromTree,
   selectSheetTab,
   stripEphemeralTabsFromLayout,
+  selectExplorerSidebarPaneId,
+  selectIsExplorerSidebarVisible,
   type SplitNode,
   type SplitPane,
 } from "@/stores/workspace-layout-store";
@@ -274,6 +286,555 @@ function expectGroup(node: SplitNode): Extract<SplitNode, { kind: "group" }> {
 }
 
 describe("workspace-layout-store helpers", () => {
+  it("creates a persisted empty companion for only its workspace without moving existing tabs", async () => {
+    const store = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await store.persist.rehydrate();
+    const workspaceKey = "host:empty-companion";
+    const tabId = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "file", path: "existing.txt" },
+      intent: "new",
+    });
+    const paneId = store.getState().ensureWindow(workspaceKey, "1");
+    const layout = store.getState().layoutByWorkspace[workspaceKey];
+    expect(windowIdsInLayout(layout)).toEqual(["1"]);
+    expect(windowForTab(layout, tabId!)).toBe("main");
+    const companion = layoutForWindow(layout, "1");
+    expect(companion?.focusedPaneId).toBe(paneId);
+    expect(collectAllTabs(companion!.root).map((tab) => tab.target)).toEqual([{ kind: "new_tab" }]);
+    expect(store.getState().ensureWindow(workspaceKey, "1")).toBe(paneId);
+    expect(store.getState().layoutByWorkspace[workspaceKey]).toBe(layout);
+    expect(store.getState().layoutByWorkspace["host:other-workspace"]).toBeUndefined();
+
+    const restored = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await restored.persist.rehydrate();
+    expect(windowIdsInLayout(restored.getState().layoutByWorkspace[workspaceKey])).toEqual(["1"]);
+  });
+  it("preserves competing window edits and settles equivalent layouts without a revision loop", async () => {
+    await AsyncStorage.removeItem("workspace-layout-state");
+    const listeners = new Set<Parameters<WorkspaceWindowsBridge["onState"]>[0]>();
+    const shared = new SharedWindowStates((name, snapshot) => {
+      queueMicrotask(() => {
+        for (const listener of listeners) listener(name, snapshot);
+      });
+    });
+    let interleave: (() => void) | null = null;
+    const bridge: WorkspaceWindowsBridge = {
+      windowId: "main",
+      readState: (name, seed) => shared.read(name, seed),
+      commitState: (name, revision, value) => {
+        const competing = interleave;
+        interleave = null;
+        competing?.();
+        return shared.commit(name, revision, value);
+      },
+      onState: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      selectWorkspace: async () => {},
+      open: async () => {},
+      focus: async () => {},
+      reveal: async () => {},
+      onWorkspace: () => () => {},
+      drop: async () => ({ windowId: null, location: { x: 0, y: 0 } }),
+      beginDrag: () => {},
+      cancelDrag: () => {},
+      onDragHover: () => () => {},
+      reportDropTarget: () => {},
+    };
+    const host = vi
+      .spyOn(desktopHost, "getDesktopHost")
+      .mockReturnValue({ workspaceWindows: bridge });
+    try {
+      const first = createWorkspaceLayoutStore();
+      const second = createWorkspaceLayoutStore();
+      await first.persist.rehydrate();
+      await second.persist.rehydrate();
+      connectSharedDesktopStore(first);
+      connectSharedDesktopStore(second);
+      const workspaceKey = "host:competing-windows";
+      interleave = () => {
+        first
+          .getState()
+          .openTab({ workspaceKey, target: { kind: "agent", agentId: "first" }, intent: "new" });
+      };
+      const tabId = second
+        .getState()
+        .openTab({ workspaceKey, target: { kind: "agent", agentId: "second" }, intent: "new" });
+      await Promise.resolve();
+      const layout = first.getState().layoutByWorkspace[workspaceKey];
+      expect(
+        collectAllTabs(layout.root)
+          .filter((tab) => tab.target.kind === "agent")
+          .map((tab) => tab.target),
+      ).toEqual([
+        { kind: "agent", agentId: "first" },
+        { kind: "agent", agentId: "second" },
+      ]);
+      expect(collectAllTabs(layout.root).some((tab) => tab.tabId === tabId)).toBe(true);
+      expect(second.getState().layoutByWorkspace).toEqual(first.getState().layoutByWorkspace);
+      if (!tabId) throw new Error("The companion tab is missing");
+      first.getState().moveTabsToWindow(workspaceKey, [tabId], "1", false);
+      expect(
+        canDismissPaneInLayout(
+          first.getState().layoutByWorkspace[workspaceKey],
+          "main",
+          "explorer",
+        ),
+      ).toBe(false);
+      bridge.windowId = "1";
+      const companionSide = first.getState().ensureSidePane(workspaceKey);
+      expect(
+        findPaneById(first.getState().layoutByWorkspace[workspaceKey].root, companionSide)
+          ?.windowId,
+      ).toBe("1");
+      bridge.windowId = "main";
+      const mainSide = first.getState().ensureSidePane(workspaceKey);
+      expect(mainSide).not.toBe(companionSide);
+      expect(
+        findPaneById(first.getState().layoutByWorkspace[workspaceKey].root, mainSide)?.windowId,
+      ).toBeUndefined();
+      first.getState().openTab({
+        workspaceKey,
+        target: { kind: "agent", agentId: "second" },
+        intent: "reveal",
+        placement: { mode: "pane", paneId: "main" },
+      });
+      expect(windowForTab(first.getState().layoutByWorkspace[workspaceKey], tabId)).toBe("1");
+      first.getState().unfocusPane(workspaceKey);
+      await Promise.resolve();
+      expect(second.getState().focusRestorationByWorkspace[workspaceKey]).toBeUndefined();
+      const prPlacement = () => ({ placement: { mode: "prefer" as const, paneId: "explorer" } });
+      const prTabId = first.getState().autoOpenPullRequestTab(workspaceKey, prPlacement);
+      expect(prTabId).toBe("pull_request");
+      await Promise.resolve();
+      expect(second.getState().pullRequestTabAutoOpenedByWorkspace[workspaceKey]).toBe(true);
+      second.getState().closeTab(workspaceKey, "pull_request");
+      await Promise.resolve();
+      expect(first.getState().autoOpenPullRequestTab(workspaceKey, prPlacement)).toBeNull();
+      expect(
+        collectAllTabs(first.getState().layoutByWorkspace[workspaceKey].root).map(
+          (tab) => tab.target.kind,
+        ),
+      ).not.toContain("pull_request");
+      const snapshot = {
+        activeAgentIds: ["first", "second"],
+        autoOpenAgentIds: ["first", "second"],
+        agentsHydrated: true,
+        terminalsHydrated: true,
+        autoOpenTerminalIds: [],
+      };
+      first.getState().reconcileTabs(workspaceKey, snapshot);
+      second.getState().reconcileTabs(workspaceKey, snapshot);
+      await Promise.resolve();
+      const settled = shared.read("workspace-layout-v1", "{}");
+      for (let index = 0; index < 5; index += 1) {
+        first.getState().reconcileTabs(workspaceKey, snapshot);
+        second.getState().reconcileTabs(workspaceKey, snapshot);
+        await Promise.resolve();
+      }
+      expect(shared.read("workspace-layout-v1", "{}")).toEqual(settled);
+      const changed = vi.fn();
+      const unsubscribe = first.subscribe(changed);
+      first.setState(first.getState());
+      expect(changed).not.toHaveBeenCalled();
+      unsubscribe();
+
+      first.getState().focusWorkspace(workspaceKey);
+      await Promise.resolve();
+      const beforeRepeatedFocus = shared.read("workspace-layout-v1", "{}");
+      const previousFocus = first.getState().focusRequest;
+      const otherWindowFocus = second.getState().focusRequest;
+      first.getState().focusWorkspace(workspaceKey);
+      await Promise.resolve();
+      expect(first.getState().focusRequest).toEqual(previousFocus);
+      expect(first.getState().focusRequest).not.toBe(previousFocus);
+      expect(second.getState().focusRequest).toBe(otherWindowFocus);
+      expect(shared.read("workspace-layout-v1", "{}")).toEqual(beforeRepeatedFocus);
+
+      const beforeLocalSheet = shared.read("workspace-layout-v1", "{}");
+      first.getState().setLayoutMode("compact");
+      const sheetTabId = first.getState().openTab({
+        workspaceKey,
+        target: { kind: "file", path: "src/window-notes.ts" },
+        intent: "reveal",
+      });
+      if (!sheetTabId) throw new Error("The compact file sheet is missing");
+      second.getState().setLayoutMode("single-pane");
+      await Promise.resolve();
+      expect(first.getState().layoutMode).toBe("compact");
+      expect(second.getState().layoutMode).toBe("single-pane");
+      expect(first.getState().sheetsByWorkspace[workspaceKey]?.[0]?.tab.tabId).toBe(sheetTabId);
+      expect(second.getState().sheetsByWorkspace).toEqual({});
+      expect(shared.read("workspace-layout-v1", "{}")).toEqual(beforeLocalSheet);
+
+      second.getState().openTab({
+        workspaceKey,
+        target: { kind: "terminal", terminalId: "shared-with-local-sheet" },
+        intent: "new",
+      });
+      await Promise.resolve();
+      expect(first.getState().sheetsByWorkspace[workspaceKey]?.[0]?.tab.tabId).toBe(sheetTabId);
+      expect(first.getState().layoutMode).toBe("compact");
+      expect(second.getState().sheetsByWorkspace).toEqual({});
+      expect(first.getState().layoutByWorkspace).toEqual(second.getState().layoutByWorkspace);
+
+      bridge.windowId = "1";
+      interleave = () => {
+        second.getState().openTab({
+          workspaceKey,
+          target: { kind: "terminal", terminalId: "competing-with-sheet-promotion" },
+          intent: "new",
+        });
+      };
+      const sheet = first.getState().sheetsByWorkspace[workspaceKey][0];
+      expect(first.getState().openTabInFront(workspaceKey, sheet)).toBe(sheetTabId);
+      await Promise.resolve();
+      expect(first.getState().sheetsByWorkspace).toEqual({});
+      expect(windowForTab(first.getState().layoutByWorkspace[workspaceKey], sheetTabId)).toBe("1");
+      expect(second.getState().layoutByWorkspace).toEqual(first.getState().layoutByWorkspace);
+      expect(
+        first
+          .getState()
+          .getWorkspaceTabs(workspaceKey)
+          .map((tab) => tab.target),
+      ).toContainEqual({
+        kind: "terminal",
+        terminalId: "competing-with-sheet-promotion",
+      });
+
+      const wideningSheetTabId = first.getState().openTab({
+        workspaceKey,
+        target: { kind: "file", path: "src/widening-window.ts" },
+        intent: "reveal",
+      });
+      if (!wideningSheetTabId) throw new Error("The file sheet before widening is missing");
+      interleave = () => {
+        second.getState().openTab({
+          workspaceKey,
+          target: { kind: "terminal", terminalId: "competing-with-layout-widening" },
+          intent: "new",
+        });
+      };
+      first.getState().setLayoutMode("split-panes");
+      await Promise.resolve();
+      expect(first.getState().layoutMode).toBe("split-panes");
+      expect(second.getState().layoutMode).toBe("single-pane");
+      expect(first.getState().sheetsByWorkspace).toEqual({});
+      expect(
+        windowForTab(first.getState().layoutByWorkspace[workspaceKey], wideningSheetTabId),
+      ).toBe("1");
+      expect(
+        first
+          .getState()
+          .getWorkspaceTabs(workspaceKey)
+          .map((tab) => tab.target),
+      ).toContainEqual({
+        kind: "terminal",
+        terminalId: "competing-with-layout-widening",
+      });
+      expect(second.getState().layoutByWorkspace).toEqual(first.getState().layoutByWorkspace);
+    } finally {
+      host.mockRestore();
+    }
+  });
+  it("acknowledges the current window's remembered chat when another window last had focus", () => {
+    const store = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    const workspaceKey = "host:window-focus";
+    const mainTabId = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "main-chat" },
+      intent: "new",
+    })!;
+    const companionTabId = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "companion-chat" },
+      intent: "new",
+    })!;
+    store.getState().moveTabsToWindow(workspaceKey, [companionTabId], "1", false);
+    const bridge = { windowId: "main" } as WorkspaceWindowsBridge;
+    const host = vi
+      .spyOn(desktopHost, "getDesktopHost")
+      .mockReturnValue({ workspaceWindows: bridge });
+    try {
+      store.getState().focusWorkspace(workspaceKey);
+      expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId: mainTabId });
+      const mainPaneId = store.getState().layoutByWorkspace[workspaceKey].focusedPaneId;
+      bridge.windowId = "1";
+      store.getState().focusWorkspace(workspaceKey);
+      expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId: companionTabId });
+      bridge.windowId = "main";
+      store.getState().unfocusPane(workspaceKey);
+      expect(store.getState().focusRestorationByWorkspace[workspaceKey].restorePaneId).toBe(
+        mainPaneId,
+      );
+      store.getState().focusWorkspace(workspaceKey);
+      expect(store.getState().layoutByWorkspace[workspaceKey].focusedPaneId).toBe(mainPaneId);
+      expect(store.getState().focusRequest).toEqual({ workspaceKey, tabId: mainTabId });
+    } finally {
+      host.mockRestore();
+    }
+  });
+  it("moves tabs into several workspace windows, retains their identity and splits, and brings them back", () => {
+    const store = createWorkspaceLayoutStore();
+    const key = "host:multi-window";
+    const chat = store
+      .getState()
+      .openTab({ workspaceKey: key, target: { kind: "agent", agentId: "chat" }, intent: "new" });
+    const terminal = store.getState().openTab({
+      workspaceKey: key,
+      target: { kind: "terminal", terminalId: "terminal" },
+      intent: "new",
+    });
+    if (!chat || !terminal) throw new Error("Fixture tabs were not created");
+    store.getState().setTabState(key, chat, { scrollTop: 42 });
+    store.getState().moveTabsToWindow(key, [chat], "1", false);
+    store
+      .getState()
+      .moveTabsToWindow(key, [terminal], "2", false, { [terminal]: { pendingBuffer: "unsaved" } });
+    let layout = store.getState().layoutByWorkspace[key];
+    expect(windowIdsInLayout(layout)).toEqual(["1", "2"]);
+    expect(collectAllTabs(layout.root).filter((tab) => tab.tabId === chat)).toEqual([
+      expect.objectContaining({ tabId: chat, state: { scrollTop: 42 } }),
+    ]);
+    const first = layoutForWindow(layout, "1");
+    if (!first?.focusedPaneId) throw new Error("Companion pane is missing");
+    const newPane = store
+      .getState()
+      .splitPaneEmpty(key, { targetPaneId: first.focusedPaneId, position: "bottom" });
+    layout = store.getState().layoutByWorkspace[key];
+    expect(findPaneById(layout.root, newPane)?.windowId).toBe("1");
+    expect(layoutForWindow(layout, "1")?.root.kind).toBe("group");
+    expect(layoutForWindow(layout, "2")?.root.kind).toBe("pane");
+    store.getState().focusPane(key, newPane!);
+    store.getState().focusTab(key, terminal);
+    layout = store.getState().layoutByWorkspace[key];
+    expect(layoutForWindow(layout, "1")?.focusedPaneId).toBe(newPane);
+    expect(
+      layoutForWindow(normalizeLayout(JSON.parse(JSON.stringify(layout))), "1")?.focusedPaneId,
+    ).toBe(newPane);
+    store.getState().moveTabsToWindow(key, [terminal], "main", false);
+    layout = store.getState().layoutByWorkspace[key];
+    expect(windowForTab(layout, terminal)).toBe("main");
+    expect(
+      collectAllTabs(layout.root).find((tab) => tab.tabId === terminal)?.windowTransfer,
+    ).toEqual({ pendingBuffer: "unsaved" });
+    expect(windowIdsInLayout(layout)).toEqual(["1"]);
+    expect(store.getState().layoutByWorkspace["host:another-workspace"]).toBeUndefined();
+  });
+
+  it("restores a canvas in every saved window that only contains Explorer", async () => {
+    await AsyncStorage.removeItem("workspace-layout-state");
+    const source = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await source.persist.rehydrate();
+    const key = "host:recover-companions";
+    source.setState({
+      layoutByWorkspace: {
+        [key]: {
+          root: {
+            kind: "group",
+            group: {
+              id: "workspace-windows",
+              direction: "horizontal",
+              children: [createExplorerSidebarNode(), createExplorerSidebarNode("1")],
+              sizes: [0.5, 0.5],
+            },
+          },
+          focusedPaneId: "explorer",
+          focusedPaneIdByWindow: { main: "explorer", "1": "explorer-window-1" },
+        },
+      },
+      companionSidePaneIds: { [key]: { "1": "remembered-side" } },
+    });
+    const restored = createWorkspaceLayoutStore(createDeterministicWorkspaceLayoutIds());
+    await restored.persist.rehydrate();
+    const layout = restored.getState().layoutByWorkspace[key];
+    expect(restored.getState().companionSidePaneIds[key]).toEqual({ "1": "remembered-side" });
+    expect(windowIdsInLayout(layout)).toEqual(["1"]);
+    for (const windowId of ["main", "1"]) {
+      const local = layoutForWindow(layout, windowId);
+      if (!local) throw new Error(`Missing restored window ${windowId}`);
+      const panes = collectAllPanes(local.root);
+      expect(panes).toHaveLength(1);
+      expect(panes[0].id).toBe(local.focusedPaneId);
+      expect(panes[0].windowId ?? "main").toBe(windowId);
+      expect(
+        collectAllTabs(local.root)
+          .map((tab) => tab.target.kind)
+          .sort(),
+      ).toEqual(["changes_tree", "files", "new_tab"]);
+    }
+    expect(findPaneById(layout.root, "explorer")?.hidden).toBe(true);
+    expect(findPaneById(layout.root, "explorer-window-1")?.hidden).toBe(true);
+  });
+
+  it("keeps a companion canvas when its final content tab closes", () => {
+    const store = createWorkspaceLayoutStore();
+    const workspaceKey = "host:close-companion-tab";
+    const tabId = store.getState().openTab({
+      workspaceKey,
+      target: { kind: "agent", agentId: "last" },
+      intent: "new",
+    });
+    if (!tabId) throw new Error("Missing agent tab");
+    store.getState().moveTabsToWindow(workspaceKey, [tabId], "1", false);
+    const before = layoutForWindow(store.getState().layoutByWorkspace[workspaceKey], "1");
+    if (!before?.focusedPaneId) throw new Error("Missing companion pane");
+    store.getState().closeTab(workspaceKey, tabId);
+    const layout = store.getState().layoutByWorkspace[workspaceKey];
+    const companion = layoutForWindow(layout, "1");
+    if (!companion) throw new Error("Companion canvas was removed");
+    expect(collectAllPanes(companion.root).map((pane) => pane.id)).toEqual([before.focusedPaneId]);
+    expect(collectAllTabs(companion.root).map((tab) => tab.target.kind)).toEqual(["new_tab"]);
+    expect(canDismissPaneInLayout(layout, before.focusedPaneId, "explorer")).toBe(false);
+  });
+  it("drops a tab at the previewed position in the chosen companion pane", () => {
+    const store = createWorkspaceLayoutStore();
+    const key = "host:window-drop";
+    const tabs = ["one", "two", "three"].map((agentId) => {
+      const id = store.getState().openTab({
+        workspaceKey: key,
+        target: { kind: "agent", agentId },
+        intent: "new",
+      });
+      if (!id) throw new Error("Fixture tab missing");
+      return id;
+    });
+    store.getState().moveTabsToWindow(key, tabs.slice(0, 2), "1", false);
+    const targetPaneId = layoutForWindow(
+      store.getState().layoutByWorkspace[key],
+      "1",
+    )!.focusedPaneId!;
+    store.getState().splitPaneEmpty(key, { targetPaneId, position: "bottom" });
+    store.getState().moveTabsToWindow(key, [tabs[2]], "1", false, undefined, {
+      paneId: targetPaneId,
+      position: "center",
+      tabIndex: 1,
+    });
+    const layout = store.getState().layoutByWorkspace[key];
+    expect(findPaneById(layout.root, targetPaneId)?.tabIds).toEqual([tabs[0], tabs[2], tabs[1]]);
+    expect(windowForTab(layout, tabs[2])).toBe("1");
+    store.getState().moveTabsToWindow(key, [tabs[2]], "main", false);
+    store.getState().moveTabsToWindow(key, [tabs[2]], "1", false, undefined, {
+      paneId: targetPaneId,
+      position: "right",
+    });
+    const splitLayout = store.getState().layoutByWorkspace[key];
+    expect(findPaneContainingTab(splitLayout.root, tabs[2])?.id).not.toBe(targetPaneId);
+    expect(windowForTab(splitLayout, tabs[2])).toBe("1");
+    store.getState().moveTabsToWindow(key, [tabs[2]], "main", false);
+    const beforeStaleDrop = store.getState().layoutByWorkspace[key];
+    store.getState().moveTabsToWindow(key, [tabs[2]], "1", false, undefined, {
+      paneId: "closed-pane",
+      position: "center",
+      tabIndex: 0,
+    });
+    expect(store.getState().layoutByWorkspace[key]).toEqual(beforeStaleDrop);
+    expect(windowForTab(store.getState().layoutByWorkspace[key], tabs[2])).toBe("main");
+  });
+
+  it("opens, toggles, and restores an independent Explorer in each workspace window", async () => {
+    const store = createWorkspaceLayoutStore();
+    await store.persist.rehydrate();
+    const key = "host:window-explorers";
+    const tabId = store
+      .getState()
+      .openTab({ workspaceKey: key, target: { kind: "agent", agentId: "chat" }, intent: "new" });
+    if (!tabId) throw new Error("Fixture tab was not created");
+    store.getState().moveTabsToWindow(key, [tabId], "1", false);
+    const bridge = { windowId: "1" } as WorkspaceWindowsBridge;
+    const host = vi
+      .spyOn(desktopHost, "getDesktopHost")
+      .mockReturnValue({ workspaceWindows: bridge });
+    try {
+      const paneId = store.getState().showExplorerSidebar(key);
+      let layout = store.getState().layoutByWorkspace[key];
+      expect(findPaneById(layout.root, paneId)?.windowId).toBe("1");
+      expect(findPaneById(layout.root, "explorer")?.hidden).toBe(true);
+      expect(selectExplorerSidebarPaneId(store.getState(), key)).toBe(paneId);
+      expect(selectIsExplorerSidebarVisible(store.getState(), key)).toBe(true);
+      const files = store.getState().openTab({
+        workspaceKey: key,
+        target: { kind: "files" },
+        intent: "reveal",
+        placement: { mode: "pane", paneId: paneId! },
+      });
+      layout = store.getState().layoutByWorkspace[key];
+      expect(windowForTab(layout, files!)).toBe("1");
+      expect(collectAllTabs(layout.root).filter((tab) => tab.target.kind === "files")).toHaveLength(
+        2,
+      );
+      expect(layoutForWindow(layout, "1")?.focusedPaneId).not.toBe(paneId);
+      store.getState().hideExplorerSidebar(key);
+      expect(selectIsExplorerSidebarVisible(store.getState(), key)).toBe(false);
+      bridge.windowId = "main";
+      expect(selectIsExplorerSidebarVisible(store.getState(), key)).toBe(false);
+      expect(store.getState().showExplorerSidebar(key)).toBe("explorer");
+      bridge.windowId = "1";
+      expect(selectIsExplorerSidebarVisible(store.getState(), key)).toBe(false);
+      expect(store.getState().showExplorerSidebar(key)).toBe(paneId);
+      layout = store.getState().layoutByWorkspace[key];
+      expect(findPaneById(layout.root, "explorer")?.hidden).toBeUndefined();
+      expect(findPaneById(layout.root, paneId)?.focusedTabId).toBe(files);
+      const changes = store.getState().openTab({
+        workspaceKey: key,
+        target: { kind: "changes_tree" },
+        intent: "reveal",
+        placement: { mode: "pane", paneId: paneId! },
+      });
+      expect(changes).not.toBe("changes_tree");
+      expect(
+        findPaneById(store.getState().layoutByWorkspace[key].root, "explorer")?.focusedTabId,
+      ).toBe("changes_tree");
+      store.getState().hideExplorerSidebar(key);
+      await Promise.resolve();
+      const restored = createWorkspaceLayoutStore();
+      await restored.persist.rehydrate();
+      expect(selectIsExplorerSidebarVisible(restored.getState(), key)).toBe(false);
+      expect(selectExplorerSidebarPaneId(restored.getState(), key)).toBe(paneId);
+      const restoredLayout = restored.getState().layoutByWorkspace[key];
+      expect(findPaneById(restoredLayout.root, paneId)?.focusedTabId).toBe(changes);
+      expect(findPaneById(restoredLayout.root, "explorer")?.hidden).toBeUndefined();
+      expect(restored.getState().explorerSidebarPaneIdByWorkspace[key]).toBe("explorer");
+      const navigationTabs = collectAllTabs(restoredLayout.root).filter(
+        (tab) => tab.target.kind === "files" || tab.target.kind === "changes_tree",
+      );
+      expect(new Set(navigationTabs.map((tab) => tab.tabId)).size).toBe(4);
+      // Hydrating a legacy layout from a companion must recreate the missing main dock in main.
+      restored.setState({
+        layoutByWorkspace: {
+          [key]: { ...restoredLayout, root: removePaneFromTree(restoredLayout.root, "explorer") },
+        },
+      });
+      await Promise.resolve();
+      const legacyRestored = createWorkspaceLayoutStore();
+      await legacyRestored.persist.rehydrate();
+      const legacyState = legacyRestored.getState();
+      const mainExplorerId = legacyState.explorerSidebarPaneIdByWorkspace[key];
+      const mainExplorer = findPaneById(legacyState.layoutByWorkspace[key].root, mainExplorerId);
+      expect(mainExplorer).not.toBeNull();
+      expect(mainExplorer?.windowId).toBeUndefined();
+      expect(selectExplorerSidebarPaneId(legacyState, key)).toBe(paneId);
+      const legacyLayout = legacyState.layoutByWorkspace[key];
+      legacyRestored.setState({
+        layoutByWorkspace: {
+          [key]: { ...legacyLayout, root: removePaneFromTree(legacyLayout.root, mainExplorerId!) },
+        },
+      });
+      bridge.windowId = "main";
+      const shownMainId = legacyRestored.getState().showExplorerSidebar(key);
+      const shownMain = findPaneById(
+        legacyRestored.getState().layoutByWorkspace[key].root,
+        shownMainId,
+      );
+      expect(shownMain).not.toBeNull();
+      expect(shownMain?.windowId).toBeUndefined();
+    } finally {
+      host.mockRestore();
+    }
+  });
+
   it("seeds Files and Changes in the default Explorer sidebar", () => {
     const layout = createWorkspaceLayoutWithExplorerSidebar();
     const tabs = collectAllTabs(layout.root);
@@ -589,6 +1150,7 @@ describe("workspace-layout-store version 2 migration", () => {
       const persisted = JSON.parse((await AsyncStorage.getItem("workspace-layout-state")) ?? "{}");
       expect(persisted.version).toBe(2);
       expect(Object.keys(persisted.state).sort()).toEqual([
+        "companionSidePaneIds",
         "explorerPaneIdByWorkspace",
         "explorerSidebarWidthByWorkspace",
         "layoutByWorkspace",
@@ -3267,6 +3829,7 @@ describe("workspace-layout-store actions", () => {
     const persisted = partialize(currentState);
 
     expect(persisted).toEqual({
+      companionSidePaneIds: {},
       layoutByWorkspace: { [workspaceKey]: layout },
       pinnedAgentIdsByWorkspace: {},
       splitSizesByWorkspace: currentState.splitSizesByWorkspace,
@@ -3570,6 +4133,7 @@ describe("workspace-layout-store actions", () => {
     const partialize = workspaceLayoutStore.persist.getOptions().partialize;
     expect(partialize).toBeTypeOf("function");
     expect(partialize?.(state)).toEqual({
+      companionSidePaneIds: {},
       pullRequestTabAutoOpenedByWorkspace: {},
       layoutByWorkspace: {},
       pinnedAgentIdsByWorkspace: {},
