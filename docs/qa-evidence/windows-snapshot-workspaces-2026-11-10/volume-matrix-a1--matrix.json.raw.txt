@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "results": [
+    {
+      "from": "NTFS",
+      "to": "NTFS",
+      "exitCode": 0,
+      "stdout": "{\"cwd\":\"C:\\\\PaseoNamespaceLab\\\\results\\\\volume-matrix-a1\\\\source\",\"absolute\":\"target\",\"relative\":\"target\",\"realpath\":\"C:\\\\PaseoNamespaceLab\\\\results\\\\volume-matrix-a1\\\\source\"}\n",
+      "stderr": "",
+      "nativeReport": {
+        "schema": 1,
+        "kind": "paseo-windows-namespace-launch",
+        "status": "passed",
+        "source": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a1\\source",
+        "target": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a1\\target",
+        "pid": 5368,
+        "parentInJob": false,
+        "administrator": true,
+        "osVersion": "10.0.26200.0",
+        "bindFilterDll": "C:\\WINDOWS\\system32\\bindfltapi.dll",
+        "bindFilterVersion": "10.0.26100.3194 (WinBuild.160101.0800)",
+        "phase": "running",
+        "siloId": 124,
+        "bindHresult": "0x00000000",
+        "bootstrapPid": 5480,
+        "childExitCode": 0,
+        "activeProcessesAfterStop": 0,
+        "removeHresult": "0x00000000",
+        "processCleanupVerified": true
+      }
+    },
+    {
+      "from": "NTFS",
+      "to": "BTRFS",
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Create job-local project binding\r\n",
+      "nativeReport": {
+        "schema": 1,
+        "kind": "paseo-windows-namespace-launch",
+        "status": "failed",
+        "source": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a1\\source",
+        "target": "P:\\namespace-lab\\volume-matrix-a1\\target",
+        "pid": 5016,
+        "parentInJob": false,
+        "administrator": true,
+        "osVersion": "10.0.26200.0",
+        "bindFilterDll": "C:\\WINDOWS\\system32\\bindfltapi.dll",
+        "bindFilterVersion": "10.0.26100.3194 (WinBuild.160101.0800)",
+        "phase": "bind-project",
+        "siloId": 128,
+        "bindHresult": "0x801F000F",
+        "error": "System.Runtime.InteropServices.COMException (0x801F000F): Create job-local project binding\r\n   bei NamespaceLauncher.Main(String[] args)",
+        "activeProcessesAfterStop": 0,
+        "processCleanupVerified": true
+      }
+    },
+    {
+      "from": "BTRFS",
+      "to": "NTFS",
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Create job-local project binding\r\n",
+      "nativeReport": {
+        "schema": 1,
+        "kind": "paseo-windows-namespace-launch",
+        "status": "failed",
+        "source": "P:\\namespace-lab\\volume-matrix-a1\\source",
+        "target": "C:\\PaseoNamespaceLab\\results\\volume-matrix-a1\\target",
+        "pid": 4540,
+        "parentInJob": false,
+        "administrator": true,
+        "osVersion": "10.0.26200.0",
+        "bindFilterDll": "C:\\WINDOWS\\system32\\bindfltapi.dll",
+        "bindFilterVersion": "10.0.26100.3194 (WinBuild.160101.0800)",
+        "phase": "bind-project",
+        "siloId": 132,
+        "bindHresult": "0x801F000F",
+        "error": "System.Runtime.InteropServices.COMException (0x801F000F): Create job-local project binding\r\n   bei NamespaceLauncher.Main(String[] args)",
+        "activeProcessesAfterStop": 0,
+        "processCleanupVerified": true
+      }
+    },
+    {
+      "from": "BTRFS",
+      "to": "BTRFS",
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Create job-local project binding\r\n",
+      "nativeReport": {
+        "schema": 1,
+        "kind": "paseo-windows-namespace-launch",
+        "status": "failed",
+        "source": "P:\\namespace-lab\\volume-matrix-a1\\source",
+        "target": "P:\\namespace-lab\\volume-matrix-a1\\target",
+        "pid": 3724,
+        "parentInJob": false,
+        "administrator": true,
+        "osVersion": "10.0.26200.0",
+        "bindFilterDll": "C:\\WINDOWS\\system32\\bindfltapi.dll",
+        "bindFilterVersion": "10.0.26100.3194 (WinBuild.160101.0800)",
+        "phase": "bind-project",
+        "siloId": 136,
+        "bindHresult": "0x801F000F",
+        "error": "System.Runtime.InteropServices.COMException (0x801F000F): Create job-local project binding\r\n   bei NamespaceLauncher.Main(String[] args)",
+        "activeProcessesAfterStop": 0,
+        "processCleanupVerified": true
+      }
+    }
+  ],
+  "outside": [
+    {
+      "filesystem": "NTFS",
+      "source": "source",
+      "target": "target"
+    },
+    {
+      "filesystem": "BTRFS",
+      "source": "source",
+      "target": "target"
+    }
+  ]
+}

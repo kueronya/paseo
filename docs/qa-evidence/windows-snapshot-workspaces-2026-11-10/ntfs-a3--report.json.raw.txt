@@ -1,0 +1,454 @@
+{
+  "schema": 1,
+  "kind": "paseo-windows-btrfs-namespace-experiment",
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "vmId": "a70fed6f-8f7a-46e1-8bf9-35497570cafc",
+  "runId": "ntfs-a3",
+  "mode": "NtfsCopy",
+  "status": "passed",
+  "phase": "complete",
+  "sourceProtected": true,
+  "outsideSourceReads": [
+    {
+      "atUtc": "2026-11-10T11:31:35.5018774Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:35.6254148Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:35.7454336Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:35.8546883Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:35.9666532Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:36.0790530Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:36.1903240Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:36.3021162Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:36.4143468Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:36.5244872Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:36.6361647Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:36.7477888Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:36.8595539Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:36.9713911Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:37.0820887Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:37.1936566Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:37.3055948Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:37.4165221Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:37.5272907Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:37.6384447Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:37.7495086Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:37.8614228Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:37.9730953Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:38.0843382Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:38.1963616Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:38.3105252Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:38.4473266Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:38.5252006Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:38.6261508Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:38.7438469Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:38.8463550Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:31:38.9746598Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    }
+  ],
+  "namespaceProof": [
+    {
+      "process": {
+        "label": "proof-A",
+        "pid": 5196,
+        "exitCode": 0,
+        "forcedRootStop": false,
+        "streamsClosed": true,
+        "stdout": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\proof-A.stdout.log",
+        "stderr": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\proof-A.stderr.log",
+        "namespaceReport": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\proof-A.namespace.json",
+        "accepted": true
+      },
+      "namespaceExecutionVerified": true,
+      "processCleanupVerified": true,
+      "namespaceCleanupVerified": true
+    },
+    {
+      "process": {
+        "label": "proof-B",
+        "pid": 4260,
+        "exitCode": 0,
+        "forcedRootStop": false,
+        "streamsClosed": true,
+        "stdout": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\proof-B.stdout.log",
+        "stderr": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\proof-B.stderr.log",
+        "namespaceReport": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\proof-B.namespace.json",
+        "accepted": true
+      },
+      "namespaceExecutionVerified": true,
+      "processCleanupVerified": true,
+      "namespaceCleanupVerified": true
+    }
+  ],
+  "nativeBuild": {
+    "processes": [
+      {
+        "process": {
+          "label": "build-A",
+          "pid": 5936,
+          "exitCode": 0,
+          "forcedRootStop": false,
+          "streamsClosed": true,
+          "stdout": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\build-A.stdout.log",
+          "stderr": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\build-A.stderr.log",
+          "namespaceReport": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\build-A.namespace.json",
+          "accepted": true
+        },
+        "namespaceExecutionVerified": true,
+        "processCleanupVerified": true,
+        "namespaceCleanupVerified": true
+      },
+      {
+        "process": {
+          "label": "build-B",
+          "pid": 5060,
+          "exitCode": 0,
+          "forcedRootStop": false,
+          "streamsClosed": true,
+          "stdout": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\build-B.stdout.log",
+          "stderr": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\build-B.stderr.log",
+          "namespaceReport": "C:\\PaseoNamespaceLab\\results\\ntfs-a3\\build-B.namespace.json",
+          "accepted": true
+        },
+        "namespaceExecutionVerified": true,
+        "processCleanupVerified": true,
+        "namespaceCleanupVerified": true
+      }
+    ],
+    "programs": [
+      {
+        "id": "A",
+        "result": {
+          "kind": "native-compiler-proof",
+          "id": "A",
+          "compilerExit": 0,
+          "programExit": 0,
+          "program": {
+            "kind": "native-windows-build-probe",
+            "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+            "marker": "A",
+            "expectedId": "A",
+            "executable": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\.namespace-build\\BuildProbe.exe",
+            "passed": true
+          },
+          "output": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\.namespace-build\\BuildProbe.exe"
+        },
+        "physicalExecutable": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\a\\.namespace-build\\BuildProbe.exe",
+        "executableSha256": "9f7be94ca9788825eb8c20b1e415676e99d9b08331c7874dd3534b7309fdd2b2"
+      },
+      {
+        "id": "B",
+        "result": {
+          "kind": "native-compiler-proof",
+          "id": "B",
+          "compilerExit": 0,
+          "programExit": 0,
+          "program": {
+            "kind": "native-windows-build-probe",
+            "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+            "marker": "B",
+            "expectedId": "B",
+            "executable": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\.namespace-build\\BuildProbe.exe",
+            "passed": true
+          },
+          "output": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\.namespace-build\\BuildProbe.exe"
+        },
+        "physicalExecutable": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\b\\.namespace-build\\BuildProbe.exe",
+        "executableSha256": "e4d85af5c0a71944a62d58e0f6c14f828868044065623520fe398badb23afdd2"
+      }
+    ]
+  },
+  "errors": [],
+  "retained": true,
+  "startedAtUtc": "2026-11-10T11:31:34.6863702Z",
+  "planSha256": "171f031b4518c59b1f128e7e5a80dcd12cf498dbcc3015e1ec7d48a4cb63230e",
+  "fixture": {
+    "status": "created",
+    "root": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+    "manifestPath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\.paseo-windows-btrfs-fixture.json",
+    "manifestSha256": "cfcb5ae542a7a049df354c307ea1fdca8cb351fdb79b7c8f82fc07f674afa915",
+    "schema": 1,
+    "kind": "paseo-windows-btrfs-namespace-fixture",
+    "canonicalRoot": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "nodeExe": "C:\\PaseoSnapshotLab\\tools\\node-v24.22.2-win-x64\\node.exe",
+    "canonicalMarkerPath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\workspace-marker.txt",
+    "mutableFiles": [
+      "workspace-marker.txt",
+      "watch-probe.txt"
+    ],
+    "files": [
+      {
+        "relative": "package.json",
+        "sha256": "ecf4775ec7c1bfb7cbd7afe8c5a20bf87e2f7712deffef831789fd0dd9f65abf"
+      },
+      {
+        "relative": "workspace-marker.txt",
+        "sha256": "b8bb034f9b63bd0254fbc7c157cae746c75853f4643d6cea844dc48ddb57f522"
+      },
+      {
+        "relative": "watch-probe.txt",
+        "sha256": "4b654bd1437066b13498661f3ca14774daf1066d072036beffaf06f0c014250e"
+      },
+      {
+        "relative": "absolute-reference.json",
+        "sha256": "d50f7871ded0cbf98e51f2333e3036660636b314cbc5d5ca615672f616dae04f"
+      },
+      {
+        "relative": "package-store/fixture-lib/package.json",
+        "sha256": "e9bd64fcd896585aafbe3a69432b5a587c1d88d93740e02c6669f2d47726a0a3"
+      },
+      {
+        "relative": "package-store/fixture-lib/index.cjs",
+        "sha256": "5e77998e8b13e33831cc205143a7712f16a32cfb9e7c7ce81b07ebf3d9ed843e"
+      },
+      {
+        "relative": "launcher-target.cjs",
+        "sha256": "5eac4711e6a54d6351f680e9224e538a78b1750dd9dab59bb2317ae26d519c12"
+      },
+      {
+        "relative": "fixture-launcher.cmd",
+        "sha256": "e5dee9f3f003de92bf337cc23ddb06de91030876b21c3b36f24f61e5598c3eba"
+      }
+    ],
+    "junction": {
+      "relative": "node_modules/fixture-lib",
+      "storedTarget": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib",
+      "readlinkTextSha256": "0765d803f114ee8c344052e0487048660248f0f328bd664b13b11a292bf14cc1"
+    },
+    "qualification": "Synthetic Windows-only fixture. The controller snapshots it and changes only workspace-marker.txt to A or B. No package manager is run."
+  },
+  "sourceBefore": {
+    "root": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "files": {
+      "package.json": "ecf4775ec7c1bfb7cbd7afe8c5a20bf87e2f7712deffef831789fd0dd9f65abf",
+      "workspace-marker.txt": "b8bb034f9b63bd0254fbc7c157cae746c75853f4643d6cea844dc48ddb57f522",
+      "watch-probe.txt": "4b654bd1437066b13498661f3ca14774daf1066d072036beffaf06f0c014250e",
+      "absolute-reference.json": "d50f7871ded0cbf98e51f2333e3036660636b314cbc5d5ca615672f616dae04f",
+      "package-store/fixture-lib/package.json": "e9bd64fcd896585aafbe3a69432b5a587c1d88d93740e02c6669f2d47726a0a3",
+      "package-store/fixture-lib/index.cjs": "5e77998e8b13e33831cc205143a7712f16a32cfb9e7c7ce81b07ebf3d9ed843e",
+      "launcher-target.cjs": "5eac4711e6a54d6351f680e9224e538a78b1750dd9dab59bb2317ae26d519c12",
+      "fixture-launcher.cmd": "e5dee9f3f003de92bf337cc23ddb06de91030876b21c3b36f24f61e5598c3eba",
+      ".paseo-windows-btrfs-owner.json": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3",
+      ".paseo-windows-btrfs-fixture.json": "cfcb5ae542a7a049df354c307ea1fdca8cb351fdb79b7c8f82fc07f674afa915"
+    },
+    "junctionTarget": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib",
+    "marker": "source\n",
+    "watch": "baseline\n",
+    "buildDirectoryPresent": false
+  },
+  "nativeIdentities": {
+    "source": null,
+    "A": null,
+    "B": null
+  },
+  "sourceAfter": {
+    "root": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "files": {
+      "package.json": "ecf4775ec7c1bfb7cbd7afe8c5a20bf87e2f7712deffef831789fd0dd9f65abf",
+      "workspace-marker.txt": "b8bb034f9b63bd0254fbc7c157cae746c75853f4643d6cea844dc48ddb57f522",
+      "watch-probe.txt": "4b654bd1437066b13498661f3ca14774daf1066d072036beffaf06f0c014250e",
+      "absolute-reference.json": "d50f7871ded0cbf98e51f2333e3036660636b314cbc5d5ca615672f616dae04f",
+      "package-store/fixture-lib/package.json": "e9bd64fcd896585aafbe3a69432b5a587c1d88d93740e02c6669f2d47726a0a3",
+      "package-store/fixture-lib/index.cjs": "5e77998e8b13e33831cc205143a7712f16a32cfb9e7c7ce81b07ebf3d9ed843e",
+      "launcher-target.cjs": "5eac4711e6a54d6351f680e9224e538a78b1750dd9dab59bb2317ae26d519c12",
+      "fixture-launcher.cmd": "e5dee9f3f003de92bf337cc23ddb06de91030876b21c3b36f24f61e5598c3eba",
+      ".paseo-windows-btrfs-owner.json": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3",
+      ".paseo-windows-btrfs-fixture.json": "cfcb5ae542a7a049df354c307ea1fdca8cb351fdb79b7c8f82fc07f674afa915"
+    },
+    "junctionTarget": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib",
+    "marker": "source\n",
+    "watch": "baseline\n",
+    "buildDirectoryPresent": false
+  },
+  "processCleanupVerified": true,
+  "finishedAtUtc": "2026-11-10T11:31:39.1223127Z"
+}

@@ -352,6 +352,9 @@ Example: adding a new enum value
 
 ### Creation ownership
 
+The native Windows snapshot workspace prototype and its process-boundary limits
+are described in [Windows snapshot workspaces](windows-snapshot-workspaces.md).
+
 Creation is owned by the daemon across socket lifetimes. A workspace request can include
 its initial agent and prompt. Workspace readiness is published before provider startup;
 the app keeps its existing disk-ready navigation and observes the remaining creation.

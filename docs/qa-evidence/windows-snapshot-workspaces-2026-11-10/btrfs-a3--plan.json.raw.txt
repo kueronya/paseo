@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "kind": "paseo-windows-btrfs-namespace-plan",
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "vmId": "a70fed6f-8f7a-46e1-8bf9-35497570cafc",
+  "runId": "btrfs-a3",
+  "mode": "BtrfsSnapshot",
+  "guest": {
+    "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+    "vmId": "a70fed6f-8f7a-46e1-8bf9-35497570cafc",
+    "originVmId": "e40cf8df-bf6e-4175-b674-6a46e9bdc309",
+    "hardwareUuid": "09BF67D2-BF18-48D2-B6C4-E47B9636A682",
+    "manufacturer": "Microsoft Corporation",
+    "model": "Virtual Machine",
+    "computerName": "PASEO-SNAPLAB",
+    "ownerRecordSha256": "621a24eadd21aa1604a67c8d6650de471881d69bc06b03ed2a3ae7cc0ed1f283",
+    "legacyRecordSha256": "5a5d49625c43a79658ffebc3477b1cd40909d42e05d976671f824a57ecc9515e"
+  },
+  "artifacts": "C:\\PaseoNamespaceLab\\artifacts\\proof-a3",
+  "controller": "C:\\PaseoNamespaceLab\\artifacts\\proof-a3\\run-proof.ps1",
+  "inputHashes": {
+    "NamespaceLauncher.exe": "f6e21776be71d6db6cd7e98d702d8ad09b7d0d404d61bdf8bfab9b27a5043ff7",
+    "fixture.mjs": "4cb9dee75abe2660c5dbb77a3d056b16a2b3fa921c4630ac8bd36339aac5fafb",
+    "probe.mjs": "7c3d8109690043212555ce390a04efd1a75fda2b62099600a095ce3f8ce69e8c",
+    "BtrfsNative.cs": "8e80078d356f0e86a45fda657d1f5157d1217b4817e040a7754af3dcb5a13767",
+    "BuildProbe.cs": "7619a5403a6affbe2eedc84e1fccaafff5293532868944358056cbb95527087a",
+    "node.exe": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+    "csc.exe": "46809206887326d2d24db1eff1f3064de972c3451abe766b49111450a5e08e00",
+    "run-proof.ps1": "f71eb9e1b6c5fb7ce411157e63b9db6d83a88336604f22826088ffc4cbf19cfc"
+  },
+  "osVolume": {
+    "Root": "C:\\",
+    "FileSystem": "NTFS",
+    "Serial": "F874EE6C",
+    "Label": "PaseoLabOS"
+  },
+  "dataVolume": {
+    "Root": "P:\\",
+    "FileSystem": "Btrfs",
+    "Serial": "75E41879",
+    "Label": "PaseoBtrfs"
+  },
+  "driverSha256": "3c46f0f82726e374cec3d2e36defd2c672c68903895a510a29762f6f93866797",
+  "source": "P:\\namespace-lab\\btrfs-a3\\source",
+  "clones": {
+    "B": "P:\\namespace-lab\\btrfs-a3\\b",
+    "A": "P:\\namespace-lab\\btrfs-a3\\a"
+  },
+  "node": "C:\\PaseoSnapshotLab\\tools\\node-v24.22.2-win-x64\\node.exe",
+  "compiler": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe",
+  "buildEnabled": true,
+  "sourceMarker": "source",
+  "cloneMarkers": [
+    "A",
+    "B"
+  ],
+  "requireCanonicalRealpaths": true,
+  "repairCommandsRun": false,
+  "retention": "All source, clones and logs retained. No deletion, formatting or driver installation.",
+  "createdAtUtc": "2026-11-10T11:16:11.5375095Z"
+}

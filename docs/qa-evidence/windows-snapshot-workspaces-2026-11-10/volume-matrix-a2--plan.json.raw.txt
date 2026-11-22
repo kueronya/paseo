@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "kind": "paseo-windows-namespace-volume-matrix-plan",
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "vmId": "a70fed6f-8f7a-46e1-8bf9-35497570cafc",
+  "runId": "volume-matrix-a2",
+  "guest": {
+    "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+    "vmId": "a70fed6f-8f7a-46e1-8bf9-35497570cafc",
+    "originVmId": "e40cf8df-bf6e-4175-b674-6a46e9bdc309",
+    "hardwareUuid": "09BF67D2-BF18-48D2-B6C4-E47B9636A682",
+    "manufacturer": "Microsoft Corporation",
+    "model": "Virtual Machine",
+    "computerName": "PASEO-SNAPLAB",
+    "ownerRecordSha256": "621a24eadd21aa1604a67c8d6650de471881d69bc06b03ed2a3ae7cc0ed1f283",
+    "legacyRecordSha256": "5a5d49625c43a79658ffebc3477b1cd40909d42e05d976671f824a57ecc9515e"
+  },
+  "artifacts": "C:\\PaseoNamespaceLab\\artifacts\\matrix-a2",
+  "inputHashes": {
+    "C:\\PaseoNamespaceLab\\artifacts\\matrix-a2\\NamespaceLauncher.exe": "f6e21776be71d6db6cd7e98d702d8ad09b7d0d404d61bdf8bfab9b27a5043ff7",
+    "C:\\PaseoNamespaceLab\\artifacts\\matrix-a2\\BtrfsNative.cs": "8e80078d356f0e86a45fda657d1f5157d1217b4817e040a7754af3dcb5a13767",
+    "C:\\PaseoSnapshotLab\\tools\\node-v24.22.2-win-x64\\node.exe": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+    "C:\\PaseoNamespaceLab\\artifacts\\matrix-a2\\run-volume-matrix.ps1": "37a511ed4e83d050e3232474836e85495e5341834c3a1d46f43e1187ce040a0e"
+  },
+  "volumes": {
+    "NTFS": {
+      "Root": "C:\\",
+      "FileSystem": "NTFS",
+      "Serial": "F874EE6C",
+      "Label": "PaseoLabOS"
+    },
+    "BTRFS": {
+      "Root": "P:\\",
+      "FileSystem": "Btrfs",
+      "Serial": "75E41879",
+      "Label": "PaseoBtrfs"
+    }
+  },
+  "driverSha256": "3c46f0f82726e374cec3d2e36defd2c672c68903895a510a29762f6f93866797",
+  "sources": {
+    "NTFS": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\source",
+    "BTRFS": "P:\\namespace-lab\\volume-matrix-a2\\source"
+  },
+  "targets": {
+    "NTFS": "C:\\PaseoNamespaceLab\\data\\volume-matrix-a2\\target",
+    "BTRFS": "P:\\namespace-lab\\volume-matrix-a2\\target"
+  },
+  "projectAccess": "Read-only marker/cwd/realpath queries; no project edits",
+  "retention": "All owned paths and reports retained. No deletion, formatting, force attachment or driver changes.",
+  "createdAtUtc": "2026-11-10T11:19:26.0229785Z"
+}

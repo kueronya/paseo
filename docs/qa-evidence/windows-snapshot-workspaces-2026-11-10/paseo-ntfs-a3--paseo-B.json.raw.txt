@@ -1,0 +1,220 @@
+{
+  "schema": 1,
+  "kind": "paseo-windows-btrfs-mapped-daemon-proof",
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "id": "B",
+  "canonicalRoot": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+  "runId": "087f66cd-005e-467a-8972-531005601c05",
+  "machine": {
+    "Manufacturer": "Microsoft Corporation",
+    "Model": "Virtual Machine",
+    "Name": "PASEO-SNAPLAB"
+  },
+  "vmId": "a70fed6f-8f7a-46e1-8bf9-35497570cafc",
+  "guestOwner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "runtime": {
+    "source": {
+      "repo": "C:\\VisualStudioCodeProjects\\PASEO\\paseo-windows-btrfs-workspaces",
+      "commit": "63ea3e55618ab0849cf0a45d5fee02f509b58c73",
+      "ref": "refs/heads/feat/windows-btrfs-workspaces",
+      "serverVersion": "0.15.4",
+      "sdkVersion": "0.15.4",
+      "qualification": "Existing dist output; source commit is provenance, file hashes identify the exact tested build including uncommitted changes."
+    },
+    "manifestSha256": "9a6d342d666db6058a8c9fe1a49efe67801db2fc9bf728ff1a1d1bf04ef218b3"
+  },
+  "startedAtUtc": "2026-11-10T11:34:38.090Z",
+  "status": "passed",
+  "server": {
+    "serverId": "srv_fW9aAN42GWEF",
+    "version": "0.15.4",
+    "pid": 4952,
+    "home": "C:\\PaseoNamespaceLab\\results\\paseo-ntfs-a3\\home-B",
+    "endpoint": "ws://127.0.0.1:6792/ws"
+  },
+  "workspace": {
+    "id": "wks_4646d40bdfa156be",
+    "projectId": "prj_d893bd0a98baea2d",
+    "projectDisplayName": "source",
+    "projectCustomName": null,
+    "projectCustomIconRevision": null,
+    "projectRootPath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "workspaceDirectory": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "setupStatus": null,
+    "projectKind": "git",
+    "workspaceKind": "local_checkout",
+    "name": "Btrfs namespace B",
+    "title": "Btrfs namespace B",
+    "pinnedAt": null,
+    "metadata": {},
+    "background": false,
+    "archivingAt": null,
+    "status": "done",
+    "statusEnteredAt": null,
+    "activityAt": null,
+    "createdAt": "2026-11-10T11:34:39.784Z",
+    "diffStat": null,
+    "scripts": [],
+    "project": {
+      "projectKey": "prj_d893bd0a98baea2d",
+      "projectName": "source",
+      "workspaceName": "Btrfs namespace B",
+      "checkout": {
+        "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+        "currentBranch": "main",
+        "remoteUrl": null,
+        "worktreeRoot": "C:/PaseoNamespaceLab/data/ntfs-a3/source",
+        "isGit": true,
+        "isPaseoOwnedWorktree": false,
+        "mainRepoRoot": null
+      }
+    }
+  },
+  "files": {
+    "marker": "B",
+    "path": "paseo-sdk-B-087f66cd-005e-467a-8972-531005601c05.txt",
+    "sha256": "1bf93d2457e6ab2cc7579d4d3f1a8ac8769fdbb6f7fb30bb4b3515cd44f98aff",
+    "write": {
+      "status": "written",
+      "modifiedAt": "2026-11-10T11:34:39.808Z",
+      "size": 43,
+      "revision": "4168412780:1407374883957481:43:1794310479808274200"
+    }
+  },
+  "git": {
+    "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "isGit": true,
+    "repoRoot": "C:/PaseoNamespaceLab/data/ntfs-a3/source",
+    "mainRepoRoot": null,
+    "currentBranch": "main",
+    "isDirty": true,
+    "baseRef": "main",
+    "baseRefExact": "main",
+    "comparisonBaseRef": "refs/heads/main",
+    "aheadBehind": null,
+    "upstreamRef": null,
+    "aheadOfOrigin": null,
+    "behindOfOrigin": null,
+    "hasRemote": false,
+    "remoteUrl": null,
+    "isPaseoOwnedWorktree": false,
+    "error": null,
+    "requestId": "88c6b515-45f7-4eb5-aa8d-c9d2c4b702aa"
+  },
+  "terminal": {
+    "id": "db15a4ec-72e4-4467-9697-511bd0c7d66e",
+    "name": "Namespace proof B",
+    "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "workspaceId": "wks_4646d40bdfa156be",
+    "title": "C:\\PaseoSnapshotLab\\tools\\node-v24.22.2-win-x64\\node.exe C:\\PaseoNamespaceLab\\results\\paseo-ntfs-a3\\paseo-B.json.terminal.cjs",
+    "activity": null
+  },
+  "capture": {
+    "terminalId": "db15a4ec-72e4-4467-9697-511bd0c7d66e",
+    "lines": [
+      "PASEO_NAMESPACE_B_947e86be392c47a686edc3877b348cb3 7fee088b67441821bcf632b5f024a0e98fa47dfc7284cb720efa7a0e38132f8c",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "totalLines": 50,
+    "requestId": "07cd8362-e73e-4cbc-9d10-c8f3e092daa7"
+  },
+  "terminalProof": {
+    "token": "PASEO_NAMESPACE_B_947e86be392c47a686edc3877b348cb3",
+    "platform": "win32",
+    "pid": 2564,
+    "parentPid": 6032,
+    "executable": "C:\\PaseoSnapshotLab\\tools\\node-v24.22.2-win-x64\\node.exe",
+    "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "marker": "B",
+    "absoluteMarker": "B",
+    "realpath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+    "resolved": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs",
+    "module": {
+      "marker": "B",
+      "markerPath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\workspace-marker.txt",
+      "loadedFrom": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs"
+    },
+    "gitRoot": "C:/PaseoNamespaceLab/data/ntfs-a3/source",
+    "gitDirectory": "C:/PaseoNamespaceLab/data/ntfs-a3/source/.git",
+    "head": "1d4050eae689edf61f5bf00dd5987ad58804d7a2",
+    "child": {
+      "platform": "win32",
+      "pid": 4488,
+      "cwd": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+      "marker": "B",
+      "absoluteMarker": "B",
+      "realpath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source",
+      "resolved": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs",
+      "module": {
+        "marker": "B",
+        "markerPath": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\workspace-marker.txt",
+        "loadedFrom": "C:\\PaseoNamespaceLab\\data\\ntfs-a3\\source\\package-store\\fixture-lib\\index.cjs"
+      }
+    }
+  },
+  "terminalWrite": {
+    "path": "paseo-terminal-B-087f66cd-005e-467a-8972-531005601c05.txt",
+    "sha256": "c083262bc69893feba46d47200a9f86ac514d88d05806c1f6c99aaf46e4edef7"
+  },
+  "checks": {
+    "sdkReadWrite": true,
+    "sdkGit": true,
+    "managedConptyNode": true,
+    "descendantNamespace": true,
+    "unchangedCanonicalPaths": true
+  },
+  "cleanup": {
+    "terminalKilled": true,
+    "workspaceArchived": true,
+    "externalBackingPreserved": true
+  },
+  "finishedAtUtc": "2026-11-10T11:34:41.110Z"
+}

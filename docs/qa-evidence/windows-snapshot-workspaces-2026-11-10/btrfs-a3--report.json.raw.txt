@@ -1,0 +1,184 @@
+{
+  "schema": 1,
+  "kind": "paseo-windows-btrfs-namespace-experiment",
+  "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+  "vmId": "a70fed6f-8f7a-46e1-8bf9-35497570cafc",
+  "runId": "btrfs-a3",
+  "mode": "BtrfsSnapshot",
+  "status": "failed",
+  "phase": "concurrent-namespace-proof",
+  "sourceProtected": true,
+  "outsideSourceReads": [
+    {
+      "atUtc": "2026-11-10T11:16:11.8962358Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    },
+    {
+      "atUtc": "2026-11-10T11:16:12.0438299Z",
+      "marker": "source\n",
+      "watch": "baseline\n",
+      "passed": true,
+      "error": null
+    }
+  ],
+  "namespaceProof": [
+    {
+      "process": {
+        "label": "proof-A",
+        "pid": 2404,
+        "exitCode": 1,
+        "forcedRootStop": false,
+        "streamsClosed": true,
+        "stdout": "C:\\PaseoNamespaceLab\\results\\btrfs-a3\\proof-A.stdout.log",
+        "stderr": "C:\\PaseoNamespaceLab\\results\\btrfs-a3\\proof-A.stderr.log",
+        "namespaceReport": "C:\\PaseoNamespaceLab\\results\\btrfs-a3\\proof-A.namespace.json",
+        "accepted": false
+      },
+      "namespaceExecutionVerified": false,
+      "processCleanupVerified": true,
+      "namespaceCleanupVerified": true
+    },
+    {
+      "process": {
+        "label": "proof-B",
+        "pid": 1860,
+        "exitCode": 1,
+        "forcedRootStop": false,
+        "streamsClosed": true,
+        "stdout": "C:\\PaseoNamespaceLab\\results\\btrfs-a3\\proof-B.stdout.log",
+        "stderr": "C:\\PaseoNamespaceLab\\results\\btrfs-a3\\proof-B.stderr.log",
+        "namespaceReport": "C:\\PaseoNamespaceLab\\results\\btrfs-a3\\proof-B.namespace.json",
+        "accepted": false
+      },
+      "namespaceExecutionVerified": false,
+      "processCleanupVerified": true,
+      "namespaceCleanupVerified": true
+    }
+  ],
+  "nativeBuild": null,
+  "errors": [
+    "System.Management.Automation.RuntimeException: Concurrent canonical-path proof failed; inspect all retained per-process reports"
+  ],
+  "retained": true,
+  "startedAtUtc": "2026-11-10T11:16:10.8838092Z",
+  "planSha256": "dcf544a98e38f7e27cb60f7d9e89ecb05a8f62c6c13c6d65d6f2e3a72e461bb2",
+  "fixture": {
+    "status": "created",
+    "root": "P:\\namespace-lab\\btrfs-a3\\source",
+    "owner": "e27b8dab-739e-436c-a5bf-577383a9ad83",
+    "manifestPath": "P:\\namespace-lab\\btrfs-a3\\source\\.paseo-windows-btrfs-fixture.json",
+    "manifestSha256": "d912bc23271b123b737759c84aa177a09c3290e355ff470787de047556ac2bff",
+    "schema": 1,
+    "kind": "paseo-windows-btrfs-namespace-fixture",
+    "canonicalRoot": "P:\\namespace-lab\\btrfs-a3\\source",
+    "nodeExe": "C:\\PaseoSnapshotLab\\tools\\node-v24.22.2-win-x64\\node.exe",
+    "canonicalMarkerPath": "P:\\namespace-lab\\btrfs-a3\\source\\workspace-marker.txt",
+    "mutableFiles": [
+      "workspace-marker.txt",
+      "watch-probe.txt"
+    ],
+    "files": [
+      {
+        "relative": "package.json",
+        "sha256": "ecf4775ec7c1bfb7cbd7afe8c5a20bf87e2f7712deffef831789fd0dd9f65abf"
+      },
+      {
+        "relative": "workspace-marker.txt",
+        "sha256": "b8bb034f9b63bd0254fbc7c157cae746c75853f4643d6cea844dc48ddb57f522"
+      },
+      {
+        "relative": "watch-probe.txt",
+        "sha256": "4b654bd1437066b13498661f3ca14774daf1066d072036beffaf06f0c014250e"
+      },
+      {
+        "relative": "absolute-reference.json",
+        "sha256": "d117b8b6701b1a83b4df853b7e42cc6234be54245c48f6f8143310475caa1c45"
+      },
+      {
+        "relative": "package-store/fixture-lib/package.json",
+        "sha256": "e9bd64fcd896585aafbe3a69432b5a587c1d88d93740e02c6669f2d47726a0a3"
+      },
+      {
+        "relative": "package-store/fixture-lib/index.cjs",
+        "sha256": "f394760915da2a12fa143ada01dbf61adfe653fae6495cd8183ee83ffbe9838a"
+      },
+      {
+        "relative": "launcher-target.cjs",
+        "sha256": "c0ddb666c62bef26dea02feec19ac4d4ce46f61094167bd1fde08ffb9e20c8ff"
+      },
+      {
+        "relative": "fixture-launcher.cmd",
+        "sha256": "2552d39b58191abee070f587b9614befc64be66b27246d4dbb6d4eb72de72796"
+      }
+    ],
+    "junction": {
+      "relative": "node_modules/fixture-lib",
+      "storedTarget": "P:\\namespace-lab\\btrfs-a3\\source\\package-store\\fixture-lib",
+      "readlinkTextSha256": "d9140f3bf5df2a563a62baf87070d6f2bb1715d9dd448d66f1be99a3c73dc1a3"
+    },
+    "qualification": "Synthetic Windows-only fixture. The controller snapshots it and changes only workspace-marker.txt to A or B. No package manager is run."
+  },
+  "sourceBefore": {
+    "root": "P:\\namespace-lab\\btrfs-a3\\source",
+    "files": {
+      "package.json": "ecf4775ec7c1bfb7cbd7afe8c5a20bf87e2f7712deffef831789fd0dd9f65abf",
+      "workspace-marker.txt": "b8bb034f9b63bd0254fbc7c157cae746c75853f4643d6cea844dc48ddb57f522",
+      "watch-probe.txt": "4b654bd1437066b13498661f3ca14774daf1066d072036beffaf06f0c014250e",
+      "absolute-reference.json": "d117b8b6701b1a83b4df853b7e42cc6234be54245c48f6f8143310475caa1c45",
+      "package-store/fixture-lib/package.json": "e9bd64fcd896585aafbe3a69432b5a587c1d88d93740e02c6669f2d47726a0a3",
+      "package-store/fixture-lib/index.cjs": "f394760915da2a12fa143ada01dbf61adfe653fae6495cd8183ee83ffbe9838a",
+      "launcher-target.cjs": "c0ddb666c62bef26dea02feec19ac4d4ce46f61094167bd1fde08ffb9e20c8ff",
+      "fixture-launcher.cmd": "2552d39b58191abee070f587b9614befc64be66b27246d4dbb6d4eb72de72796",
+      ".paseo-windows-btrfs-owner.json": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3",
+      ".paseo-windows-btrfs-fixture.json": "d912bc23271b123b737759c84aa177a09c3290e355ff470787de047556ac2bff"
+    },
+    "junctionTarget": "P:\\namespace-lab\\btrfs-a3\\source\\package-store\\fixture-lib",
+    "marker": "source\n",
+    "watch": "baseline\n",
+    "buildDirectoryPresent": false
+  },
+  "nativeIdentities": {
+    "source": {
+      "SubvolumeId": "266",
+      "Inode": "256",
+      "Top": false,
+      "OutputInformation": "0"
+    },
+    "A": {
+      "SubvolumeId": "267",
+      "Inode": "256",
+      "Top": false,
+      "OutputInformation": "0"
+    },
+    "B": {
+      "SubvolumeId": "268",
+      "Inode": "256",
+      "Top": false,
+      "OutputInformation": "0"
+    }
+  },
+  "sourceAfter": {
+    "root": "P:\\namespace-lab\\btrfs-a3\\source",
+    "files": {
+      "package.json": "ecf4775ec7c1bfb7cbd7afe8c5a20bf87e2f7712deffef831789fd0dd9f65abf",
+      "workspace-marker.txt": "b8bb034f9b63bd0254fbc7c157cae746c75853f4643d6cea844dc48ddb57f522",
+      "watch-probe.txt": "4b654bd1437066b13498661f3ca14774daf1066d072036beffaf06f0c014250e",
+      "absolute-reference.json": "d117b8b6701b1a83b4df853b7e42cc6234be54245c48f6f8143310475caa1c45",
+      "package-store/fixture-lib/package.json": "e9bd64fcd896585aafbe3a69432b5a587c1d88d93740e02c6669f2d47726a0a3",
+      "package-store/fixture-lib/index.cjs": "f394760915da2a12fa143ada01dbf61adfe653fae6495cd8183ee83ffbe9838a",
+      "launcher-target.cjs": "c0ddb666c62bef26dea02feec19ac4d4ce46f61094167bd1fde08ffb9e20c8ff",
+      "fixture-launcher.cmd": "2552d39b58191abee070f587b9614befc64be66b27246d4dbb6d4eb72de72796",
+      ".paseo-windows-btrfs-owner.json": "963f9a82e88af1410d13169a293da3f67a8805de4c56112cd865f3e39c1902b3",
+      ".paseo-windows-btrfs-fixture.json": "d912bc23271b123b737759c84aa177a09c3290e355ff470787de047556ac2bff"
+    },
+    "junctionTarget": "P:\\namespace-lab\\btrfs-a3\\source\\package-store\\fixture-lib",
+    "marker": "source\n",
+    "watch": "baseline\n",
+    "buildDirectoryPresent": false
+  },
+  "processCleanupVerified": true,
+  "finishedAtUtc": "2026-11-10T11:16:12.1265238Z"
+}
