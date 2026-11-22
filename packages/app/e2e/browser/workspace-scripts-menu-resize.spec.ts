@@ -5,6 +5,7 @@ import type { PaseoServiceLink } from "@getpaseo/protocol/paseo-config-schema";
 import { createTempGitRepo } from "../support/helpers/workspace";
 import {
   connectWorkspaceSetupClient,
+  setupCommandOutput,
   createWorkspaceThroughDaemon,
   fetchWorkspaceById,
   seedProjectForWorkspaceSetup,
@@ -97,7 +98,9 @@ test("scripts menu resizes and updates configured quick links for a running serv
     await seedProjectForWorkspaceSetup(client, repo.path);
     const completed = waitForWorkspaceSetupProgress(
       client,
-      (payload) => payload.status === "completed" && payload.detail.log.includes("setup complete"),
+      (payload) =>
+        payload.status === "completed" &&
+        setupCommandOutput(payload.detail).includes("setup complete"),
     );
     const workspace = await createWorkspaceThroughDaemon(client, {
       cwd: repo.path,
