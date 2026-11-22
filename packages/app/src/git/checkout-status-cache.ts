@@ -8,8 +8,8 @@ import {
   invalidatePrPaneTimelineForCheckout,
 } from "@/git/query-keys";
 import { type CheckoutPrStatusPayload, normalizeCheckoutPrStatusPayload } from "@/git/pr-status";
-import { resetDraftAgentCommandsForCheckout } from "@/hooks/agent-commands-query";
 import { normalizeWorkspacePath } from "@/utils/workspace-identity";
+import { invalidateDraftAgentCommandsForCheckout } from "@/agent-commands/cache";
 
 export type CheckoutStatusPayload = CheckoutStatusResponse["payload"];
 export type { CheckoutPrStatusPayload } from "@/git/pr-status";
@@ -20,7 +20,7 @@ export interface CheckoutStatusClient {
 
 function normalizeCheckoutStatusPayload<T extends CheckoutStatusPayload>(payload: T): T {
   const cwd = normalizeWorkspacePath(payload.cwd) ?? payload.cwd;
-  return cwd === payload.cwd ? payload : { ...payload, cwd };
+  return normalizeCheckoutBaseRef(cwd === payload.cwd ? payload : { ...payload, cwd });
 }
 
 export async function fetchCheckoutStatus({
@@ -72,7 +72,7 @@ export function applyCheckoutStatusUpdateFromEvent({
   );
   queryClient.setQueryData(checkoutStatusQueryKey(serverId, payload.cwd), cachePayload);
   if (previousStatus?.currentBranch !== payload.currentBranch) {
-    void resetDraftAgentCommandsForCheckout(queryClient, { serverId, cwd: payload.cwd });
+    void invalidateDraftAgentCommandsForCheckout(queryClient, { serverId, cwd: payload.cwd });
   }
   void queryClient.invalidateQueries({
     queryKey: checkoutCommitsQueryKey(serverId, payload.cwd),
@@ -92,6 +92,13 @@ export function applyCheckoutStatusUpdateFromEvent({
   if (hasPrStatusChanged(previous, prStatus)) {
     void invalidatePrPaneTimelineForCheckout(queryClient, { serverId, cwd: prStatus.cwd });
   }
+}
+
+function normalizeCheckoutBaseRef<T extends CheckoutStatusPayload>(payload: T): T {
+  // COMPAT(workspaceBaseBranch): hosts <= v0.11.2 only send the display ref; remove after 2027-10-14.
+  return !payload.isGit || payload.baseRefExact === undefined
+    ? payload
+    : { ...payload, baseRef: payload.baseRefExact };
 }
 
 // requestId changes on every emission and carries no PR state.
