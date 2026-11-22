@@ -7,7 +7,6 @@ import {
 import { selectAgentTimelineState, useSessionStore } from "@/stores/session-store";
 import { useAppVisible } from "@/hooks/use-app-visible";
 import { useClientActivity } from "@/hooks/use-client-activity";
-import { deriveAgentStreamTurnLiveness } from "@/timeline/session-stream-reducers";
 import { planTimelineTailFetch } from "@/timeline/timeline-sync-plan";
 import type { ViewedTimelineOwner } from "@/timeline/viewed-timeline-sync";
 
@@ -21,18 +20,17 @@ export function useTVTimeline(serverId: string, agentId: string) {
     if (!client) return;
     const runtime = getHostRuntimeStore();
     const sync = runtime.createViewedTimelineOwner(serverId, {
-      observe: (agentIds) => {
-        const observation = client.observeTimeline(agentIds);
+      canCheckFreshness: () =>
+        client.getLastServerInfoMessage()?.features?.timelineFreshnessCheck === true,
+      observe: (agentIds, cursors) => {
+        const observation = client.observeTimeline(agentIds, { cursors });
         observation.subscribe({
           snapshot: () => {},
           update: (message) => {
             if (message.type === "agent_stream") {
               const { agentId: streamAgentId, event, timestamp, seq, epoch } = message.payload;
               const update = { event, timestamp: new Date(timestamp), seq, epoch };
-              const liveness = deriveAgentStreamTurnLiveness([update]);
-              if (liveness.length > 0)
-                runtime.applyAgentTurnLiveness(serverId, streamAgentId, liveness);
-              sync.enqueueStreamEvent(streamAgentId, update);
+              sync.applyStreamEvent(streamAgentId, update);
             } else if (message.type === "agent.timeline.replacement") {
               void runtime
                 .fetchAgentTimeline(serverId, message.payload.agentId, planTimelineTailFetch())
@@ -54,10 +52,6 @@ export function useTVTimeline(serverId: string, agentId: string) {
       fetchPage: (id, request) => runtime.fetchAgentTimeline(serverId, id, request),
       fetchLatestTail: (id) => runtime.fetchAgentTimeline(serverId, id, planTimelineTailFetch()),
       reportError: (error) => console.warn("[TV] Timeline synchronization failed", error),
-      schedule: (task, delayMs) => {
-        const timer = setTimeout(task, delayMs);
-        return () => clearTimeout(timer);
-      },
     });
     useSessionStore.getState().setViewedTimelineSync(serverId, sync);
     setOwner(sync);

@@ -1,11 +1,5 @@
 import { useCallback, useMemo, useState, type PropsWithChildren, type Ref } from "react";
-import {
-  Pressable,
-  Text,
-  View,
-  type PressableProps,
-  type PressableStateCallbackType,
-} from "react-native";
+import { Text, View, type PressableProps, type PressableStateCallbackType } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import {
   EditingTextInput,
@@ -14,6 +8,7 @@ import {
 } from "@/components/ui/text-input";
 import { DropdownMenu, DropdownMenuContent } from "@/components/ui/dropdown-menu";
 import { useMenuContext } from "@/components/ui/menu";
+import { PressHighlight } from "@/components/ui/press-highlight";
 
 const styles = StyleSheet.create((theme) => ({
   button: {
@@ -99,7 +94,7 @@ export function TVButton({
     [disabled, focused, selected, style],
   );
   return (
-    <Pressable
+    <PressHighlight
       {...props}
       ref={ref}
       accessibilityRole="button"
@@ -120,7 +115,7 @@ export function TVButton({
           {description}
         </Text>
       ) : null}
-    </Pressable>
+    </PressHighlight>
   );
 }
 
