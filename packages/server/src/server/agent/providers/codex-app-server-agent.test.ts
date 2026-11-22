@@ -188,6 +188,7 @@ function createProviderWithFakeAppServer(
   options?: {
     runtimeSettings?: ConstructorParameters<typeof CodexAppServerAgentClient>[1];
     customProvider?: { id: string; label: string; extends: string };
+    goalsEnabled?: boolean;
   },
 ): CodexAppServerAgentClient {
   const provider = new CodexAppServerAgentClient(createTestLogger(), options?.runtimeSettings, {
@@ -198,7 +199,7 @@ function createProviderWithFakeAppServer(
     goalsEnabledPromise: Promise<boolean> | null;
     autoReviewEnabledPromise: Promise<boolean> | null;
   }>(provider);
-  internals.goalsEnabledPromise = Promise.resolve(false);
+  internals.goalsEnabledPromise = Promise.resolve(options?.goalsEnabled ?? false);
   internals.autoReviewEnabledPromise = Promise.resolve(false);
   return provider;
 }
@@ -1836,6 +1837,24 @@ describe("Codex app-server provider", () => {
     expect(startCall).toBeDefined();
     expect(startCall?.params).toMatchObject({ ephemeral: true });
   });
+
+  test.each([true, false])(
+    "advertises /goal only for persisted Codex sessions (persistSession: %s)",
+    async (persistSession) => {
+      const appServer = createFakeCodexAppServer({});
+      const provider = createProviderWithFakeAppServer(appServer, { goalsEnabled: true });
+      const session = await provider.createSession(createConfig(), undefined, { persistSession });
+      try {
+        const commands = await session.listCommands!();
+        expect(
+          commands.some((command) => command.name === "goal" && command.kind === "command"),
+        ).toBe(persistSession);
+        appServer.assertNoErrors();
+      } finally {
+        await session.close();
+      }
+    },
+  );
 
   test("omits ephemeral from thread/start by default", async () => {
     const requests: Array<{ method: string; params: unknown }> = [];
