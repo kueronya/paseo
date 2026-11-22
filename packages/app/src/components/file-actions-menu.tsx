@@ -156,7 +156,7 @@ export function FileActionsContextMenuContent({
       optionalFileAction(availableFile, onRunExecutable, {
         key: "run-executable",
         group: "open",
-        label: t("workspace.fileActions.runExecutable"),
+        label: t("workspace.fileActions.run"),
         icon: Play,
       }),
       openInEditorAction,

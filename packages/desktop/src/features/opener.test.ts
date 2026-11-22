@@ -41,31 +41,34 @@ describe("desktop opener", () => {
   });
 });
 
-async function createExecutableFixture() {
+async function createExecutableFixture(fileName = "Orbital Salvage.EXE") {
   const root = await mkdtemp(join(tmpdir(), "paseo-executable-"));
   onTestFinished(() => rm(root, { recursive: true, force: true }));
   const workspacePath = join(root, "workspace");
   await mkdir(workspacePath);
-  const filePath = join(workspacePath, "Orbital Salvage.EXE");
+  const filePath = join(workspacePath, fileName);
   await writeFile(filePath, "");
   return { root, workspacePath, filePath };
 }
 
 describe("Windows executable opener", () => {
-  it("hands the confirmed executable path to the system", async () => {
-    const fixture = await createExecutableFixture();
-    const open = vi.fn(async () => "");
-    const run = createWindowsExecutableOpener({ platform: "win32", open });
-    const executable = await realpath(fixture.filePath);
+  it.each(["Orbital Salvage.EXE", "Launch build.BAT", "Launch build.cmd"])(
+    "hands the confirmed %s path to the system",
+    async (fileName) => {
+      const fixture = await createExecutableFixture(fileName);
+      const open = vi.fn(async () => "");
+      const run = createWindowsExecutableOpener({ platform: "win32", open });
+      const executable = await realpath(fixture.filePath);
 
-    await run(fixture, async (path) => {
-      expect(path).toBe(executable);
-      expect(open).not.toHaveBeenCalled();
-      return true;
-    });
+      await run(fixture, async (path) => {
+        expect(path).toBe(executable);
+        expect(open).not.toHaveBeenCalled();
+        return true;
+      });
 
-    expect(open).toHaveBeenCalledExactlyOnceWith(executable);
-  });
+      expect(open).toHaveBeenCalledExactlyOnceWith(executable);
+    },
+  );
 
   it("leaves the executable unopened when canceled and surfaces a Windows launch error", async () => {
     const fixture = await createExecutableFixture();
@@ -81,24 +84,24 @@ describe("Windows executable opener", () => {
     const { root, workspacePath, filePath } = await createExecutableFixture();
     const outside = join(root, "other");
     await mkdir(outside);
-    const outsideExe = join(outside, "outside.exe");
-    await writeFile(outsideExe, "");
+    const outsideScript = join(outside, "outside.cmd");
+    await writeFile(outsideScript, "");
     const linkedDirectory = join(workspacePath, "linked");
     await symlink(outside, linkedDirectory, "junction");
-    const exeDirectory = join(workspacePath, "build.exe");
-    await mkdir(exeDirectory);
+    const scriptDirectory = join(workspacePath, "build.bat");
+    await mkdir(scriptDirectory);
     const open = vi.fn(async () => "");
     const confirm = vi.fn(async () => true);
     const run = createWindowsExecutableOpener({ platform: "win32", open });
     for (const candidate of [
       "relative.exe",
-      filePath.replace(/\.EXE$/, ".cmd"),
-      exeDirectory,
-      outsideExe,
-      join(linkedDirectory, "outside.exe"),
+      filePath.replace(/\.EXE$/, ".ps1"),
+      scriptDirectory,
+      outsideScript,
+      join(linkedDirectory, "outside.cmd"),
     ]) {
       await expect(run({ workspacePath, filePath: candidate }, confirm)).rejects.toThrow(
-        "Choose a Windows executable in the local workspace.",
+        "Choose an .exe, .bat, or .cmd file in the local workspace.",
       );
     }
     const runOnLinux = createWindowsExecutableOpener({ platform: "linux", open });

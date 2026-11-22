@@ -606,8 +606,8 @@ export const ja: TranslationResources = {
       copied: "コピーしました",
     },
     fileActions: {
-      runExecutable: "実行ファイルを起動",
-      runExecutableFailed: "実行ファイルを起動できませんでした",
+      run: "実行",
+      runFailed: "ファイルを実行できませんでした",
       openFile: "ファイルを開く",
       openIn: "{{target}}で開く",
       openToSide: "横に開く",

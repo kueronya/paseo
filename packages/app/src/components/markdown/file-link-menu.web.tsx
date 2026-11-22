@@ -127,7 +127,10 @@ function FileLinkMenuContent({ menu, onOpen }: Omit<FileLinkMenuProps, "onClose"
   const fileName = relativePath?.slice(relativePath.lastIndexOf("/") + 1);
   const desktopHost = getDesktopHost();
   const runExecutable =
-    isLocalDaemon && desktopHost?.platform === "win32" && fileName?.toLowerCase().endsWith(".exe")
+    isLocalDaemon &&
+    desktopHost?.platform === "win32" &&
+    fileName &&
+    /.\.(?:exe|bat|cmd)$/i.test(fileName)
       ? desktopHost.opener?.runExecutable
       : undefined;
   const run = useStableEvent(async () => {
@@ -135,10 +138,9 @@ function FileLinkMenuContent({ menu, onOpen }: Omit<FileLinkMenuProps, "onClose"
     try {
       await runExecutable({ workspacePath: workspaceRoot, filePath: absolutePath });
     } catch (error) {
-      toast?.show(
-        error instanceof Error ? error.message : t("workspace.fileActions.runExecutableFailed"),
-        { variant: "error" },
-      );
+      toast?.show(error instanceof Error ? error.message : t("workspace.fileActions.runFailed"), {
+        variant: "error",
+      });
     }
   });
   const copyPath = useStableEvent(() => {

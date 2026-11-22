@@ -599,8 +599,8 @@ export const zhCN: TranslationResources = {
       copied: "已复制",
     },
     fileActions: {
-      runExecutable: "运行可执行文件",
-      runExecutableFailed: "无法运行可执行文件",
+      run: "运行",
+      runFailed: "无法运行该文件",
       openFile: "打开文件",
       openIn: "在 {{target}} 中打开",
       openToSide: "在侧边打开",

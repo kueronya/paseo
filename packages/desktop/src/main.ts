@@ -1069,15 +1069,15 @@ async function bootstrap(): Promise<void> {
       ? url?.protocol === `${APP_SCHEME}:` && url.host === "app"
       : url?.origin === new URL(DEV_SERVER_URL).origin;
     if (!win || frame !== event.sender.mainFrame || !trustedUrl) {
-      throw new Error("Run an executable from the Paseo workspace.");
+      throw new Error("Run a file from the Paseo workspace.");
     }
     return runExecutable(input, async (filePath) => {
       if (win.isDestroyed()) return false;
       // Markdown is agent-authored. Keep consent for code execution in the desktop process.
       const { response } = await dialog.showMessageBox(win, {
         type: "question",
-        title: "Run executable",
-        message: "Run this Windows executable?",
+        title: "Run file",
+        message: "Run this file on Windows?",
         detail: filePath,
         buttons: ["Cancel", "Run"],
         defaultId: 0,
