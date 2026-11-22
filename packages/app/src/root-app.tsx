@@ -7,6 +7,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { queryClient } from "@/data/query-client";
 import { I18nProvider } from "@/i18n/provider";
 import { RootErrorBoundary } from "@/components/root-error-boundary";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
 
 // Keep Expo's platform filtering, route root, and lazy import configuration.
 const { ctx: context } = require("expo-router/_ctx") as {
@@ -14,6 +16,10 @@ const { ctx: context } = require("expo-router/_ctx") as {
 };
 
 export function RootApp() {
+  if (Platform.OS === "android" && Constants.expoConfig?.extra?.tvBuild === true) {
+    const { TVApp } = require("./tv/app") as typeof import("./tv/app");
+    return <TVApp />;
+  }
   return (
     <RenderProfile id="App">
       <RootRouter context={context} />

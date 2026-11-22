@@ -4,10 +4,12 @@
 
 Controlled by `APP_VARIANT` in `packages/app/app.config.js` (vanilla Expo, no custom Gradle plugin):
 
-| Variant       | App name    | Package ID       |
-| ------------- | ----------- | ---------------- |
-| `production`  | Paseo       | `sh.paseo`       |
-| `development` | Paseo Debug | `sh.paseo.debug` |
+| Variant              | App name       | Package ID          |
+| -------------------- | -------------- | ------------------- |
+| `production`         | Paseo          | `sh.paseo`          |
+| `development`        | Paseo Debug    | `sh.paseo.debug`    |
+| `shield`             | Paseo TV       | `sh.paseo.tv`       |
+| `shield-development` | Paseo TV Debug | `sh.paseo.tv.debug` |
 
 EAS profiles: `development`, `production`, and `production-apk` in `packages/app/eas.json`.
 
@@ -29,7 +31,7 @@ The formula reserves three digits each for minor and patch. If either reaches `1
 
 ## Prerequisites (local dev)
 
-Local Android builds run on macOS (or Linux) and need the Android toolchain, pinned in `.tool-versions` (`java 21`, `android-sdk 21.0`) and wired up by `.mise.toml` (which derives `ANDROID_HOME` and the command-line tool paths from the `android-sdk` entry). With [mise](https://mise.jdx.dev):
+Local Android builds need the Android toolchain, pinned in `.tool-versions` (`java 21`, `android-sdk 21.0`) and wired up by `.mise.toml` (which derives `ANDROID_HOME` and the command-line tool paths from the `android-sdk` entry). On macOS or Linux, with [mise](https://mise.jdx.dev):
 
 ```bash
 mise install        # java 21 + android-sdk 21.0 command-line tools
@@ -58,6 +60,10 @@ emulator @paseo     # start it; leave running
 ```
 
 Gradle auto-fetches the platform/build-tools it needs once licenses are accepted, so adjust `android-35` only if it asks for a different level.
+
+On Windows, set `JAVA_HOME` to a Java 21 JDK and `ANDROID_HOME` to an Android SDK with current platform-tools. Use PowerShell and `npm.cmd` when passing arguments after `--`; the npm PowerShell shim can consume those arguments. Accept the SDK licenses through `sdkmanager --licenses` before building. The Shield build script launches Node and Gradle directly and does not require Bash or an emulator.
+
+Check the Ninja executable inside the SDK's CMake directory, not a different copy on `PATH`. Use Ninja 1.12 or newer on Windows. CMake 3.22.1 can include Ninja 1.10.2, which reports existing long paths as missing and can loop with `build.ninja still dirty after 100 tries`. See Reanimated's [Windows build guide](https://docs.swmansion.com/react-native-reanimated/docs/guides/building-on-windows/) for long-path and short-checkout setup.
 
 ## Local build + install
 
@@ -165,6 +171,43 @@ PASEO_PROFILE_BUILD=1 npm run android:production
 
 Those markers emit only while a system trace records `sh.paseo` (`perfetto -a sh.paseo ...`);
 they do not produce Downloads files.
+
+## Personal Shield TV client
+
+Build from the personal `custom-build` branch. The Shield variants use a separate package, URI scheme, landscape launcher and TV root. They do not use the upstream Expo account or Firebase files. The TV root reuses Paseo's host, directory and timeline owners; keep its navigation independent of the phone route tree.
+
+The TV screen exposes project, workspace, chat and running service selectors, a chat/preview split, voice drafts and approval choices. Use the D-pad and Select for controls. **Chat → New chat** lets you choose an agent, then one of its saved **Agent profiles** or a model for the current workspace. Agent profiles apply their saved launch settings; regular models use the agent's default preset. The chat opens empty with **Speak** focused. **More** contains host selection and refresh. Page arrows scroll the chat; **Latest** returns to the newest message. Chat options reveal tool activity and older messages.
+
+Select **Speak**, allow microphone access on first use, speak, then select **Finish**. Select the draft to edit it in the larger editor; closing the keyboard keeps your changes and returns to the draft control. Review the draft before selecting **Send**. Dictation uses the same native audio engine and host transcription as Paseo's regular composer. The Shield's physical microphone key opens Assistant; use the on-screen control. Select **Enter preview** to move focus into a preview and **Back** to return to Paseo controls.
+
+Build a bundled arm64 APK from repo root:
+
+```powershell
+npm.cmd run android:tv
+```
+
+The APK is written to `artifacts/android-tv/paseo-tv.apk`. Local release builds use Expo's development signing key; this is a personal sideload build. Preserve the key when changing the signing setup so later APKs can update the existing install. The script regenerates `packages/app/android`, runs one Gradle worker and builds only `arm64-v8a`. Confirm the device's ABI before using it on another TV. `android:tv:development` produces the separate debug package and requires a Metro server; ordinary TV use needs the bundled release APK.
+
+For remote ADB on Shield Android 11:
+
+1. Open **Settings → Device Preferences → About** and select **Build** seven times.
+2. Open **Developer options**, enable **Network debugging**, and note the Shield's IP address.
+3. Run `npm.cmd run tv:connect -- <shield-ip>:5555` on the PC. Accept the debugging authorization on the TV, then rerun the command if it exited while unauthorized.
+4. Install the APK with `adb -s <shield-ip>:5555 install -r artifacts/android-tv/paseo-tv.apk` and open **Paseo TV** from the TV launcher. Use the same ADB binary/server port as the companion command.
+
+`tv:connect` keeps ADB reverse mappings for the local daemon and running workspace service ports. Leave it running for this development connection. The TV can then use `localhost:6767` without changing or restarting the existing daemon, and direct localhost service links reach the PC. Generated `*.localhost` proxy hostnames do not address the PC from the Shield. For ordinary LAN operation without ADB, use a reachable daemon endpoint and direct services that listen on the LAN, or configure public service aliases as described in [service-proxy.md](service-proxy.md).
+
+Set `ANDROID_HOME` or `PASEO_ADB` to use the current ADB binary. `PASEO_ADB_SERVER_PORT` selects an isolated ADB server when another version is in use. `PASEO_TV_DAEMON_URL` overrides the companion's default `ws://127.0.0.1:6767/ws`; use `PASEO_TV_DAEMON_PASSWORD` when the host requires a password. ADB forwarding does not bypass Paseo authentication.
+
+Verify launcher startup, remote focus, picker scrolling, Back from the preview, voice cancellation and transcription, approval choices, reconnect and a real service preview on the target Shield. Configuration tests alone cannot prove Bluetooth microphone capture or native WebView focus.
+
+### TV emulator on Windows
+
+Use the Android 11 TV `system-images;android-30;android-tv;x86` image for a matching OS. Build its separate x86 APK with `npm.cmd run android:tv -- --emulator`; the output is `artifacts/android-tv/paseo-tv-emulator.apk`. Keep the arm64 APK for the physical Shield. `tv:connect` also accepts emulator serials, for example `npm.cmd run tv:connect -- emulator-5580`, and forwards the same host and service ports.
+
+Match both `adb shell wm size` and `adb shell wm density` from the Shield. A 4K panel can still use a 1920×1080 app viewport at 320 dpi. The emulator's desktop window size only scales the view; keep the virtual display settings fixed during layout checks. Use the physical Shield for Bluetooth microphone and hardware-specific checks.
+
+Set `ANDROID_AVD_HOME` to a drive with room for the virtual disk. Keep `ANDROID_USER_HOME` and `ANDROID_EMULATOR_HOME` together, and unset an inherited legacy `ANDROID_SDK_HOME` in the launcher process: a conflicting value makes `avdmanager` report that it cannot locate the SDK for the AVD INI file. On Windows, verify `emulator -accel-check` before changing virtualization settings.
 
 ## Running on an emulator against a worktree daemon
 

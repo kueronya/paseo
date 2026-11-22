@@ -1,5 +1,6 @@
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
@@ -23,6 +24,8 @@ import kotlin.math.pow
 
 
 class AudioEngine (context: Context) {
+    private val isTelevision = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    private val audioUsage = if (isTelevision) AudioAttributes.USAGE_ASSISTANT else AudioAttributes.USAGE_VOICE_COMMUNICATION
     private val SAMPLE_RATE = 16000
     private val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
     private val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
@@ -116,7 +119,7 @@ class AudioEngine (context: Context) {
 
         audioTrack = AudioTrack(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setUsage(audioUsage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),
             AudioFormat.Builder()
@@ -168,6 +171,8 @@ class AudioEngine (context: Context) {
 
     @SuppressLint("NewApi")
     private fun activateCommunicationRoute() {
+        // TV remotes expose speech input; a phone-call route can return only silence on Shield.
+        if (isTelevision) return
         communicationRouteActive = true
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         updateAudioRouting()
@@ -175,6 +180,7 @@ class AudioEngine (context: Context) {
 
     @SuppressLint("NewApi")
     private fun releaseCommunicationRoute() {
+        if (isTelevision) return
         communicationRouteActive = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             audioManager.clearCommunicationDevice()
@@ -246,7 +252,7 @@ class AudioEngine (context: Context) {
         focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setUsage(audioUsage)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
@@ -320,8 +326,9 @@ class AudioEngine (context: Context) {
         }
 
         val bufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+        val audioSource = if (isTelevision) MediaRecorder.AudioSource.VOICE_RECOGNITION else MediaRecorder.AudioSource.VOICE_COMMUNICATION
         audioRecord = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            audioSource,
             SAMPLE_RATE,
             CHANNEL_CONFIG,
             AUDIO_FORMAT,
@@ -332,7 +339,7 @@ class AudioEngine (context: Context) {
             throw RuntimeException("Audio Record can't initialize!")
         }
 
-        if (AcousticEchoCanceler.isAvailable()){
+        if (!isTelevision && AcousticEchoCanceler.isAvailable()){
             echoCanceler = AcousticEchoCanceler.create(audioRecord.audioSessionId)
             if (echoCanceler != null) {
                 echoCanceler?.enabled = true
@@ -340,7 +347,7 @@ class AudioEngine (context: Context) {
             }
         }
 
-        if (NoiseSuppressor.isAvailable()){
+        if (!isTelevision && NoiseSuppressor.isAvailable()){
             noiseSuppressor = NoiseSuppressor.create(audioRecord.audioSessionId)
             if (noiseSuppressor != null) {
                 noiseSuppressor?.enabled = true
@@ -349,6 +356,7 @@ class AudioEngine (context: Context) {
         }
 
         audioRecord.startRecording()
+        Log.d("AudioEngine", "Recording source=$audioSource mode=${audioManager.mode} device=${audioRecord.routedDevice?.type} silenced=${audioRecord.activeRecordingConfiguration?.isClientSilenced}")
         isRecording = true
         setCaptureSilenced(audioRecord.activeRecordingConfiguration?.isClientSilenced ?: false)
         startMicSampleTap(audioRecord)
