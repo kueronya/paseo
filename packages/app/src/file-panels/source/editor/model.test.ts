@@ -1,7 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { FileHandle } from "../../file/handle";
 import { InMemoryFileSession } from "../../file/testing";
-import { FileEditorModel, getFileConflictCallout, type FileEditorClock } from "./model";
+import {
+  FileEditorModel,
+  getFileConflictCallout,
+  type FileEditorClock,
+  type FileEditorTransfer,
+} from "./model";
 
 class TestClock implements FileEditorClock {
   private callback: (() => void) | null = null;
@@ -41,6 +46,17 @@ async function openEditor(content: string | Uint8Array = "first\n") {
   model.open();
   await settle();
   return { session, handle, clock, model, disk: () => session.text("source.ts") };
+}
+
+async function receiveWindowTransfer(session: InMemoryFileSession, transfer: FileEditorTransfer) {
+  const handle = new FileHandle(session, { cwd: "/repo", path: "source.ts" }, "/repo/source.ts");
+  handle.setObserving(true);
+  await settle();
+  const clock = new TestClock();
+  const model = new FileEditorModel({ file: handle.file, clock, transfer });
+  model.open();
+  await settle();
+  return { model, clock };
 }
 
 describe("FileEditorModel", () => {
@@ -236,6 +252,101 @@ describe("FileEditorModel", () => {
     await settle();
 
     expect(disk()).toBe("switching\n");
+  });
+
+  test("a window move keeps the latest buffer and resumes autosave only in the destination", async () => {
+    const { session, model, clock, disk } = await openEditor();
+    model.edit("draft\n");
+    const move = await model.prepareWindowMove();
+    model.edit("latest\n");
+    await model.save();
+    expect(clock.scheduled).toBe(false);
+    expect(disk()).toBe("first\n");
+    const transfer = move.snapshot();
+    model.dispose({ flush: true });
+    await settle();
+    expect(disk()).toBe("first\n");
+
+    const destination = await receiveWindowTransfer(session, transfer);
+    expect(destination.model.getSnapshot()).toMatchObject({ content: "latest\n", status: "dirty" });
+    expect(destination.clock.scheduled).toBe(true);
+    destination.clock.fire();
+    await settle();
+    expect(disk()).toBe("latest\n");
+  });
+
+  test("a window move waits for the outstanding save before taking its disk baseline", async () => {
+    const { session, handle, model, disk } = await openEditor();
+    model.edit("saved\n");
+    const releaseWrite = handle.holdWrites();
+    const save = model.save();
+    const moving = model.prepareWindowMove();
+    model.edit("newer\n");
+    releaseWrite();
+    await save;
+    const move = await moving;
+    expect(disk()).toBe("saved\n");
+    const destination = await receiveWindowTransfer(session, move.snapshot());
+    expect(destination.model.getSnapshot()).toMatchObject({ content: "newer\n", status: "dirty" });
+    destination.clock.fire();
+    await settle();
+    expect(disk()).toBe("newer\n");
+    model.dispose({ flush: true });
+  });
+
+  test("cancelling a window move resumes the original editor", async () => {
+    const { model, clock, disk } = await openEditor();
+    model.edit("draft\n");
+    const move = await model.prepareWindowMove();
+    move.resume();
+    expect(clock.scheduled).toBe(true);
+    clock.fire();
+    await settle();
+    expect(disk()).toBe("draft\n");
+  });
+
+  test("a window move preserves the buffer and conflicts with an intervening disk change", async () => {
+    const { session, model, disk } = await openEditor();
+    model.edit("local\n");
+    const move = await model.prepareWindowMove();
+    const transfer = move.snapshot();
+    model.dispose({ flush: true });
+    session.put("source.ts", "external\n");
+    const destination = await receiveWindowTransfer(session, transfer);
+    expect(destination.model.getSnapshot()).toMatchObject({
+      content: "local\n",
+      status: "conflict",
+    });
+    expect(destination.clock.scheduled).toBe(false);
+    expect(disk()).toBe("external\n");
+    await destination.model.overwrite();
+    expect(disk()).toBe("local\n");
+  });
+
+  test("a window move preserves CRLF and the byte order mark", async () => {
+    const { session, model, disk } = await openEditor(
+      new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode("a\r\n")]),
+    );
+    model.edit("b\r\n");
+    const move = await model.prepareWindowMove();
+    const destination = await receiveWindowTransfer(session, move.snapshot());
+    model.dispose({ flush: true });
+    destination.clock.fire();
+    await settle();
+    expect(disk()).toBe("﻿b\r\n");
+    expect(destination.model.getSnapshot().lineSeparator).toBe("\r\n");
+  });
+
+  test("closing the source cancels a window move waiting for a write", async () => {
+    const { handle, model } = await openEditor();
+    model.edit("draft\n");
+    const releaseWrite = handle.holdWrites();
+    const save = model.save();
+    const moving = model.prepareWindowMove();
+    model.dispose({ flush: true });
+    await expect(moving).rejects.toThrow("closed during the move");
+    releaseWrite();
+    await save;
   });
 
   test("discards the buffer when the tab closes while holding writes", async () => {

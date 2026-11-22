@@ -4,6 +4,20 @@ import {
   type PluginFile,
   type PluginFileEvent,
 } from "@getpaseo/plugin/client";
+import { z } from "zod";
+
+export const FileEditorTransferSchema = z.object({
+  snapshot: z.object({
+    status: z.enum(["clean", "dirty", "conflict", "error"]),
+    content: z.string(),
+    lineSeparator: z.enum(["\n", "\r\n", "\r"]),
+    modified: z.boolean(),
+    conflict: z.enum(["changed", "deleted"]).nullable(),
+    error: z.string().nullable(),
+  }),
+  persisted: z.string(),
+});
+export type FileEditorTransfer = z.infer<typeof FileEditorTransferSchema>;
 
 export type FileEditorStatus =
   | "loading"
@@ -70,10 +84,54 @@ export class FileEditorModel {
   private eventDuringSave: PluginFileEvent | null = null;
   private unwatch: (() => void) | null = null;
   private disposed = false;
+  private readonly writesInFlight = new Set<Promise<void>>();
+  private movingWindow = false;
+  private restoringTransfer = false;
+  private cancelWindowMove: (() => void) | null = null;
 
-  constructor(input: { file: PluginFile; clock?: FileEditorClock }) {
+  constructor(input: { file: PluginFile; clock?: FileEditorClock; transfer?: FileEditorTransfer }) {
     this.file = input.file;
     this.clock = input.clock ?? systemClock;
+    if (input.transfer) {
+      this.snapshot = input.transfer.snapshot;
+      this.persisted = input.transfer.persisted;
+      this.restoringTransfer = true;
+    }
+  }
+
+  async prepareWindowMove(): Promise<{ snapshot: () => FileEditorTransfer; resume: () => void }> {
+    if (this.disposed || this.movingWindow || this.restoringTransfer || !this.isLoaded()) {
+      throw new Error("The editor is no longer available for moving");
+    }
+    this.movingWindow = true;
+    this.clearAutosave();
+    const resume = () => {
+      this.movingWindow = false;
+      if (!this.disposed && this.snapshot.status === "dirty") this.scheduleAutosave();
+    };
+    try {
+      await Promise.race([
+        Promise.all(this.writesInFlight),
+        new Promise<never>((_resolve, reject) => {
+          this.cancelWindowMove = () => reject(new Error("The editor was closed during the move"));
+        }),
+      ]);
+      return {
+        snapshot: () => {
+          if (this.disposed) throw new Error("The editor was closed during the move");
+          return FileEditorTransferSchema.parse({
+            snapshot: this.snapshot,
+            persisted: this.persisted,
+          });
+        },
+        resume,
+      };
+    } catch (error) {
+      resume();
+      throw error;
+    } finally {
+      this.cancelWindowMove = null;
+    }
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -87,7 +145,8 @@ export class FileEditorModel {
   open(): void {
     if (this.disposed || this.unwatch) return;
     this.unwatch = this.file.watch((event) => this.receiveFileEvent(event));
-    void this.reload();
+    if (this.restoringTransfer) void this.restoreWindowTransfer();
+    else void this.reload();
   }
 
   edit(content: string): void {
@@ -132,8 +191,15 @@ export class FileEditorModel {
    */
   dispose({ flush }: { flush: boolean }): void {
     if (this.disposed) return;
+    this.cancelWindowMove?.();
     const status = this.snapshot.status;
-    if (flush && this.snapshot.modified && status !== "conflict") {
+    if (
+      flush &&
+      !this.movingWindow &&
+      !this.restoringTransfer &&
+      this.snapshot.modified &&
+      status !== "conflict"
+    ) {
       void this.file.writeText(this.snapshot.content).catch(() => undefined);
     }
     this.disposed = true;
@@ -144,7 +210,7 @@ export class FileEditorModel {
   }
 
   private receiveFileEvent(event: PluginFileEvent): void {
-    if (this.disposed) return;
+    if (this.disposed || this.restoringTransfer) return;
     if (!this.isLoaded()) {
       if (event.type === "changed") void this.reload();
       return;
@@ -185,8 +251,14 @@ export class FileEditorModel {
     this.enterConflict("changed");
   }
 
-  private async write({ force }: { force: boolean }): Promise<void> {
-    if (this.disposed) return;
+  private write(options: { force: boolean }): Promise<void> {
+    const write = this.performWrite(options).finally(() => this.writesInFlight.delete(write));
+    this.writesInFlight.add(write);
+    return write;
+  }
+
+  private async performWrite({ force }: { force: boolean }): Promise<void> {
+    if (this.disposed || this.movingWindow || this.restoringTransfer) return;
     this.clearAutosave();
     const sequence = ++this.saveSequence;
     const content = this.snapshot.content;
@@ -251,6 +323,7 @@ export class FileEditorModel {
 
   private scheduleAutosave(): void {
     this.clearAutosave();
+    if (this.disposed || this.movingWindow || this.restoringTransfer) return;
     this.autosave = this.clock.setTimeout(() => {
       this.autosave = null;
       void this.save();
@@ -261,6 +334,26 @@ export class FileEditorModel {
     if (!this.autosave) return;
     this.clock.clearTimeout(this.autosave);
     this.autosave = null;
+  }
+
+  private async restoreWindowTransfer(): Promise<void> {
+    try {
+      const content = await this.file.readText();
+      if (this.disposed) return;
+      this.restoringTransfer = false;
+      if (content !== this.persisted) {
+        if (this.snapshot.modified) this.enterConflict("changed");
+        else this.applyFile(content);
+      } else {
+        this.adoptUnchangedFile();
+        if (this.snapshot.status === "dirty") this.scheduleAutosave();
+      }
+    } catch (error) {
+      if (this.disposed) return;
+      this.restoringTransfer = false;
+      if (error instanceof PluginFileDeletedError) this.enterConflict("deleted");
+      else this.setSnapshot({ ...this.snapshot, status: "error", error: errorMessage(error) });
+    }
   }
 
   private setSnapshot(snapshot: FileEditorSnapshot): void {

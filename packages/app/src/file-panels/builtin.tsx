@@ -9,19 +9,20 @@ import { FilePanelLoading } from "./loading";
 import { FileMarkdownPreview } from "./markdown-preview";
 import { TextFilePanel, type TextFilePreviewProps } from "./source/panel";
 import type { RenderingFilePanel, SourceFilePanel } from "./catalog";
+import type { PanelWindowMovePublisherProps } from "@/panels/panel-instance-attributes";
 
 /** Source: the text file panel with no Preview, for text files no other built-in panel claims. */
-function SourcePanel(props: PluginFilePanelProps) {
+function SourcePanel(props: PluginFilePanelProps & PanelWindowMovePublisherProps) {
   return <TextFilePanel {...props} />;
 }
 
 /** Markdown: the text file panel with the rendered document as its Preview. */
-function MarkdownPanel(props: PluginFilePanelProps) {
+function MarkdownPanel(props: PluginFilePanelProps & PanelWindowMovePublisherProps) {
   return <TextFilePanel {...props} preview={MarkdownPreview} />;
 }
 
 /** HTML: the text file panel with the sandboxed page as its Preview. */
-function HtmlPanel(props: PluginFilePanelProps) {
+function HtmlPanel(props: PluginFilePanelProps & PanelWindowMovePublisherProps) {
   return <TextFilePanel {...props} preview={HtmlPreview} />;
 }
 
@@ -83,7 +84,8 @@ const components = {
 export function BuiltinFilePanelView({
   panel,
   ...props
-}: PluginFilePanelProps & { panel: RenderingFilePanel | SourceFilePanel }) {
+}: PluginFilePanelProps &
+  PanelWindowMovePublisherProps & { panel: RenderingFilePanel | SourceFilePanel }) {
   const Component = components[panel.id];
   return <Component {...props} />;
 }

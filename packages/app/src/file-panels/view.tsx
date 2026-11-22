@@ -14,11 +14,18 @@ import type { Theme } from "@/styles/theme";
 import type { FilePanel } from "./panels";
 import { BuiltinFilePanelView } from "./builtin";
 import { PluginFilePanelHost } from "./plugin-host";
+import type { PanelWindowMovePublisherProps } from "@/panels/panel-instance-attributes";
 
-type Props = Pick<PluginFilePanelProps, "file" | "tab" | "params" | "revision"> & {
-  panel: FilePanel;
-};
-function FilePanelHost({ panel, theme, ...input }: Props & { theme: PluginTheme }) {
+type Props = Pick<PluginFilePanelProps, "file" | "tab" | "params" | "revision"> &
+  PanelWindowMovePublisherProps & {
+    panel: FilePanel;
+  };
+function FilePanelHost({
+  panel,
+  theme,
+  onPrepareWindowMoveChange,
+  ...input
+}: Props & { theme: PluginTheme }) {
   const { workspaceId, serverId } = usePaneContext();
   const compact = useIsCompactFormFactor();
   const hosts = useHosts();
@@ -31,7 +38,11 @@ function FilePanelHost({ panel, theme, ...input }: Props & { theme: PluginTheme 
   if (panel.builtin)
     return (
       <PluginClientStateProvider source={stateSource}>
-        <BuiltinFilePanelView {...props} panel={panel} />
+        <BuiltinFilePanelView
+          {...props}
+          panel={panel}
+          onPrepareWindowMoveChange={onPrepareWindowMoveChange}
+        />
       </PluginClientStateProvider>
     );
   return <PluginFilePanelHost {...props} panel={panel} />;

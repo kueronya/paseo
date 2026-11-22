@@ -36,6 +36,8 @@ import type { WorkspaceTab } from "@/workspace-tabs/model";
 import { panelTargetSupportsHost } from "@/plugins/workspace-panels/locations";
 import { acceptsWorkspaceTabDrop } from "./workspace-tab-drag-policy";
 import { WorkspaceTabDragContext } from "./workspace-tab-drag-context";
+import { useWorkspaceWindows } from "@/desktop/workspace-windows/provider";
+import { useWorkspaceWindowDropPreview } from "@/desktop/workspace-windows/drag-preview";
 interface WorkspaceTabDragData {
   kind: "workspace-tab";
   paneId: string;
@@ -166,6 +168,8 @@ const EMPTY_LAYOUT = createWorkspaceLayoutWithExplorerSidebar();
 
 interface WorkspaceTabDragScopeProps {
   children: ReactNode;
+  workspaceKey: string;
+  isWorkspaceFocused: boolean;
   layout: WorkspaceLayout | null;
   explorerSidebarPaneId: string | null;
   allowCrossPane: boolean;
@@ -182,6 +186,8 @@ interface WorkspaceTabDragScopeProps {
 }
 export function WorkspaceTabDragScope({
   children,
+  workspaceKey,
+  isWorkspaceFocused,
   layout,
   explorerSidebarPaneId,
   allowCrossPane,
@@ -192,9 +198,17 @@ export function WorkspaceTabDragScope({
   onReorderTabsInPane,
   onSplitPane,
 }: WorkspaceTabDragScopeProps) {
+  const workspaceWindows = useWorkspaceWindows();
   const [activeDragTabId, setActiveDragTabId] = useState<string | null>(null);
   const [dropPreview, setDropPreview] = useState<SplitDropZoneHover | null>(null);
   const [tabDropPreview, setTabDropPreview] = useState<TabDropPreview | null>(null);
+  const windowDropPreview = useWorkspaceWindowDropPreview({
+    workspaceKey,
+    serverId: normalizedServerId,
+    active: isWorkspaceFocused && layout !== null,
+    layout: layout ?? EMPTY_LAYOUT,
+    explorerPaneId: explorerSidebarPaneId,
+  });
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: {
@@ -210,22 +224,27 @@ export function WorkspaceTabDragScope({
     () => new Map(collectAllPanes((layout ?? EMPTY_LAYOUT).root).map((pane) => [pane.id, pane])),
     [layout],
   );
-  const handleDragStart = useCallback((event: DragStartEvent) => {
-    const data = asWorkspaceTabDragData(event.active.data.current);
-    if (!data) {
-      setActiveDragTabId(null);
-      setDropPreview(null);
-      setTabDropPreview(null);
-      return;
-    }
-    setActiveDragTabId(data.tabId);
-  }, []);
+  const handleDragStart = useCallback(
+    (event: DragStartEvent) => {
+      const data = asWorkspaceTabDragData(event.active.data.current);
+      if (!data) {
+        setActiveDragTabId(null);
+        setDropPreview(null);
+        setTabDropPreview(null);
+        return;
+      }
+      setActiveDragTabId(data.tabId);
+      if (event.activatorEvent instanceof MouseEvent) workspaceWindows?.beginDrag(data.tabId);
+    },
+    [workspaceWindows],
+  );
 
   const handleDragCancel = useCallback(() => {
     setActiveDragTabId(null);
     setDropPreview(null);
     setTabDropPreview(null);
-  }, []);
+    workspaceWindows?.cancelDrag();
+  }, [workspaceWindows]);
 
   const updateDropPreview = useCallback(
     (event: Pick<DragMoveEvent, "active" | "over"> | Pick<DragOverEvent, "active" | "over">) => {
@@ -357,6 +376,19 @@ export function WorkspaceTabDragScope({
 
       setActiveDragTabId(null);
 
+      if (workspaceWindows && activeData && event.activatorEvent instanceof MouseEvent) {
+        const pointer = event.activatorEvent;
+        const x = pointer.clientX + event.delta.x;
+        const y = pointer.clientY + event.delta.y;
+        const outside = x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight;
+        if (outside) {
+          workspaceWindows.detach(activeData.tabId);
+          setDropPreview(null);
+          setTabDropPreview(null);
+          return;
+        }
+      }
+      workspaceWindows?.cancelDrag();
       if (
         activeData &&
         overData &&
@@ -373,12 +405,17 @@ export function WorkspaceTabDragScope({
       setDropPreview(null);
       setTabDropPreview(null);
     },
-    [allowCrossPane, applyTabDropEnd, applyPaneDropEnd],
+    [allowCrossPane, applyTabDropEnd, applyPaneDropEnd, workspaceWindows],
   );
 
   const context = useMemo(
-    () => ({ activeDragTabId, dropPreview, tabDropPreview, externalDndContext: true }),
-    [activeDragTabId, dropPreview, tabDropPreview],
+    () => ({
+      activeDragTabId: activeDragTabId ?? windowDropPreview.tabId,
+      dropPreview: activeDragTabId ? dropPreview : windowDropPreview.pane,
+      tabDropPreview: activeDragTabId ? tabDropPreview : windowDropPreview.tab,
+      externalDndContext: true,
+    }),
+    [activeDragTabId, dropPreview, tabDropPreview, windowDropPreview],
   );
   return (
     <DndContext

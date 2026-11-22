@@ -25,7 +25,11 @@ import { formatFileSize } from "@/utils/format-file-size";
 import type { Theme } from "@/styles/theme";
 import { FilePanelLoading } from "../loading";
 import type { FileConflictAlertState } from "./conflict-alert";
-import { FileEditorModel, getFileConflictCallout } from "./editor/model";
+import { FileEditorModel, FileEditorTransferSchema, getFileConflictCallout } from "./editor/model";
+import { usePaneContext } from "@/panels/pane-context";
+import type { PanelWindowMovePublisherProps } from "@/panels/panel-instance-attributes";
+import { useWorkspaceLayoutStore, collectAllTabs } from "@/stores/workspace-layout-store";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { FileEditorView } from "./editor/view";
 import { selectSourcePresentation } from "./readonly/presentation";
 import { FileSourceView } from "./readonly/view";
@@ -61,10 +65,11 @@ export interface TextFilePreviewProps {
   host: PluginFilePanelProps["host"];
 }
 
-type TextFilePanelProps = PluginFilePanelProps & {
-  /** The panel's Preview; with one, the toolbar switches between Preview and Source. */
-  preview?: ComponentType<TextFilePreviewProps>;
-};
+type TextFilePanelProps = PluginFilePanelProps &
+  PanelWindowMovePublisherProps & {
+    /** The panel's Preview; with one, the toolbar switches between Preview and Source. */
+    preview?: ComponentType<TextFilePreviewProps>;
+  };
 
 /**
  * What the Markdown, HTML and Source panels share: a toolbar over the file's Source view and, when
@@ -174,10 +179,32 @@ function EditableTextFile({
   workspaceId,
   host,
   preview: Preview,
+  onPrepareWindowMoveChange,
 }: TextFilePanelProps) {
+  const paneContext = usePaneContext();
+  const workspaceKey = buildWorkspaceTabPersistenceKey(paneContext);
   const { settings } = useAppSettings();
   const { t } = useTranslation();
-  const [model] = useState(() => new FileEditorModel({ file }));
+  const [model] = useState(() => {
+    const layout = workspaceKey
+      ? useWorkspaceLayoutStore.getState().layoutByWorkspace[workspaceKey]
+      : null;
+    const transferred = layout
+      ? collectAllTabs(layout.root).find((item) => item.tabId === paneContext.tabId)?.windowTransfer
+      : undefined;
+    const transfer =
+      transferred === undefined ? undefined : FileEditorTransferSchema.parse(transferred);
+    return new FileEditorModel({ file, transfer });
+  });
+  const prepareWindowMove = useCallback(() => model.prepareWindowMove(), [model]);
+  useEffect(() => {
+    onPrepareWindowMoveChange?.(prepareWindowMove);
+    return () => onPrepareWindowMoveChange?.(undefined);
+  }, [onPrepareWindowMoveChange, prepareWindowMove]);
+  useEffect(() => {
+    if (workspaceKey)
+      useWorkspaceLayoutStore.getState().clearWindowTransfer(workspaceKey, paneContext.tabId);
+  }, [workspaceKey, paneContext.tabId]);
   const [view, setView] = useTextFileView(params, revision);
   const [cursor, setCursor] = useState({ line: 1, column: 1 });
   const [vimMode, setVimMode] = useState<string | null>(settings.vimKeybindings ? "NORMAL" : null);

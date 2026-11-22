@@ -76,6 +76,7 @@ const WorkspaceTabStorageSchema = z.strictObject({
   target: WorkspaceTabTargetStorageSchema,
   createdAt: z.number(),
   state: z.json().optional(),
+  windowTransfer: z.json().optional(),
 });
 const SplitNodeStorageSchema: z.ZodType<SplitNode> = z.lazy(() =>
   z.discriminatedUnion("kind", [
@@ -87,6 +88,10 @@ const SplitNodeStorageSchema: z.ZodType<SplitNode> = z.lazy(() =>
         focusedTabId: z.string().nullable(),
         tabs: z.array(WorkspaceTabStorageSchema).optional(),
         hidden: z.boolean().optional(),
+        windowId: z
+          .string()
+          .regex(/^(main|[1-9]\d*)$/)
+          .optional(),
       }),
     }),
     z.strictObject({
@@ -100,12 +105,14 @@ const SplitNodeStorageSchema: z.ZodType<SplitNode> = z.lazy(() =>
     }),
   ]),
 );
-const WorkspaceLayoutStorageSchema: z.ZodType<WorkspaceLayout> = z.strictObject({
+export const WorkspaceLayoutStorageSchema: z.ZodType<WorkspaceLayout> = z.strictObject({
   root: SplitNodeStorageSchema,
   focusedPaneId: z.string().nullable(),
+  focusedPaneIdByWindow: z.record(z.string(), z.string()).optional(),
   parentTabIdByTabId: z.record(z.string(), z.string()).optional(),
 });
 export const WorkspaceLayoutPersistedStateSchema = z.strictObject({
+  companionSidePaneIds: z.record(z.string(), z.record(z.string(), z.string())).optional(),
   pinnedAgentIdsByWorkspace: z.record(z.string(), z.array(z.string())).optional(),
   layoutByWorkspace: z.record(z.string(), WorkspaceLayoutStorageSchema),
   splitSizesByWorkspace: z.record(z.string(), z.record(z.string(), z.array(z.number()))).optional(),

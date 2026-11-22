@@ -423,7 +423,7 @@ describe("workspace-layout-store helpers", () => {
         autoOpenAgentIds: ["first", "second"],
         agentsHydrated: true,
         terminalsHydrated: true,
-        autoOpenTerminalIds: [],
+        standaloneTerminalIds: [],
       };
       first.getState().reconcileTabs(workspaceKey, snapshot);
       second.getState().reconcileTabs(workspaceKey, snapshot);
