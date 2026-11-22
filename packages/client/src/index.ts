@@ -443,6 +443,7 @@ export interface PaseoAgentHandle {
    */
   reload(options?: { requestId?: string }): Promise<PaseoAgentRefetchResult | null>;
   send(text: string, options?: PaseoAgentSendOptions): Promise<void>;
+  interrupt(): Promise<void>;
   respondToPermission(options: PaseoAgentRespondToPermissionOptions): Promise<void>;
   /**
    * Changes the agent's own options: top-level keys replace, `null` removes the key so the
@@ -604,6 +605,7 @@ export interface PaseoClient extends PaseoApi {
   close(): Promise<void>;
   ensureConnected(): void;
   getConnectionState(): ConnectionState;
+  getServerInfo(): ReturnType<DaemonClient["getLastServerInfoMessage"]>;
 }
 
 export function createPaseoClient(config: PaseoClientConfig): PaseoClient {
@@ -615,6 +617,7 @@ export function createPaseoClient(config: PaseoClientConfig): PaseoClient {
   const api = createPaseoApi(daemonClient);
   return {
     ...api,
+    getServerInfo: () => daemonClient.getLastServerInfoMessage(),
     connect: () => daemonClient.connect(),
     close: async () => {
       try {
@@ -1159,6 +1162,7 @@ function createAgentHandleFactory(
         const metadata = await daemonClient.setAgentMetadata(id, patch);
         if (current) current = { ...current, metadata };
       },
+      interrupt: () => daemonClient.cancelAgent(id),
       respondToPermission: async ({ requestId, response }) => {
         await daemonClient.respondToPermission(id, requestId, response);
       },

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 import type { SidebarWorkspaceEntry } from "@/hooks/use-sidebar-workspaces-list";
-import { filterWorkspacesByProjects, resolveActiveProjectFilters } from "./sidebar-project-filter";
+import {
+  filterWorkspacesByProjects,
+  filterWorkspacesBySearch,
+  resolveActiveProjectFilters,
+} from "./sidebar-project-filter";
 
 function workspace(workspaceId: string, projectViewKey: string): SidebarWorkspaceEntry {
   return {
@@ -80,4 +84,20 @@ describe("filterWorkspacesByProjects", () => {
   test("keeps nothing for a project with no workspaces", () => {
     expect(filtered(["gamma"])).toEqual([]);
   });
+});
+
+test("workspace search matches project, title, branch and path without mixing workspace identities", () => {
+  const one = { ...workspace("one", "alpha"), title: "Fix startup", currentBranch: "fix/restore" };
+  const two = { ...workspace("two", "alpha"), workspaceDirectory: one.workspaceDirectory };
+  const three = workspace("three", "beta");
+  const workspaces = [one, two, three];
+  function search(query: string) {
+    return filterWorkspacesBySearch({ workspaces, query }).map((entry) => entry.workspaceId);
+  }
+  expect(search(" ALPHA ")).toEqual(["one", "two"]);
+  expect(search("startup")).toEqual(["one"]);
+  expect(search("fix/restore")).toEqual(["one"]);
+  expect(search("/repo/alpha/one")).toEqual(["one", "two"]);
+  expect(search("missing")).toEqual([]);
+  expect(search("  ")).toEqual(["one", "two", "three"]);
 });

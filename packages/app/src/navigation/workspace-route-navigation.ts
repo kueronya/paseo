@@ -4,6 +4,7 @@ import type {
   NavigationContainerRefWithCurrent,
 } from "expo-router/react-navigation";
 import { router, type Href } from "expo-router";
+import { navigateInWorkspaceHost } from "./workspace-host";
 import {
   decodeWorkspaceIdFromPathSegment,
   encodeWorkspaceIdForPathSegment,
@@ -169,6 +170,7 @@ export function navigateToHostWorkspaceRoute(
   route: string,
   deps: NavigateToHostWorkspaceRouteDeps = defaultNavigateToHostWorkspaceRouteDeps,
 ): void {
+  if (navigateInWorkspaceHost(route)) return;
   pendingIntent = { route, deps };
   flushPendingIntent();
 }

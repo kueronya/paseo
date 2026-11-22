@@ -34,6 +34,8 @@ the renderer's watch set: replacing generated plugin directories can strand Wind
 watchers and leave Metro busy while idle. Do not exclude every workspace's `dist`; the renderer
 consumes client, protocol, and relay builds from those directories.
 
+For the VS Code client, use `npm run dev:vscode`. See the [extension guide](../packages/vscode/README.md) for daemon settings, VSIX installation, and its supported scope.
+
 ## Nix desktop package
 
 The flake exposes `packages.<system>.desktop` on Linux and macOS:

@@ -38,3 +38,20 @@ export function filterWorkspacesByProjects(input: {
 }
 
 const EMPTY_PROJECT_FILTERS: readonly string[] = [];
+
+export function filterWorkspacesBySearch(input: {
+  workspaces: readonly SidebarWorkspaceEntry[];
+  query: string;
+}): SidebarWorkspaceEntry[] {
+  const query = input.query.trim().toLowerCase();
+  if (!query) return [...input.workspaces];
+  return input.workspaces.filter((workspace) =>
+    [
+      workspace.name,
+      workspace.title,
+      workspace.projectName,
+      workspace.currentBranch,
+      workspace.workspaceDirectory,
+    ].some((value) => value?.toLowerCase().includes(query)),
+  );
+}

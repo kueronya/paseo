@@ -98,6 +98,24 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   ) {
     return defaultResolveRequest(context, moduleName.replace(/-prod$/, "-profiling"), platform);
   }
+
+  // Expo 6 drops linking.enabled in its store, so disable browser history at
+  // the NavigationContainer adapter boundary for the embedded build only.
+  if (
+    customWebPlatform === "vscode" &&
+    platform === "web" &&
+    moduleName === "./useLinking" &&
+    /expo-router[/\\]build[/\\]fork[/\\]NavigationContainer\.js$/.test(context.originModulePath)
+  ) {
+    return { type: "sourceFile", filePath: path.join(appSrcRoot, "vscode/use-linking.ts") };
+  }
+  if (
+    customWebPlatform === "vscode" &&
+    platform === "web" &&
+    moduleName === "@react-native-async-storage/async-storage"
+  ) {
+    return { type: "sourceFile", filePath: path.join(appSrcRoot, "vscode/storage.ts") };
+  }
   if (isFdroidBuild && platform === "android" && fdroidModuleOverrides[moduleName]) {
     return resolveWithCustomWebOverlay(context, fdroidModuleOverrides[moduleName], platform);
   }

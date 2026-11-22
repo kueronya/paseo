@@ -4,6 +4,7 @@
   "private": true,
   "main": "index.ts",
   "scripts": {
+    "build:vscode-ui": "cross-env PASEO_WEB_PLATFORM=vscode EXPO_NO_BUNDLE_SPLITTING=1 expo export --platform web --output-dir ../vscode/dist/ui --max-workers 2",
     "start": "npm run start:expo",
     "start:expo": "cross-env APP_VARIANT=development expo start",
     "reset-project": "node ./scripts/reset-project.js",

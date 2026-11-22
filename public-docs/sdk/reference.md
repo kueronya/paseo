@@ -37,12 +37,13 @@ Relay E2EE clients can also pass `e2ee.enabled` and `e2ee.daemonPublicKeyB64`. `
 
 ## Client lifecycle
 
-| Method                 | Result            | Behavior                                                                  |
-| ---------------------- | ----------------- | ------------------------------------------------------------------------- |
-| `connect()`            | `Promise<void>`   | Resolves after the daemon sends its server information.                   |
-| `close()`              | `Promise<void>`   | Closes the connection and disposes this client.                           |
-| `ensureConnected()`    | `void`            | Throws unless the client is connected.                                    |
-| `getConnectionState()` | `ConnectionState` | Returns `idle`, `connecting`, `connected`, `disconnected`, or `disposed`. |
+| Method                 | Result                       | Behavior                                                                                         |
+| ---------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------ |
+| `connect()`            | `Promise<void>`              | Resolves after the daemon sends its server information.                                          |
+| `close()`              | `Promise<void>`              | Closes the connection and disposes this client.                                                  |
+| `ensureConnected()`    | `void`                       | Throws unless the client is connected.                                                           |
+| `getConnectionState()` | `ConnectionState`            | Returns `idle`, `connecting`, `connected`, `disconnected`, or `disposed`.                        |
+| `getServerInfo()`      | Server information or `null` | Returns the last daemon identity, version, and feature capabilities received on this connection. |
 
 Create a new client after `close()`.
 
@@ -99,6 +100,7 @@ workspace the call creates is background too. With a `parent` and no value, the 
 | `current()`                                    | `PaseoAgent \| null`                      | Current detailed value observed by this handle; never fetches.                                                                                                                                                                 |
 | `refresh(requestId?)`                          | `PaseoAgentRefetchResult \| null`         | Fetches the current agent and project placement.                                                                                                                                                                               |
 | `send(text, options?)`                         | `Promise<void>`                           | Resolves when the daemon accepts the prompt.                                                                                                                                                                                   |
+| `interrupt()`                                  | `Promise<void>`                           | Requests cancellation of the active turn, keeping the agent session available.                                                                                                                                                 |
 | `respondToPermission(options)`                 | `Promise<void>`                           | Answers a pending permission by `requestId` with an allow or deny `response`.                                                                                                                                                  |
 | `run(text, options?)`                          | `PaseoAgentRunResult`                     | Sends a prompt and waits for that turn. `timeoutMs` controls the wait; it defaults to 10 minutes.                                                                                                                              |
 | `waitForFinish(timeoutMs?)`                    | `PaseoAgentRunResult`                     | Waits for the active turn, including an initial prompt. Default timeout: 10 minutes.                                                                                                                                           |
