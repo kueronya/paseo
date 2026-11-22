@@ -28,6 +28,8 @@ const WindowsExecutableInput = z.object({
   workspacePath: z.string().min(1),
   filePath: z.string().min(1),
 });
+const WINDOWS_RUN_EXTENSIONS = new Set([".exe", ".bat", ".cmd"]);
+const INVALID_WINDOWS_RUN_PATH = "Choose an .exe, .bat, or .cmd file in the local workspace.";
 
 interface WindowsExecutableOwner {
   platform: NodeJS.Platform;
@@ -37,15 +39,15 @@ interface WindowsExecutableOwner {
 export function createWindowsExecutableOpener(owner: WindowsExecutableOwner) {
   return async (input: unknown, confirm: (filePath: string) => Promise<boolean>): Promise<void> => {
     if (owner.platform !== "win32") {
-      throw new Error("Running a Windows executable requires Paseo Desktop on Windows.");
+      throw new Error("Running this file requires Paseo Desktop on Windows.");
     }
     const { workspacePath, filePath } = WindowsExecutableInput.parse(input);
     if (
       !isAbsolute(workspacePath) ||
       !isAbsolute(filePath) ||
-      extname(filePath).toLowerCase() !== ".exe"
+      !WINDOWS_RUN_EXTENSIONS.has(extname(filePath).toLowerCase())
     ) {
-      throw new Error("Choose a Windows executable in the local workspace.");
+      throw new Error(INVALID_WINDOWS_RUN_PATH);
     }
     const [workspace, executable] = await Promise.all([
       realpath(workspacePath),
@@ -57,10 +59,10 @@ export function createWindowsExecutableOpener(owner: WindowsExecutableOwner) {
       relativePath === ".." ||
       relativePath.startsWith(`..${sep}`) ||
       isAbsolute(relativePath) ||
-      extname(executable).toLowerCase() !== ".exe" ||
+      !WINDOWS_RUN_EXTENSIONS.has(extname(executable).toLowerCase()) ||
       !(await stat(executable)).isFile()
     ) {
-      throw new Error("Choose a Windows executable in the local workspace.");
+      throw new Error(INVALID_WINDOWS_RUN_PATH);
     }
     if (!(await confirm(executable))) return;
     const error = await owner.open(executable);

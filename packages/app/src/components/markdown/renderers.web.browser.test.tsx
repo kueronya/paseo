@@ -125,25 +125,28 @@ it("opens a context menu with workspace file actions for a Windows file link", a
   );
 });
 
-it("requests launch only after selecting Run executable on a local Windows build", async () => {
-  const runExecutable = stubDesktop("win32", "server");
-  const onOpenWorkspaceFile = vi.fn();
-  const anchor = renderAnchor({ url: BUILD_PATH, sourceType: "markdown" }, { onOpenWorkspaceFile });
-  await openFileLinkMenu(anchor);
-  const runItem = () =>
-    document.querySelector<HTMLElement>('[data-testid="markdown-file-link-run-executable"]');
-  await expect.poll(runItem).not.toBeNull();
-  expect(runExecutable).not.toHaveBeenCalled();
-  expect(runItem()?.textContent).toContain("Run executable");
+it.each([BUILD_PATH, "C:/repo/builds/Build preview.bat", "C:/repo/builds/Preview.CmD"])(
+  "requests launch only after selecting Run for %s",
+  async (path) => {
+    const runExecutable = stubDesktop("win32", "server");
+    const onOpenWorkspaceFile = vi.fn();
+    const anchor = renderAnchor({ url: path, sourceType: "markdown" }, { onOpenWorkspaceFile });
+    await openFileLinkMenu(anchor);
+    const runItem = () =>
+      document.querySelector<HTMLElement>('[data-testid="markdown-file-link-run-executable"]');
+    await expect.poll(runItem).not.toBeNull();
+    expect(runExecutable).not.toHaveBeenCalled();
+    expect(runItem()?.textContent).toBe("Run");
 
-  await act(async () => runItem()?.click());
+    await act(async () => runItem()?.click());
 
-  expect(runExecutable).toHaveBeenCalledExactlyOnceWith({
-    workspacePath: "C:/repo",
-    filePath: BUILD_PATH,
-  });
-  expect(onOpenWorkspaceFile).not.toHaveBeenCalled();
-});
+    expect(runExecutable).toHaveBeenCalledExactlyOnceWith({
+      workspacePath: "C:/repo",
+      filePath: path,
+    });
+    expect(onOpenWorkspaceFile).not.toHaveBeenCalled();
+  },
+);
 
 it.each([
   { scenario: "a remote host", platform: "win32", localServerId: "local", path: BUILD_PATH },
@@ -160,7 +163,7 @@ it.each([
     localServerId: "server",
     path: "C:/other/builds/app.exe",
   },
-])("omits Run executable for $scenario", async ({ platform, localServerId, path }) => {
+])("omits Run for $scenario", async ({ platform, localServerId, path }) => {
   const runExecutable = stubDesktop(platform, localServerId);
   const anchor = renderAnchor(
     { url: path, sourceType: "markdown" },

@@ -514,8 +514,8 @@ export const ru: TranslationResources = {
       copied: "Скопировано",
     },
     fileActions: {
-      runExecutable: "Запустить программу",
-      runExecutableFailed: "Не удалось запустить программу",
+      run: "Запустить",
+      runFailed: "Не удалось запустить файл",
       openFile: "Открыть файл",
       openIn: "Открыть в {{target}}",
       openToSide: "Открыть сбоку",

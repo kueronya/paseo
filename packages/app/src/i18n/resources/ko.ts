@@ -509,8 +509,8 @@ export const ko: TranslationResources = {
       copied: "복사됨",
     },
     fileActions: {
-      runExecutable: "실행 파일 실행",
-      runExecutableFailed: "실행 파일을 실행하지 못했습니다",
+      run: "실행",
+      runFailed: "파일을 실행하지 못했습니다",
       openFile: "파일 열기",
       openIn: "{{target}}에서 열기",
       openToSide: "옆에 열기",
