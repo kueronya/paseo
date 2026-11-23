@@ -103,7 +103,7 @@ function stubDesktop(platform: string, serverId: string) {
   const host: DesktopHostBridge = {
     platform,
     invoke: vi.fn(async () => ({ serverId, status: "running" })),
-    opener: { runExecutable },
+    opener: { runExtensions: [".exe", ".bat", ".cmd", ".msi", ".custom"], runExecutable },
   };
   vi.stubGlobal("paseoDesktop", host);
   return runExecutable;
@@ -125,28 +125,31 @@ it("opens a context menu with workspace file actions for a Windows file link", a
   );
 });
 
-it.each([BUILD_PATH, "C:/repo/builds/Build preview.bat", "C:/repo/builds/Preview.CmD"])(
-  "requests launch only after selecting Run for %s",
-  async (path) => {
-    const runExecutable = stubDesktop("win32", "server");
-    const onOpenWorkspaceFile = vi.fn();
-    const anchor = renderAnchor({ url: path, sourceType: "markdown" }, { onOpenWorkspaceFile });
-    await openFileLinkMenu(anchor);
-    const runItem = () =>
-      document.querySelector<HTMLElement>('[data-testid="markdown-file-link-run-executable"]');
-    await expect.poll(runItem).not.toBeNull();
-    expect(runExecutable).not.toHaveBeenCalled();
-    expect(runItem()?.textContent).toBe("Run");
+it.each([
+  BUILD_PATH,
+  "C:/repo/builds/Build preview.bat",
+  "C:/repo/builds/Preview.CmD",
+  "C:/repo/builds/Installer.MSI",
+  "C:/repo/builds/Launch.Custom",
+])("requests launch only after selecting Run for %s", async (path) => {
+  const runExecutable = stubDesktop("win32", "server");
+  const onOpenWorkspaceFile = vi.fn();
+  const anchor = renderAnchor({ url: path, sourceType: "markdown" }, { onOpenWorkspaceFile });
+  await openFileLinkMenu(anchor);
+  const runItem = () =>
+    document.querySelector<HTMLElement>('[data-testid="markdown-file-link-run-executable"]');
+  await expect.poll(runItem).not.toBeNull();
+  expect(runExecutable).not.toHaveBeenCalled();
+  expect(runItem()?.textContent).toBe("Run");
 
-    await act(async () => runItem()?.click());
+  await act(async () => runItem()?.click());
 
-    expect(runExecutable).toHaveBeenCalledExactlyOnceWith({
-      workspacePath: "C:/repo",
-      filePath: path,
-    });
-    expect(onOpenWorkspaceFile).not.toHaveBeenCalled();
-  },
-);
+  expect(runExecutable).toHaveBeenCalledExactlyOnceWith({
+    workspacePath: "C:/repo",
+    filePath: path,
+  });
+  expect(onOpenWorkspaceFile).not.toHaveBeenCalled();
+});
 
 it.each([
   { scenario: "a remote host", platform: "win32", localServerId: "local", path: BUILD_PATH },

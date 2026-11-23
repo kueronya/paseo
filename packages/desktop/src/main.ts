@@ -57,7 +57,11 @@ import {
   registerNotificationHandlers,
   ensureNotificationCenterRegistration,
 } from "./features/notifications.js";
-import { createExternalUrlOpener, createWindowsExecutableOpener } from "./features/opener.js";
+import {
+  createExternalUrlOpener,
+  createWindowsExecutableOpener,
+  getWindowsRunExtensions,
+} from "./features/opener.js";
 import { createBrowserCaptureService } from "./features/browser-capture.js";
 import { registerEditorTargetHandlers } from "./features/editor-targets/ipc.js";
 import { resolveAppIconPath } from "./features/stamped-icon.js";
@@ -118,6 +122,7 @@ import { AgentNavigationInbox, parseAgentDeepLinkFromArgv } from "./agent-naviga
 const DEV_SERVER_URL = process.env.EXPO_DEV_URL ?? "http://localhost:8081";
 const APP_SCHEME = "paseo";
 const PASEO_DEBUG = process.env.PASEO_DEBUG === "1";
+const windowsRunExtensions = getWindowsRunExtensions(process.env.PATHEXT);
 const DISABLE_SINGLE_INSTANCE_LOCK = process.env.PASEO_DISABLE_SINGLE_INSTANCE_LOCK === "1";
 const APP_NAME = process.env.PASEO_TEST_APP_NAME?.trim() || "Paseo";
 const DESKTOP_WINDOW_CHROME_MODE = resolveDesktopWindowChromeMode({
@@ -720,6 +725,9 @@ async function createWindow(
         windowChromeModeArgument(DESKTOP_WINDOW_CHROME_MODE),
         `--paseo-browser-host-label=${browserHostLabel}`,
         `--paseo-browser-host-instance-id=${randomUUID()}`,
+        ...(process.platform === "win32"
+          ? [`--paseo-windows-run-extensions=${windowsRunExtensions.join(",")}`]
+          : []),
       ],
       contextIsolation: true,
       nodeIntegration: false,
@@ -991,6 +999,7 @@ async function bootstrap(): Promise<void> {
   ipcMain.handle("paseo:opener:openUrl", (_event, value: unknown) => openExternalUrl(value));
   const runExecutable = createWindowsExecutableOpener({
     platform: process.platform,
+    extensions: windowsRunExtensions,
     open: shell.openPath,
   });
   ipcMain.handle("paseo:opener:runExecutable", (event, input: unknown) => {

@@ -106,6 +106,16 @@ export function FileLinkMenu({ menu, onOpen, onClose }: FileLinkMenuProps) {
   );
 }
 
+function getWindowsFileRunner(fileName: string | undefined) {
+  const desktopHost = getDesktopHost();
+  if (!fileName || desktopHost?.platform !== "win32") return undefined;
+  const extensionStart = fileName.lastIndexOf(".");
+  if (extensionStart <= 0) return undefined;
+  const extension = fileName.slice(extensionStart).toLowerCase();
+  const opener = desktopHost.opener;
+  return opener?.runExtensions?.includes(extension) ? opener.runExecutable : undefined;
+}
+
 function FileLinkMenuContent({ menu, onOpen }: Omit<FileLinkMenuProps, "onClose">) {
   const { setAnchorRect } = useContextMenu();
   const { position, serverId, workspaceRoot, path, fileKind, toast } = menu;
@@ -125,14 +135,7 @@ function FileLinkMenuContent({ menu, onOpen }: Omit<FileLinkMenuProps, "onClose"
   const relativePath = paths?.relativePath;
   const absolutePath = paths?.absolutePath;
   const fileName = relativePath?.slice(relativePath.lastIndexOf("/") + 1);
-  const desktopHost = getDesktopHost();
-  const runExecutable =
-    isLocalDaemon &&
-    desktopHost?.platform === "win32" &&
-    fileName &&
-    /.\.(?:exe|bat|cmd)$/i.test(fileName)
-      ? desktopHost.opener?.runExecutable
-      : undefined;
+  const runExecutable = isLocalDaemon ? getWindowsFileRunner(fileName) : undefined;
   const run = useStableEvent(async () => {
     if (!runExecutable || !absolutePath) return;
     try {
