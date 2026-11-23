@@ -111,6 +111,13 @@ export function parseInlinePathToken(value: string): InlinePathTarget | null {
     trimmed.match(INLINE_COLON_LINE_SUFFIX) ??
     trimmed.match(INLINE_PAREN_LINE_SUFFIX) ??
     trimmed.match(INLINE_WORD_LINE_SUFFIX);
+  return parseInlinePathMatch(rawValue, match);
+}
+
+function parseInlinePathMatch(
+  raw: string,
+  match: RegExpMatchArray | null,
+): InlinePathTarget | null {
   if (!match) {
     return null;
   }
@@ -146,7 +153,7 @@ export function parseInlinePathToken(value: string): InlinePathTarget | null {
   }
 
   return {
-    raw: rawValue,
+    raw,
     path: normalizedPath,
     lineStart,
     lineEnd,
@@ -170,20 +177,27 @@ export function parseFileProtocolUrl(value: string): InlinePathTarget | null {
     return null;
   }
 
-  const normalizedPath = normalizeFileUrlPath(parsedUrl.pathname);
-  if (!normalizedPath) {
+  const fragmentLines = parseLineFragment(parsedUrl.hash);
+  if (!fragmentLines) {
     return null;
   }
 
-  const lines = parseLineFragment(parsedUrl.hash);
-  if (!lines) {
+  // Encoded punctuation belongs to the filename. A line fragment already identifies the range.
+  const pathname = parsedUrl.pathname;
+  const inlineTarget =
+    fragmentLines.lineStart === undefined
+      ? parseInlinePathMatch(pathname, pathname.match(INLINE_COLON_LINE_SUFFIX))
+      : null;
+  const normalizedPath = normalizeFileUrlPath(inlineTarget?.path ?? pathname);
+  if (!normalizedPath) {
     return null;
   }
 
   return {
     raw: value,
     path: normalizedPath,
-    ...lines,
+    lineStart: inlineTarget?.lineStart ?? fragmentLines.lineStart,
+    lineEnd: inlineTarget?.lineEnd ?? fragmentLines.lineEnd,
   };
 }
 

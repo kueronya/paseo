@@ -28,15 +28,36 @@ const WindowsExecutableInput = z.object({
   workspacePath: z.string().min(1),
   filePath: z.string().min(1),
 });
-const WINDOWS_RUN_EXTENSIONS = new Set([".exe", ".bat", ".cmd"]);
-const INVALID_WINDOWS_RUN_PATH = "Choose an .exe, .bat, or .cmd file in the local workspace.";
+const WINDOWS_RUN_EXTENSIONS = [
+  ".exe",
+  ".bat",
+  ".cmd",
+  ".msi",
+  ".msp",
+  ".msix",
+  ".msixbundle",
+  ".appx",
+  ".appxbundle",
+];
+const INVALID_WINDOWS_RUN_PATH = "Choose a supported file in the local workspace.";
+
+export function getWindowsRunExtensions(pathExt: string | undefined): string[] {
+  // PATHEXT covers commands. Windows opens installer packages through their shell associations.
+  const configured = (pathExt ?? "")
+    .split(";")
+    .map((extension) => extension.trim().toLowerCase())
+    .filter((extension) => /^\.[a-z0-9][a-z0-9_-]*$/.test(extension));
+  return [...new Set([...WINDOWS_RUN_EXTENSIONS, ...configured])];
+}
 
 interface WindowsExecutableOwner {
   platform: NodeJS.Platform;
+  extensions: readonly string[];
   open(filePath: string): Promise<string>;
 }
 
 export function createWindowsExecutableOpener(owner: WindowsExecutableOwner) {
+  const extensions = new Set(owner.extensions);
   return async (input: unknown, confirm: (filePath: string) => Promise<boolean>): Promise<void> => {
     if (owner.platform !== "win32") {
       throw new Error("Running this file requires Paseo Desktop on Windows.");
@@ -45,7 +66,7 @@ export function createWindowsExecutableOpener(owner: WindowsExecutableOwner) {
     if (
       !isAbsolute(workspacePath) ||
       !isAbsolute(filePath) ||
-      !WINDOWS_RUN_EXTENSIONS.has(extname(filePath).toLowerCase())
+      !extensions.has(extname(filePath).toLowerCase())
     ) {
       throw new Error(INVALID_WINDOWS_RUN_PATH);
     }
@@ -59,7 +80,7 @@ export function createWindowsExecutableOpener(owner: WindowsExecutableOwner) {
       relativePath === ".." ||
       relativePath.startsWith(`..${sep}`) ||
       isAbsolute(relativePath) ||
-      !WINDOWS_RUN_EXTENSIONS.has(extname(executable).toLowerCase()) ||
+      !extensions.has(extname(executable).toLowerCase()) ||
       !(await stat(executable)).isFile()
     ) {
       throw new Error(INVALID_WINDOWS_RUN_PATH);

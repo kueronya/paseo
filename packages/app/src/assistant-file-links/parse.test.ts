@@ -101,6 +101,16 @@ describe("parseFileProtocolUrl", () => {
     });
   });
 
+  it.each([
+    ["file:///C:/repo/src/matching.ts:213", "C:/repo/src/matching.ts", 213, undefined],
+    ["file:///tmp/my%20file.ts:12:3-15:2", "/tmp/my file.ts", 12, 15],
+    ["file:///tmp/report.md%3A12", "/tmp/report.md:12", undefined, undefined],
+    ["file:///tmp/report%20(2025)", "/tmp/report (2025)", undefined, undefined],
+    ["file:///tmp/report.md:12#L15", "/tmp/report.md:12", 15, undefined],
+  ])("resolves the filename and line numbers in %s", (raw, path, lineStart, lineEnd) => {
+    expect(parseFileProtocolUrl(raw)).toEqual({ raw, path, lineStart, lineEnd });
+  });
+
   it("rejects non-file URLs and invalid ranges", () => {
     expect(parseFileProtocolUrl("https://example.com/test.ts#L10")).toBeNull();
     expect(parseFileProtocolUrl("file:///Users/test/project/src/app.tsx#L20-L12")).toBeNull();

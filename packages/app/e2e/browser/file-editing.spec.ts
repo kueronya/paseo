@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import type { Locator } from "@playwright/test";
 import { expect, test, type Page } from "../support/fixtures";
 import {
@@ -281,6 +282,47 @@ test.describe("CodeMirror workspace file editing", () => {
       await page.screenshot({ path: test.info().outputPath("relative-line-target.png") });
     } finally {
       await session.cleanup();
+    }
+  });
+
+  test("opens authored absolute path and file URL links at their referenced lines", async ({
+    page,
+  }) => {
+    const workspace = await seedWorkspace({ repoPrefix: "absolute-file-line-" });
+    const fileName = "matching sample.ts";
+    const filePath = path.join(workspace.repoPath, fileName);
+    const absolutePath = filePath.replaceAll(path.sep, "/");
+    const fileUrl = pathToFileURL(filePath).href;
+
+    try {
+      await writeFile(
+        filePath,
+        Array.from({ length: 230 }, (_, n) => `// line ${n + 1}`).join("\n"),
+      );
+      const agent = await workspace.client.createAgent({
+        provider: "mock",
+        cwd: workspace.repoPath,
+        workspaceId: workspace.workspaceId,
+        title: "Absolute file line references",
+        modeId: "load-test",
+        model: "e2e-fast-stream",
+        initialPrompt: "Show both source links",
+        featureValues: {
+          mockAssistantResponse: `[Open path](<${absolutePath}:208>) or [Open file URL](${fileUrl}:213).`,
+        },
+      });
+      await openAgentRoute(page, { workspaceId: workspace.workspaceId, agentId: agent.id });
+
+      await openAssistantMarkdownLink(page, "Open path");
+      await expectFileTabOpen(page, fileName);
+      await expect(page.getByLabel("Line 208, column 1")).toBeVisible();
+
+      await returnToAssistant(page, agent.id);
+      await openAssistantMarkdownLink(page, "Open file URL");
+      await expectFileTabOpen(page, fileName);
+      await expect(page.getByLabel("Line 213, column 1")).toBeVisible();
+    } finally {
+      await workspace.cleanup();
     }
   });
 

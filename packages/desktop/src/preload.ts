@@ -171,6 +171,7 @@ contextBridge.exposeInMainWorld("paseoDesktop", {
     openUrl: (url: string) => ipcRenderer.invoke("paseo:opener:openUrl", url),
     ...(process.platform === "win32"
       ? {
+          runExtensions: readArgValue("--paseo-windows-run-extensions=")?.split(",") ?? [],
           runExecutable: (input: { workspacePath: string; filePath: string }) =>
             ipcRenderer.invoke("paseo:opener:runExecutable", input),
         }
