@@ -6,6 +6,7 @@ import { useForgeShorthandBridge } from "@/git/forge-shorthand";
 import { useComposerEditingEnvironmentBridge } from "@/composer/editing-session";
 import { RetainedPanelActivity, useRetainedPanelActive } from "@/components/retained-panel";
 import type { ContextBridge } from "@/components/ui/isolated-bottom-sheet-modal";
+import { WorkspaceToastScope } from "@/contexts/toast-context";
 import { useDiffDocumentWorkspaceCacheBridge } from "@/git/diff-document/workspace-cache";
 import { HostRouteProvider, useHostRouteServerId } from "@/navigation/host-route-context";
 import type { WorkspacePaneContentModel } from "@/screens/workspace/workspace-pane-content";
@@ -64,7 +65,10 @@ export function useSheetPaneBridge(): ContextBridge {
   const route = useContext(NavigationRouteContext);
   return useCallback(
     (children) => {
-      const content = editing(cache(files(forgeShorthand(children))));
+      const workspaceContent = (
+        <WorkspaceToastScope workspaceKey={host.workspaceKey}>{children}</WorkspaceToastScope>
+      );
+      const content = editing(cache(files(forgeShorthand(workspaceContent))));
       return (
         <SheetPaneHostContext.Provider value={host}>
           <NavigationContext.Provider value={navigation}>

@@ -1,8 +1,12 @@
-import React, { act } from "react";
+import React, { act, useCallback, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 import { ToastViewport, useToastHost, type ToastApi } from "@/components/toast-host";
+import { ToastProvider, useToast, WorkspaceToastScope } from "@/contexts/toast-context";
+import { i18n } from "@/i18n/i18next";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -17,25 +21,29 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function mountToastHost(): ToastApi {
+function mountToastHost(placement: "sidebar" | "app-shell" = "sidebar"): ToastApi {
   let api: ToastApi | null = null;
   function Host() {
     const host = useToastHost();
     api = host.api;
-    return <ToastViewport toast={host.toast} onDismiss={host.dismiss} placement="sidebar" />;
+    return <ToastViewport toast={host.toast} onDismiss={host.dismiss} placement={placement} />;
   }
+  mount(<Host />);
+  if (!api) throw new Error("The toast host did not render");
+  return api;
+}
+
+function mount(children: ReactNode) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   act(() =>
     root?.render(
-      <SafeAreaProvider>
-        <Host />
-      </SafeAreaProvider>,
+      <I18nextProvider i18n={i18n}>
+        <SafeAreaProvider>{children}</SafeAreaProvider>
+      </I18nextProvider>,
     ),
   );
-  if (!api) throw new Error("The toast host did not render");
-  return api;
 }
 
 function shownMessage(): string | null {
@@ -43,6 +51,116 @@ function shownMessage(): string | null {
 }
 
 describe("ToastViewport", () => {
+  it("shows a delayed error only in the workspace where the action started", async () => {
+    const merge = Promise.withResolvers<string>();
+    function MergeAction() {
+      const toast = useToast();
+      const startMerge = useCallback(() => void merge.promise.then(toast.error), [toast]);
+      return (
+        <button type="button" onClick={startMerge}>
+          Merge branch
+        </button>
+      );
+    }
+    function WorkspaceSwitcher() {
+      const [workspaceKey, setWorkspaceKey] = useState("host:one");
+      const switchToOne = useCallback(() => setWorkspaceKey("host:one"), []);
+      const switchToTwo = useCallback(() => setWorkspaceKey("host:two"), []);
+      return (
+        <ToastProvider workspaceKey={workspaceKey}>
+          <button type="button" onClick={switchToOne}>
+            Workspace one
+          </button>
+          <button type="button" onClick={switchToTwo}>
+            Workspace two
+          </button>
+          {workspaceKey === "host:one" ? (
+            <WorkspaceToastScope workspaceKey={workspaceKey}>
+              <MergeAction />
+            </WorkspaceToastScope>
+          ) : null}
+        </ToastProvider>
+      );
+    }
+    mount(<WorkspaceSwitcher />);
+    const error = page.getByText("Merge conflict in workspace one");
+    await act(() => page.getByRole("button", { name: "Merge branch" }).click());
+    await act(() => page.getByRole("button", { name: "Workspace two" }).click());
+    await act(async () => merge.resolve("Merge conflict in workspace one"));
+    expect(error.query()).toBeNull();
+
+    await act(() => page.getByRole("button", { name: "Workspace one" }).click());
+    await expect.element(error).toBeVisible();
+    await act(() => page.getByRole("button", { name: "Workspace two" }).click());
+    await expect.element(error).not.toBeInTheDocument();
+  });
+
+  it("keeps a Git error visible until the user dismisses it with the keyboard", async () => {
+    vi.useFakeTimers();
+    const toast = mountToastHost("app-shell");
+    const message = "Merge conflict while merging feature into dev";
+    act(() => toast.error(message));
+    act(() => vi.advanceTimersByTime(30_000));
+
+    await expect.element(page.getByText(message)).toBeVisible();
+    const dismiss = page.getByRole("button", { name: "Dismiss", exact: true });
+    await act(() => userEvent.keyboard("{Tab}"));
+    expect(document.activeElement).toBe(dismiss.element());
+    await act(() => userEvent.keyboard("{Enter}"));
+    await expect.element(page.getByText(message)).not.toBeInTheDocument();
+  });
+
+  it("dismisses a script error when the user clicks the dismiss button", async () => {
+    const toast = mountToastHost("app-shell");
+    const message = "Could not start the workspace script";
+    const onDismiss = vi.fn();
+    act(() => {
+      toast.show(message, { variant: "error", onDismiss });
+    });
+    await act(() => page.getByRole("button", { name: "Dismiss", exact: true }).click());
+    await expect.element(page.getByText(message)).not.toBeInTheDocument();
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("gives warnings eight seconds and pauses the timer during hover or focus", async () => {
+    vi.useFakeTimers();
+    const toast = mountToastHost();
+    const onDismiss = vi.fn();
+    const shownAt = Date.now();
+    act(() => {
+      toast.show("Check the provider configuration", { variant: "warning", onDismiss });
+    });
+    const button = page.getByRole("button", { name: "Dismiss", exact: true });
+    await expect.element(button).toBeVisible();
+    const dismiss = button.element();
+    if (!(dismiss instanceof HTMLElement)) throw new Error("The dismiss button is not focusable");
+
+    act(() => vi.advanceTimersByTime(7000 - (Date.now() - shownAt)));
+    act(() => {
+      dismiss.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    act(() => {
+      dismiss.focus();
+      dismiss.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    act(() => {
+      dismiss.blur();
+      vi.advanceTimersByTime(999);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(onDismiss).toHaveBeenCalledOnce();
+    await expect
+      .element(page.getByText("Check the provider configuration"))
+      .not.toBeInTheDocument();
+  });
+
   it("keeps a new toast when the toast it replaced times out before the next render", () => {
     vi.useFakeTimers();
     const toast = mountToastHost();
