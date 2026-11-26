@@ -115,9 +115,13 @@ const terminalStopFile = ".test-terminal-stop";
 const terminalStopDirectories = new Set<string>();
 
 function terminalCommandWithStopFile(cwd: string, script = "", signalInputReady = false) {
+  const readinessSignal = signalInputReady
+    ? `process.stdout.write(${JSON.stringify(INPUT_READY_MARKER + "\r\n")});`
+    : "";
   terminalStopDirectories.add(cwd);
   return nodeTerminalCommand(`
     ${script}
+    ${readinessSignal}
     const { existsSync } = require('node:fs');
     setInterval(() => {
       if (existsSync('${terminalStopFile}')) process.exit(0);

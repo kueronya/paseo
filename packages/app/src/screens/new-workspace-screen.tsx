@@ -917,6 +917,10 @@ function useNewWorkspaceInitialContext({
   };
 }
 
+function isLaunchPickerDisabled(isPending: boolean, allowTerminalLaunch?: boolean): boolean {
+  return isPending || allowTerminalLaunch === false;
+}
+
 export function NewWorkspaceScreen({
   hideHeader,
   allowTerminalLaunch,
@@ -1143,7 +1147,7 @@ export function NewWorkspaceScreen({
     cwd: selectedSourceDirectory ?? "",
   });
 
-  const launchDisabled = isPending || allowTerminalLaunch === false;
+  const launchDisabled = isLaunchPickerDisabled(isPending, allowTerminalLaunch);
   const {
     effectiveIsolation,
     setIsolation,
