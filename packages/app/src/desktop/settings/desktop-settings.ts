@@ -11,10 +11,15 @@ import { i18n } from "@/i18n/i18next";
 
 const DESKTOP_SETTINGS_QUERY_KEY = ["desktop-settings"] as const;
 
+export type DesktopUpdateMode = "automatic" | "notify" | "off";
+
 export interface DesktopSettings {
   releaseChannel: ReleaseChannel;
   workspaceWindows: {
     raiseOnFocus: boolean;
+  };
+  updates: {
+    mode: DesktopUpdateMode;
   };
   notifications: {
     playSound: boolean;
@@ -28,6 +33,7 @@ export interface DesktopSettings {
 export interface DesktopSettingsPatch {
   releaseChannel?: ReleaseChannel;
   workspaceWindows?: Partial<DesktopSettings["workspaceWindows"]>;
+  updates?: Partial<DesktopSettings["updates"]>;
   notifications?: Partial<DesktopSettings["notifications"]>;
   daemon?: Partial<DesktopSettings["daemon"]>;
 }
@@ -35,6 +41,9 @@ export interface DesktopSettingsPatch {
 export const DEFAULT_DESKTOP_SETTINGS: DesktopSettings = {
   releaseChannel: "stable",
   workspaceWindows: { raiseOnFocus: false },
+  updates: {
+    mode: "automatic",
+  },
   notifications: {
     playSound: true,
   },
@@ -154,9 +163,17 @@ export async function migrateLegacyDesktopSettings(input: {
   await invokeDesktopCommand("migrate_legacy_desktop_settings", input);
 }
 
+function parseUpdateMode(value: unknown): DesktopUpdateMode {
+  if (value === "automatic" || value === "notify" || value === "off") {
+    return value;
+  }
+  return DEFAULT_DESKTOP_SETTINGS.updates.mode;
+}
+
 function parseDesktopSettings(raw: unknown): DesktopSettings {
   const record = isRecord(raw) ? raw : {};
   const workspaceWindows = isRecord(record.workspaceWindows) ? record.workspaceWindows : {};
+  const updates = isRecord(record.updates) ? record.updates : {};
   const notifications = isRecord(record.notifications) ? record.notifications : {};
   const daemon = isRecord(record.daemon) ? record.daemon : {};
 
@@ -167,6 +184,9 @@ function parseDesktopSettings(raw: unknown): DesktopSettings {
         typeof workspaceWindows.raiseOnFocus === "boolean"
           ? workspaceWindows.raiseOnFocus
           : DEFAULT_DESKTOP_SETTINGS.workspaceWindows.raiseOnFocus,
+    },
+    updates: {
+      mode: parseUpdateMode(updates.mode),
     },
     notifications: {
       playSound:
@@ -194,6 +214,10 @@ function mergeDesktopSettings(
   return {
     releaseChannel: updates.releaseChannel ?? current.releaseChannel,
     workspaceWindows: { ...current.workspaceWindows, ...updates.workspaceWindows },
+    updates: {
+      ...current.updates,
+      ...updates.updates,
+    },
     notifications: {
       ...current.notifications,
       ...updates.notifications,
@@ -209,6 +233,7 @@ function normalizePatch(updates: DesktopSettingsPatch): Record<string, unknown> 
   return {
     ...(updates.releaseChannel ? { releaseChannel: updates.releaseChannel } : {}),
     ...(updates.workspaceWindows ? { workspaceWindows: updates.workspaceWindows } : {}),
+    ...(updates.updates ? { updates: updates.updates } : {}),
     ...(updates.notifications ? { notifications: updates.notifications } : {}),
     ...(updates.daemon ? { daemon: updates.daemon } : {}),
   };

@@ -33,6 +33,9 @@ export interface FakeDesktopBridge extends DesktopSettingsBridge {
 const DEFAULT_DESKTOP: DesktopSettings = {
   releaseChannel: "stable",
   workspaceWindows: { raiseOnFocus: false },
+  updates: {
+    mode: "automatic",
+  },
   notifications: {
     playSound: true,
   },
