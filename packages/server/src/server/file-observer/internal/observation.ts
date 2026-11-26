@@ -13,6 +13,7 @@ import type {
   ObservationHost,
   ObserverMetrics,
 } from "./contracts.js";
+import type { PathContainmentMatcher } from "../../../utils/path.js";
 import type { ObserverPaths } from "./paths.js";
 import { toError } from "./paths.js";
 
@@ -41,7 +42,7 @@ class Observation implements ManagedObservation, ObservationHost {
   readonly root: string;
   readonly metrics: ObserverMetrics;
   private ignoredRoots: string[];
-  private ignorePath: (path: string) => boolean;
+  private ignoreMatcher: PathContainmentMatcher;
   private status: "open" | "failed" | "closed" = "open";
   private readonly backend: ObservationBackend;
   private readonly pendingEvents = new Map<string, FileChange>();
@@ -62,7 +63,7 @@ class Observation implements ManagedObservation, ObservationHost {
     this.root = input.root;
     this.metrics = input.metrics;
     this.ignoredRoots = input.paths.normalizeIgnoredRoots(input.root, input.options.ignore ?? []);
-    this.ignorePath = input.paths.compileIgnoredRoots(this.ignoredRoots);
+    this.ignoreMatcher = input.paths.createIgnoreMatcher(this.ignoredRoots);
     this.backend = input.createBackend(this);
   }
 
@@ -93,7 +94,7 @@ class Observation implements ManagedObservation, ObservationHost {
     const next = this.input.paths.normalizeIgnoredRoots(this.root, paths);
     if (samePaths(this.ignoredRoots, next)) return;
     this.ignoredRoots = next;
-    this.ignorePath = this.input.paths.compileIgnoredRoots(next);
+    this.ignoreMatcher = this.input.paths.createIgnoreMatcher(next);
     for (const path of this.pendingEvents.keys()) {
       if (this.isIgnored(path)) this.pendingEvents.delete(path);
     }
@@ -125,7 +126,11 @@ class Observation implements ManagedObservation, ObservationHost {
   }
 
   isIgnored(path: string): boolean {
-    return this.ignorePath(path);
+    return this.ignoreMatcher.matches(path);
+  }
+
+  isIgnoredRoot(path: string): boolean {
+    return this.ignoreMatcher.matchesExact(path);
   }
 
   isPathInside(root: string, path: string): boolean {

@@ -80,6 +80,8 @@ function createCheckoutFacts(
     comparisonBaseRef: null,
     branchRemoteName: null,
     branchMergeRef: null,
+    upstreamStatus: { state: "none" },
+    pushTarget: null,
     pullRequestLookupTarget: { headRef: "main" },
     ...overrides,
   };
@@ -318,7 +320,6 @@ function createGitHubServiceStub(): ForgeService {
 }
 
 interface CreateServiceOptions {
-  getCheckoutIdentity?: ReturnType<typeof vi.fn>;
   subscribe?: ReturnType<typeof vi.fn>;
   getCheckoutSnapshotFacts?: ReturnType<typeof vi.fn>;
   getCheckoutStatus?: ReturnType<typeof vi.fn>;
@@ -344,10 +345,6 @@ function buildDefaultServiceDeps() {
     subscribe: vi.fn(async () => ({
       updateIgnore: vi.fn(async () => {}),
       unsubscribe: vi.fn(async () => {}),
-    })),
-    getCheckoutIdentity: vi.fn(async (cwd: string) => ({
-      ...createCheckoutStatus(cwd),
-      gitCommonDir: join(cwd, ".git"),
     })),
     getCheckoutSnapshotFacts: vi.fn(async (cwd: string) => createCheckoutFacts(cwd)),
     getCheckoutRefDerivedState: vi.fn(async (_cwd, facts, current) => ({

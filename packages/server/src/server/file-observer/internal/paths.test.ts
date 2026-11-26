@@ -1,4 +1,4 @@
-import { win32 } from "node:path";
+import { posix, win32 } from "node:path";
 import { describe, expect, test } from "vitest";
 import { createObserverPaths } from "./paths.js";
 
@@ -41,67 +41,35 @@ describe("collapse", () => {
   });
 });
 
-describe("compileIgnoredRoots", () => {
-  test("matches excluded roots and descendants without excluding sibling prefixes", () => {
-    const paths = createObserverPaths("linux");
-    const isIgnored = paths.compileIgnoredRoots(["/repo/out", "/repo/cache/nested"]);
-
-    expect(
-      [
-        "/repo/out",
-        "/repo/out/file.txt",
-        "/repo/out/deep/file.txt",
-        "/repo/outside/file.txt",
-        "/repo/cache/file.txt",
-        "/repo/cache/nested/file.txt",
-        "/repo/OUT/file.txt",
-        "/repo",
-      ].map(isIgnored),
-    ).toEqual([true, true, true, false, false, true, false, false]);
-  });
-
-  test("preserves Windows case and namespace containment", () => {
-    const paths = createObserverPaths("win32");
-    const roots = ["C:\\Repo\\Out", "\\\\server\\share\\cache", "\\\\?\\C:\\Repo\\generated"];
-    const isIgnored = paths.compileIgnoredRoots(roots);
-
-    expect(
-      [
-        "c:\\repo\\OUT\\deep\\file.txt",
-        "C:\\REPO\\out",
-        "C:\\Repo\\Outside\\file.txt",
-        "D:\\Repo\\Out\\file.txt",
-        "\\\\SERVER\\SHARE\\Cache\\file.txt",
-        "\\\\server\\share\\cache-other\\file.txt",
-        "\\\\?\\c:\\repo\\GENERATED\\file.txt",
-        "C:\\Repo\\generated\\file.txt",
-      ].map(isIgnored),
-    ).toEqual([true, true, false, false, true, false, true, false]);
-  });
-
-  test.each(["linux", "darwin", "win32"] as const)(
-    "agrees with lexical containment for a large %s exclusion set",
+describe("ignored root matching", () => {
+  test.each(["linux", "win32"] as const)(
+    "matches ancestors, exact roots, and sibling boundaries on %s",
     (platform) => {
       const paths = createObserverPaths(platform);
-      const separator = platform === "win32" ? "\\" : "/";
-      const root = platform === "win32" ? "C:\\Repo" : "/repo";
-      const excluded = Array.from(
-        { length: 2_000 },
-        (_, index) => `${root}${separator}output-${index}`,
-      );
-      const candidates = Array.from({ length: 200 }, (_, index) => [
-        `${root}${separator}output-${index * 7}${separator}nested${separator}file.txt`,
-        `${root}${separator}output-${index * 7}-other${separator}file.txt`,
-        `${root}${separator}source${separator}file-${index}.txt`,
-      ]).flat();
-      const isIgnored = paths.compileIgnoredRoots(excluded);
-      const expected: boolean[] = [];
-      for (const candidate of candidates) {
-        expected.push(excluded.some((path) => paths.isInside(path, candidate)));
-      }
+      const root = platform === "win32" ? "C:\\repo" : "/repo";
+      const api = platform === "win32" ? win32 : posix;
+      const ignored = api.join(root, "output");
+      const matcher = paths.createIgnoreMatcher([ignored]);
+      expect(matcher.matches(ignored)).toBe(true);
+      expect(matcher.matches(api.join(ignored, "nested", "file.txt"))).toBe(true);
+      expect(matcher.matches(api.join(root, "output-sibling", "file.txt"))).toBe(false);
+      expect(matcher.matches(root)).toBe(false);
+      expect(matcher.matches(api.join(root, "src", "file.txt"))).toBe(false);
 
-      expect(candidates.map(isIgnored)).toEqual(expected);
-      expect(paths.compileIgnoredRoots([])(root)).toBe(false);
+      expect(matcher.matchesExact(ignored)).toBe(true);
+      expect(matcher.matchesExact(api.join(ignored, "nested"))).toBe(false);
+      expect(matcher.matchesExact(api.join(root, "output-sibling"))).toBe(false);
+
+      if (platform === "win32") {
+        expect(matcher.matches(api.join(ignored, "nested", "file.txt").toUpperCase())).toBe(true);
+        expect(matcher.matchesExact(ignored.toUpperCase())).toBe(true);
+      }
     },
   );
+
+  test("an empty ignore set rejects no paths", () => {
+    const matcher = createObserverPaths("linux").createIgnoreMatcher([]);
+    expect(matcher.matches("/repo/file.txt")).toBe(false);
+    expect(matcher.matchesExact("/repo/file.txt")).toBe(false);
+  });
 });
