@@ -5363,7 +5363,7 @@ export class AgentManager {
     agentId: string,
     config: AgentSessionConfig,
     fallbackTitle: string | null,
-  ): Promise<Pick<StoredAgentRecord, "title" | "goal">> {
+  ): Promise<{ title: string | null; goal?: AgentGoal | null }> {
     const existing = await this.registry?.get(agentId);
     if (existing) {
       return { title: existing.title ?? null, goal: existing.goal };

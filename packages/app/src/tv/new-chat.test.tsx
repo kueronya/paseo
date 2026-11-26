@@ -271,6 +271,7 @@ it("creates a workspace chat with the saved profile's provider options", async (
     profiles,
     isSupported: true,
     saveProfiles: async () => {},
+    mutateProfiles: async (update) => update(profiles),
   });
   act(() =>
     root.render(
