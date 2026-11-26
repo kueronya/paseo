@@ -5,12 +5,17 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { queryClient } from "@/data/query-client";
 import { I18nProvider } from "@/i18n/provider";
+import { installRouteLeavePopStateGuard } from "@/navigation/route-leave-guard";
 import { RootErrorBoundary } from "@/components/root-error-boundary";
 
 export function RootRouter({
   context: routes,
   initialLocation,
 }: Pick<ComponentProps<typeof ExpoRoot>, "context"> & { initialLocation?: string }) {
+  useState(() => {
+    installRouteLeavePopStateGuard();
+    return true;
+  });
   const [generation, setGeneration] = useState(0);
   const reload = useCallback(() => setGeneration((value) => value + 1), []);
 
