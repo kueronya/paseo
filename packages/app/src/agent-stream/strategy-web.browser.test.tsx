@@ -219,7 +219,7 @@ describe("long-turn DOM virtualization", () => {
     expect(selected).toContain("tool-980");
     expect(selected).toContain("tool-981");
 
-    timeline.render(modelFor([...tools, ...createLongTurnTools(25, 1_000)]).segments);
+    timeline.render(modelFor([...tools, ...createLongTurnTools(65, 1_000)]).segments);
     await timeline.settle();
 
     expect(selection.toString()).toBe(selected);
@@ -257,7 +257,7 @@ describe("long-turn DOM virtualization", () => {
     await timeline.settle();
     expect(selection.toString()).toBe("tool-980");
 
-    timeline.render(modelFor([...tools, ...createLongTurnTools(25, 1_000)]).segments);
+    timeline.render(modelFor([...tools, ...createLongTurnTools(65, 1_000)]).segments);
     await timeline.settle();
     expect(selection.toString()).toBe("tool-980");
     expect(selectedRow.isConnected).toBe(true);
@@ -265,7 +265,7 @@ describe("long-turn DOM virtualization", () => {
 
     selection.removeAllRanges();
     await vi.waitFor(() => expect(selectedRow.isConnected).toBe(false));
-    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(60);
+    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(110);
   });
 
   it("bounds 1000 active-turn tools while preserving navigation, find, copy and disclosure state", async () => {
@@ -301,8 +301,8 @@ describe("long-turn DOM virtualization", () => {
       platform: "web",
       isMobileBreakpoint: false,
     });
-    expect(model.segments.historyMounted).toHaveLength(20);
-    expect(model.segments.historyVirtualized).toHaveLength(980);
+    expect(model.segments.historyMounted).toHaveLength(60);
+    expect(model.segments.historyVirtualized).toHaveLength(940);
     const viewportRef = React.createRef<StreamViewportHandle>();
     const expansion = createToolCallExpansion();
     const renderer = (item: StreamItem) => (
@@ -319,7 +319,7 @@ describe("long-turn DOM virtualization", () => {
     });
     await timeline.settle();
     expect(timeline.distanceFromEnd()).toBeLessThanOrEqual(1);
-    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(60);
+    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(110);
     expect(host.querySelector('[data-history-row-id="tool-0"]')).toBeNull();
 
     const find = createFindViewport({
@@ -337,7 +337,7 @@ describe("long-turn DOM virtualization", () => {
     });
     expect(found).toEqual({ occurrence: 0, count: 1 });
     await timeline.settle();
-    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(60);
+    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(110);
     const triggerTop = timeline.rowTop("tool-500");
     act(() => timeline.rowElement("tool-500").querySelector("button")!.click());
     await timeline.settle();
@@ -363,7 +363,7 @@ describe("long-turn DOM virtualization", () => {
       expect(timeline.rowElement("tool-500").textContent).toContain("Collapse"),
     );
     await timeline.settle();
-    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(60);
+    expect(host.querySelectorAll("[data-history-row-id]").length).toBeLessThan(110);
   });
 });
 
