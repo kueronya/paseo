@@ -15,9 +15,13 @@ import {
   isCurrentBranchBase,
   canMergeIntoLocalBase,
   narrowPullRequestState,
+  readSyncRemotes,
+  readUpstreamState,
   type BuildGitActionsInput,
   type GitAction,
   type GitActions,
+  type GitUpstreamState,
+  type SyncRemotes,
 } from "@/git/policy";
 import { deriveMergeCapability } from "@/git/merge-capability";
 import type { CheckoutPrMergeMethod } from "@getpaseo/protocol/messages";
@@ -122,14 +126,16 @@ interface DeriveGitActionsStateArgs {
   baseRef: string | undefined;
 }
 
-interface DerivedGitActionsState {
+const NO_SYNC_REMOTES: SyncRemotes = { hasPullRemote: false, hasPushRemote: false };
+
+interface DerivedGitActionsState extends SyncRemotes {
   actionsDisabled: boolean;
   aheadCount: number;
   behindBaseCount: number;
   aheadOfOrigin: number | null;
   behindOfOrigin: number | null;
   hasPullRequest: boolean;
-  hasRemote: boolean;
+  upstream: GitUpstreamState;
   isPaseoOwnedWorktree: boolean;
   isOnBaseBranch: boolean;
   canMergeLocally: boolean;
@@ -180,7 +186,8 @@ function deriveGitActionsState(args: DeriveGitActionsStateArgs): DerivedGitActio
     actionsDisabled,
     ...extractGitCommitCounts(gitStatus),
     hasPullRequest: Boolean(prStatus?.url),
-    hasRemote: gitStatus?.hasRemote ?? false,
+    ...(gitStatus ? readSyncRemotes(gitStatus) : NO_SYNC_REMOTES),
+    upstream: gitStatus ? readUpstreamState(gitStatus) : "unknown",
     isPaseoOwnedWorktree,
     isOnBaseBranch: isCurrentBranchBase(gitStatus?.currentBranch, baseRef),
     canMergeLocally: canMergeIntoLocalBase(gitStatus?.currentBranch, baseRef),
@@ -695,7 +702,9 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
     aheadOfOrigin,
     behindOfOrigin,
     hasPullRequest,
-    hasRemote,
+    hasPullRemote,
+    hasPushRemote,
+    upstream,
     isPaseoOwnedWorktree,
     isOnBaseBranch,
     canMergeLocally,
@@ -726,7 +735,9 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
       pullRequestIsMerged: prStatus?.isMerged ?? false,
       pullRequestMergeable: prStatus?.mergeable ?? "UNKNOWN",
       mergeCapability: deriveMergeCapability(prStatus?.forgeSpecific, prStatus?.github),
-      hasRemote,
+      hasPullRemote,
+      hasPushRemote,
+      upstream,
       isPaseoOwnedWorktree,
       isOnBaseBranch,
       canMergeLocally,
@@ -841,7 +852,9 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
     };
   }, [
     isGit,
-    hasRemote,
+    hasPullRemote,
+    hasPushRemote,
+    upstream,
     hasPullRequest,
     prStatus?.url,
     prStatus?.state,
