@@ -1160,9 +1160,10 @@ export class AgentManager {
   /** The agent fields a reopen would put in its plugin open request. */
   private async pluginOpenAgentFacts(agentId: string): Promise<SessionOpenAgentFacts> {
     const agent = this.requireAgent(agentId);
+    const { title } = await this.resolveInitialPersistedState(agentId, agent.config, null);
     return {
       workspaceId: agent.workspaceId ?? null,
-      title: await this.resolveInitialPersistedTitle(agentId, agent.config, null),
+      title,
       background: agent.background === true,
       ...agentEntityData(agent),
     };
