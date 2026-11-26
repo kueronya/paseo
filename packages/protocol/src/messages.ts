@@ -60,6 +60,18 @@ import {
   AgentGoalClearResponseSchema,
 } from "./agent-goals.js";
 export { TerminalProfileSchema, type TerminalProfile } from "./terminal-profile.js";
+import { NotificationPreferencesSchema } from "./notification-preferences.js";
+export {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  NotificationEventsPreferencesSchema,
+  NotificationPluginsPreferencesSchema,
+  NotificationPreferencesSchema,
+  normalizeNotificationPreferences,
+  shouldDeliverNotification,
+  type NotificationKind,
+  type NotificationPreferences,
+  type NotificationPreferencesInput,
+} from "./notification-preferences.js";
 import { z } from "zod";
 import { TerminalActivitySchema } from "./terminal-activity.js";
 import { CLIENT_CAPS } from "./client-capabilities.js";
@@ -989,6 +1001,7 @@ export const AgentReviewResultSchema = z.object({
   followUpAt: z.string().optional(),
 });
 export type AgentReviewResult = z.infer<typeof AgentReviewResultSchema>;
+export const WorkspaceAttentionKeysSchema = z.record(z.string(), z.string().nullable());
 export const WorkspaceReviewResultSchema = AgentReviewResultSchema.extend({
   agentId: z.string(),
   title: z.string().nullable(),
@@ -1034,6 +1047,7 @@ export const AgentSnapshotPayloadSchema = z.object({
   attentionReason: z.enum(["finished", "error", "permission"]).nullable().optional(),
   attentionTimestamp: z.string().nullable().optional(),
   reviewResult: AgentReviewResultSchema.optional(),
+  reopenableReviewResultId: z.string().optional(),
   archivedAt: z.string().nullable().optional(),
   providerUnavailable: z.boolean().optional(),
   // Private helper marker, retained for exact-ID snapshots and older wire messages.
@@ -3133,6 +3147,7 @@ export const WorkspaceCreateRequestSchema = z.object({
 
 export const WorkspaceClearAttentionRequestSchema = z.object({
   type: z.literal("workspace.clear_attention.request"),
+  observedAttentionKeys: WorkspaceAttentionKeysSchema.optional(),
   observedResultIds: z.array(z.string()).optional(),
   workspaceId: z.union([z.string(), z.array(z.string())]),
   requestId: z.string(),
@@ -3142,6 +3157,19 @@ export const AgentMarkDoneRequestSchema = z.object({
   type: z.literal("agent.mark_done.request"),
   agentId: z.string(),
   resultId: z.string(),
+  requestId: z.string(),
+});
+
+export const AgentMarkForFollowUpRequestSchema = z.object({
+  type: z.literal("agent.review.mark_for_follow_up.request"),
+  agentId: z.string(),
+  resultId: z.string(),
+  requestId: z.string(),
+});
+
+export const AgentMarkUnreadRequestSchema = z.object({
+  type: z.literal("agent.review.mark_unread.request"),
+  agentId: z.string(),
   requestId: z.string(),
 });
 
@@ -3386,6 +3414,7 @@ export const ListCommandsRequestSchema = z.object({
 export const RegisterPushTokenMessageSchema = z.object({
   type: z.literal("register_push_token"),
   token: z.string(),
+  preferences: NotificationPreferencesSchema.optional(),
 });
 
 export const PushUnregisterRequestSchema = z.object({
@@ -3643,6 +3672,7 @@ export const SessionEventSubscriptionSchema = z.enum([
   "agent.provider_subagents.update",
   "agent.background_work.update",
   "terminal_attention_required",
+  "plugin.notification",
   "status.server_info",
   "status.daemon_config_changed",
   "status.plugin_catalog_changed",
@@ -3878,6 +3908,8 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   CreationSubscribeRequestSchema,
   WorkspaceClearAttentionRequestSchema,
   AgentMarkDoneRequestSchema,
+  AgentMarkForFollowUpRequestSchema,
+  AgentMarkUnreadRequestSchema,
   WorkspaceMarkUnreadRequestSchema,
   FileExplorerRequestSchema,
   FileSubscribeRequestSchema,
@@ -4186,6 +4218,8 @@ export const ServerInfoStatusPayloadSchema = z
         relayConfig: z.boolean().optional(),
         // COMPAT(pushTokenRevocation): added in v0.3.2, remove gate after 2027-02-10.
         pushTokenRevocation: z.boolean().optional(),
+        // COMPAT(pushNotificationPreferences): added in v0.18.0, remove gate after 2027-06-01.
+        pushNotificationPreferences: z.boolean().optional(),
         // COMPAT(plugins): added in v0.3.0, remove gate after 2027-08-07.
         plugins: z.boolean().optional(),
         // COMPAT(pluginManagement): added in v0.4.0, remove gate after 2027-08-14.
@@ -4208,6 +4242,8 @@ export const ServerInfoStatusPayloadSchema = z
         pluginTimelineItems: z.boolean().optional(),
         // COMPAT(pluginSubscriptions): added in v0.15.0, remove gate after 2027-05-02.
         pluginSubscriptions: z.boolean().optional(),
+        // COMPAT(pluginNotifications): added in v0.18.0, remove gate after 2027-06-01.
+        pluginNotifications: z.boolean().optional(),
         // COMPAT(skillManagement): added in v0.4.0, remove gate after 2027-08-16.
         skillManagement: z.boolean().optional(),
         // COMPAT(idleRuntimeCleanupSetting): added in v0.13.0, remove gate after 2027-04-26.
@@ -4690,6 +4726,7 @@ export const WorkspaceDescriptorPayloadSchema = z
     background: z.boolean().optional(),
     archivingAt: z.string().nullable().optional().default(null),
     status: WorkspaceStateBucketSchema,
+    attentionKeys: WorkspaceAttentionKeysSchema.optional(),
     reviewResults: z.array(WorkspaceReviewResultSchema).optional(),
     // Best-effort workspace status entry timestamp. Old daemons omit the
     // field; old clients treat missing and null equivalently. The transform
@@ -5695,6 +5732,22 @@ export const WorkspaceClearAttentionResponseSchema = z.object({
 
 export const AgentMarkDoneResponseSchema = z.object({
   type: z.literal("agent.mark_done.response"),
+  payload: z.object({
+    requestId: z.string(),
+    error: z.string().nullable(),
+  }),
+});
+
+export const AgentMarkForFollowUpResponseSchema = z.object({
+  type: z.literal("agent.review.mark_for_follow_up.response"),
+  payload: z.object({
+    requestId: z.string(),
+    error: z.string().nullable(),
+  }),
+});
+
+export const AgentMarkUnreadResponseSchema = z.object({
+  type: z.literal("agent.review.mark_unread.response"),
   payload: z.object({
     requestId: z.string(),
     error: z.string().nullable(),
@@ -7533,6 +7586,41 @@ export const TerminalAttentionRequiredSchema = z.object({
   }),
 });
 
+export const PluginNotificationOpenTargetSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("agent"),
+    agentId: z.string(),
+  }),
+  z.object({
+    type: z.literal("workspace"),
+    workspaceId: z.string(),
+  }),
+  z.object({
+    type: z.literal("screen"),
+    screenId: z.string(),
+    params: z.record(z.string(), z.string()).optional(),
+  }),
+]);
+
+export type PluginNotificationOpenTarget = z.infer<typeof PluginNotificationOpenTargetSchema>;
+
+export const PluginNotificationMessageSchema = z.object({
+  type: z.literal("plugin.notification"),
+  payload: z.object({
+    subscriptionId: z.string().optional(),
+    serverId: z.string().optional(),
+    pluginId: z.string(),
+    notificationId: z.string(),
+    title: z.string(),
+    body: z.string(),
+    open: PluginNotificationOpenTargetSchema.optional(),
+    data: z.record(z.string(), JsonWireValueSchema).optional(),
+    shouldNotify: z.boolean(),
+  }),
+});
+
+export type PluginNotificationMessage = z.infer<typeof PluginNotificationMessageSchema>;
+
 export const DaemonUpdateResponseSchema = z.object({
   type: z.literal("daemon.update.response"),
   payload: z.object({
@@ -8015,6 +8103,8 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CreationSubscribeResponseSchema,
   WorkspaceClearAttentionResponseSchema,
   AgentMarkDoneResponseSchema,
+  AgentMarkForFollowUpResponseSchema,
+  AgentMarkUnreadResponseSchema,
   WorkspaceMarkUnreadResponseSchema,
   SendAgentMessageResponseMessageSchema,
   SetVoiceModeResponseMessageSchema,
@@ -8138,6 +8228,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CaptureTerminalResponseSchema,
   TerminalStreamExitSchema,
   TerminalAttentionRequiredSchema,
+  PluginNotificationMessageSchema,
   ChatCreateResponseSchema,
   ChatListResponseSchema,
   ChatInspectResponseSchema,

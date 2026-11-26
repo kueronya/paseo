@@ -106,7 +106,7 @@ import { toWireDaemonConfig, type DaemonConfigStore } from "./daemon-config-stor
 import { releaseWorkspaceServicePortPlan } from "./workspace-service-port-registry.js";
 import { getErrorMessage, getErrorMessageOr } from "@getpaseo/protocol/error-utils";
 import { getAgentStatusPriority, getAttentionKey } from "@getpaseo/protocol/agent-state-bucket";
-import { getParentAgentIdFromLabels } from "@getpaseo/protocol/agent-labels";
+import { getParentAddressFromLabels } from "@getpaseo/protocol/agent-labels";
 import { applyRecordPatch } from "./record-patch.js";
 import type { WorkspaceGitRuntimeSnapshot, WorkspaceGitService } from "./workspace-git-service.js";
 import type { ProjectUpdate } from "./workspace-reconciliation-service.js";
@@ -153,7 +153,11 @@ import {
   setAgentModeCommand,
   updateAgentCommand,
 } from "./agent/lifecycle-command.js";
-import { buildStoredAgentPayload, toAgentPayload } from "./agent/agent-projections.js";
+import {
+  buildStoredAgentPayload,
+  hasClearableAttention,
+  toAgentPayload,
+} from "./agent/agent-projections.js";
 import {
   assertPluginTimelineDataSize,
   assertPluginTimelineKind,
@@ -763,6 +767,16 @@ interface ClientActivity {
   appVisibilityChangedAt: Date;
 }
 
+function resolveAgentSubscriptionSnapshotIds(
+  synced: { snapshotAgentIds: Iterable<string> } | null,
+  payload: { entries: ReadonlyArray<{ agent: { id: string } }>; pageInfo: { hasMore: boolean } },
+  request: { page?: { cursor?: string } },
+): Iterable<string> | null {
+  if (synced) return synced.snapshotAgentIds;
+  if (payload.pageInfo.hasMore || Boolean(request.page?.cursor)) return null;
+  return payload.entries.map((entry) => entry.agent.id);
+}
+
 export class Session {
   private readonly connectedHostSession: ConnectedHostSession | null;
   private routed = false;
@@ -803,6 +817,7 @@ export class Session {
       ),
   );
   private readonly browserToolsBroker: SessionOptions["browserToolsBroker"];
+  private readonly serverId?: string;
   private readonly clientId: string;
   private readonly authorization: SessionAuthorization;
   private appVersion: string | null;
@@ -858,6 +873,7 @@ export class Session {
   private unsubscribeProjectMutations: (() => void) | null = null;
   private unsubscribePluginChanges: (() => void) | null = null;
   private unsubscribeWorkspaceMutations: (() => void) | null = null;
+  private unsubscribeBeforeWorkspacePublish: (() => void) | null = null;
   private registryMutationQueue: Promise<void> = Promise.resolve();
   private projectUpdateQueue: Promise<void> = Promise.resolve();
   private isCleanedUp = false;
@@ -985,6 +1001,7 @@ export class Session {
       getWebSocketRuntimeMetrics,
     } = options;
     this.browserToolsBroker = options.browserToolsBroker;
+    this.serverId = serverId;
     this.clientId = clientId;
     this.authorization = new SessionAuthorization(permissions);
 
@@ -1082,6 +1099,8 @@ export class Session {
       unarchiveWorkspace: async (workspace) => {
         await this.workspaceProvisioning.ensureWorkspaceRecordUnarchived(workspace);
       },
+      waitForDeferredPublication: (workspaceId) =>
+        this.workspaceRegistry.waitForDeferredPublication?.(workspaceId) ?? Promise.resolve(false),
       isCheckoutUntrusted: (checkoutPath) =>
         isCheckoutUntrusted(this.workspaceRegistry, checkoutPath),
       syncCheckoutWorktreeManager: async ({
@@ -1285,6 +1304,7 @@ export class Session {
       getClientBufferedAmount: (source) => this.getTransportBufferedAmount(source),
     });
     this.agentDirectory = new AgentDirectory({
+      serverId,
       manager: this.agentManager,
       storage: this.agentStorage,
       workspaces: this.workspaceRegistry,
@@ -1395,6 +1415,7 @@ export class Session {
       getGlobalServicePorts: () => this.daemonConfigStore.readServicePorts(),
     });
     this.workspaceDirectory = new WorkspaceDirectory({
+      serverId,
       getArchivingAt: (workspaceId) => this.workspaceArchiveOperations.getArchivingAt(workspaceId),
       logger: this.sessionLogger,
       projectRegistry: this.projectRegistry,
@@ -1753,6 +1774,7 @@ export class Session {
     workspace: PersistedWorkspaceRecord,
   ): Promise<void> {
     try {
+      await this.agentUpdates.flushPendingUpdates();
       await this.syncWorkspaceGitObserverForWorkspace(workspace);
       if (workspace.kind !== "directory" && this.wantsEvent("checkout_status_update")) {
         // Recovery can refresh Git before this session starts observing again.
@@ -1963,6 +1985,10 @@ export class Session {
         this.workspaceRegistry.subscribeToMutations?.((mutation) =>
           this.enqueueRegistryMutation(() => this.handleWorkspaceMutation(mutation)),
         ) ?? null;
+      this.unsubscribeBeforeWorkspacePublish ??=
+        this.workspaceRegistry.subscribeBeforePublish?.(() =>
+          this.agentUpdates.flushPendingUpdates(),
+        ) ?? null;
       this.unsubscribeTerminalWorkspaceContributionEvents ??=
         this.terminalManager?.subscribeTerminalWorkspaceContributionChanged((event) => {
           void this.emitWorkspaceUpdateForTerminalContribution(event).catch((error) =>
@@ -1977,6 +2003,8 @@ export class Session {
       this.unsubscribeProjectMutations = null;
       this.unsubscribeWorkspaceMutations?.();
       this.unsubscribeWorkspaceMutations = null;
+      this.unsubscribeBeforeWorkspacePublish?.();
+      this.unsubscribeBeforeWorkspacePublish = null;
       this.unsubscribeTerminalWorkspaceContributionEvents?.();
       this.unsubscribeTerminalWorkspaceContributionEvents = null;
     }
@@ -2025,6 +2053,7 @@ export class Session {
       if (this.isCleanedUp) {
         return;
       }
+      await this.agentUpdates.flushPendingUpdates();
       await this.emitWorkspaceUpdatesForWorkspaceIds(
         [mutation.workspaceId],
         mutation.expectsInitialAgent ? { optimisticStatus: "running" } : undefined,
@@ -2084,7 +2113,11 @@ export class Session {
         return;
       }
       const projectWorkspaceIds = (await this.workspaceRegistry.listActive())
-        .filter((workspace) => workspace.projectId === mutation.projectId)
+        .filter(
+          (workspace) =>
+            workspace.projectId === mutation.projectId &&
+            !this.workspaceRegistry.isBroadcastDeferred?.(workspace.workspaceId),
+        )
         .map((workspace) => workspace.workspaceId);
 
       if (mutation.kind === "remove") {
@@ -3680,7 +3713,9 @@ export class Session {
       case "workspace.archive.undo.request":
         return this.handleWorkspaceArchiveUndoRequest(msg);
       case "agent.mark_done.request":
-        return this.handleAgentMarkDone(msg);
+      case "agent.review.mark_for_follow_up.request":
+      case "agent.review.mark_unread.request":
+        return this.handleAgentReviewAction(msg);
       case "workspace.clear_attention.request":
         return this.handleWorkspaceClearAttentionRequest(msg);
       case "workspace.mark_unread.request":
@@ -3773,7 +3808,7 @@ export class Session {
         await this.handleListCommandsRequest(msg);
         return;
       case "register_push_token":
-        this.handleRegisterPushToken(msg.token);
+        this.handleRegisterPushToken(msg.token, msg.preferences);
         return;
       case "push.unregister.request":
         this.pushNotifications.revoke(msg.token);
@@ -5649,6 +5684,9 @@ export class Session {
     const agentIds = Array.isArray(agentId) ? agentId : [agentId];
 
     try {
+      if (Array.isArray(agentId) && expectedAttentionKey != null) {
+        throw new Error("An expected attention key applies to a single agent");
+      }
       for (const id of agentIds) {
         if (!this.agentManager.getAgent(id) && !(await this.agentStorage.get(id))) {
           throw new Error(`Agent not found: ${id}`);
@@ -5728,9 +5766,12 @@ export class Session {
   /**
    * Handle push token registration
    */
-  private handleRegisterPushToken(token: string): void {
+  private handleRegisterPushToken(
+    token: string,
+    preferences?: Parameters<PushNotifications["renew"]>[1],
+  ): void {
     this.currentClientMetadata().pushToken = token;
-    this.pushNotifications.renew(token);
+    this.pushNotifications.renew(token, preferences);
     this.sessionLogger.info("Registered push token");
   }
 
@@ -6122,11 +6163,12 @@ export class Session {
         return null;
       }
 
-      const parentAgentId = getParentAgentIdFromLabels(source.labels);
-      if (!parentAgentId) {
+      const serverId = this.serverId ?? "";
+      const parent = getParentAddressFromLabels(source.labels, serverId);
+      if (!parent || parent.serverId !== serverId) {
         return source.workspaceId ?? null;
       }
-      currentAgentId = parentAgentId;
+      currentAgentId = parent.agentId;
     }
   }
 
@@ -6626,6 +6668,7 @@ export class Session {
         const shouldEmit = shouldEmitPendingBootstrapUpdate({
           snapshot: snapshot ?? null,
           update: {
+            attentionKeys: payload.workspace.attentionKeys,
             reviewResults: payload.workspace.reviewResults,
             status: payload.workspace.status,
             statusEnteredAt: payload.workspace.statusEnteredAt ?? null,
@@ -6838,7 +6881,11 @@ export class Session {
     workspaceIds: Iterable<string>,
     options?: WorkspaceUpdateOptions,
   ): Promise<void> {
-    const uniqueWorkspaceIds = new Set(workspaceIds);
+    const uniqueWorkspaceIds = new Set<string>();
+    for (const workspaceId of workspaceIds) {
+      if (this.workspaceRegistry.isBroadcastDeferred?.(workspaceId)) continue;
+      uniqueWorkspaceIds.add(workspaceId);
+    }
     if (uniqueWorkspaceIds.size === 0) return;
     for (const subscription of this.workspaceUpdatesSubscriptions.values()) {
       await this.enqueueWorkspaceUpdates(uniqueWorkspaceIds, subscription, options);
@@ -7051,9 +7098,13 @@ export class Session {
         this.refreshObservationProducers();
       }
 
-      const payload = request.sync
+      const synced = request.sync
         ? await this.readAgentDirectorySync(request, backgroundVisibility)
+        : null;
+      const payload = synced
+        ? synced.payload
         : await this.listFetchAgentsEntries(request, backgroundVisibility);
+      const snapshotAgentIds = resolveAgentSubscriptionSnapshotIds(synced, payload, request);
       const snapshotUpdatedAtByAgentId = new Map<string, number>();
       for (const entry of payload.entries) {
         const parsedUpdatedAt = Date.parse(entry.agent.updatedAt);
@@ -7072,7 +7123,10 @@ export class Session {
       });
 
       if (subscriptionId) {
-        this.agentUpdates.flushBootstrapped(owner!.id, { snapshotUpdatedAtByAgentId });
+        this.agentUpdates.flushBootstrapped(owner!.id, {
+          snapshotUpdatedAtByAgentId,
+          snapshotAgentIds,
+        });
       }
     } catch (error) {
       if (subscriptionId) {
@@ -7483,12 +7537,24 @@ export class Session {
       request.sync ?? {},
       backgroundVisibility,
     );
+    const snapshotAgentIds = (
+      await Promise.all(
+        snapshot.entries.map(async (entry) =>
+          (await this.agentDirectory.includes(entry.agent, backgroundVisibility))
+            ? entry.agent.id
+            : null,
+        ),
+      )
+    ).filter((id): id is string => id !== null);
     const entries = await Promise.all(
       result.entries.map(async (entry) =>
         (await this.agentDirectory.includes(entry.agent, backgroundVisibility)) ? entry : null,
       ),
     );
-    return { ...result, entries: entries.filter((entry) => entry !== null) };
+    return {
+      payload: { ...result, entries: entries.filter((entry) => entry !== null) },
+      snapshotAgentIds,
+    };
   }
 
   private async readWorkspaceDirectorySync(
@@ -7525,6 +7591,7 @@ export class Session {
     for (const entry of entries) {
       const parsedActivity = entry.activityAt ? Date.parse(entry.activityAt) : null;
       snapshotByWorkspaceId.set(entry.id, {
+        attentionKeys: entry.attentionKeys,
         reviewResults: entry.reviewResults,
         status: entry.status,
         statusEnteredAt: entry.statusEnteredAt ?? null,
@@ -8544,7 +8611,7 @@ export class Session {
   private async handleWorkspaceClearAttentionRequest(
     request: Extract<SessionInboundMessage, { type: "workspace.clear_attention.request" }>,
   ): Promise<void> {
-    const { requestId, workspaceId } = request;
+    const { requestId, workspaceId, observedAttentionKeys, observedResultIds } = request;
     const requestedWorkspaceIds = Array.isArray(workspaceId) ? workspaceId : [workspaceId];
     let agents: AgentSnapshotPayload[];
     try {
@@ -8591,20 +8658,25 @@ export class Session {
         // Clearing attention is scoped to the workspace that OWNS the agent, by
         // workspaceId — never by comparing cwd strings. A sibling workspace
         // sharing the same directory keeps its own agents' attention.
+        // Attention keys already identify the observed result. The workspace's
+        // review list can omit a child whose attention key is still present.
         const clearableAgents = agents.filter(
           (agent) =>
             !agent.archivedAt &&
             agent.workspaceId === workspace.workspaceId &&
-            agent.requiresAttention &&
-            !agent.pendingPermissions?.length &&
-            agent.attentionReason !== "permission" &&
-            (!agent.reviewResult ||
-              !request.observedResultIds ||
-              request.observedResultIds.includes(agent.reviewResult.id)),
+            hasClearableAttention(agent) &&
+            (observedAttentionKeys ||
+              !agent.reviewResult ||
+              !observedResultIds ||
+              observedResultIds.includes(agent.reviewResult.id)),
         );
 
         for (const agent of clearableAgents) {
-          if (await this.agentManager.clearAgentAttention(agent.id, getAttentionKey(agent))) {
+          if (observedAttentionKeys && !Object.hasOwn(observedAttentionKeys, agent.id)) continue;
+          const expectedKey = observedAttentionKeys
+            ? observedAttentionKeys[agent.id]
+            : getAttentionKey(agent);
+          if (await this.agentManager.clearAgentAttention(agent.id, expectedKey)) {
             clearedAgentIds.push(agent.id);
           }
         }
@@ -8652,21 +8724,44 @@ export class Session {
     });
   }
 
-  private async handleAgentMarkDone(
-    request: Extract<SessionInboundMessage, { type: "agent.mark_done.request" }>,
+  private async handleAgentReviewAction(
+    request: Extract<
+      SessionInboundMessage,
+      {
+        type:
+          | "agent.mark_done.request"
+          | "agent.review.mark_for_follow_up.request"
+          | "agent.review.mark_unread.request";
+      }
+    >,
   ): Promise<void> {
-    const { agentId, resultId, requestId } = request;
+    const { agentId, requestId } = request;
     let error: string | null = null;
     try {
       const agent = this.agentManager.getAgent(agentId) ?? (await this.agentStorage.get(agentId));
       if (!agent || agent.internal || !this.isProviderVisibleToClient(agent.provider)) {
         throw new Error(`Agent not found: ${agentId}`);
       }
-      await this.agentManager.markAgentDone(agentId, resultId);
+      switch (request.type) {
+        case "agent.mark_done.request":
+          await this.agentManager.markAgentDone(agentId, request.resultId);
+          break;
+        case "agent.review.mark_for_follow_up.request":
+          await this.agentManager.markAgentForFollowUp(agentId, request.resultId);
+          break;
+        case "agent.review.mark_unread.request":
+          await this.agentManager.markAgentUnread(agentId);
+          break;
+      }
     } catch (cause) {
       error = getErrorMessage(cause);
     }
-    this.emit({ type: "agent.mark_done.response", payload: { requestId, error } });
+    const responseTypes = {
+      "agent.mark_done.request": "agent.mark_done.response",
+      "agent.review.mark_for_follow_up.request": "agent.review.mark_for_follow_up.response",
+      "agent.review.mark_unread.request": "agent.review.mark_unread.response",
+    } as const;
+    this.emit({ type: responseTypes[request.type], payload: { requestId, error } });
   }
 
   private async handleWorkspaceMarkUnreadRequest(
@@ -8691,7 +8786,9 @@ export class Session {
       const candidates = agents
         .filter((agent) => !agent.archivedAt && !agent.background)
         .filter((agent) => agent.workspaceId === workspace.workspaceId)
-        .filter((agent) => resolveWorkspaceRootAgent(agent, agentsById)?.id === agent.id)
+        .filter(
+          (agent) => resolveWorkspaceRootAgent(agent, agentsById, this.serverId)?.id === agent.id,
+        )
         .filter(
           (agent) =>
             agent.status === "idle" || agent.status === "closed" || agent.status === "error",
@@ -9645,7 +9742,8 @@ export class Session {
   ): void {
     if (
       message.type !== "agent_attention_required" &&
-      message.type !== "terminal_attention_required"
+      message.type !== "terminal_attention_required" &&
+      message.type !== "plugin.notification"
     ) {
       subscription.owner.emit(message);
       return;
@@ -9654,11 +9752,13 @@ export class Session {
       message.payload.shouldNotify &&
       subscription.notifications &&
       !notified.has(subscription.owner.source);
-    subscription.owner.emit(
-      message.type === "agent_attention_required"
-        ? { ...message, payload: { ...message.payload, shouldNotify } }
-        : { ...message, payload: { ...message.payload, shouldNotify } },
-    );
+    if (message.type === "agent_attention_required") {
+      subscription.owner.emit({ ...message, payload: { ...message.payload, shouldNotify } });
+    } else if (message.type === "terminal_attention_required") {
+      subscription.owner.emit({ ...message, payload: { ...message.payload, shouldNotify } });
+    } else {
+      subscription.owner.emit({ ...message, payload: { ...message.payload, shouldNotify } });
+    }
     if (shouldNotify) notified.add(subscription.owner.source);
   }
 
@@ -9821,6 +9921,8 @@ export class Session {
     this.unsubscribePluginChanges = null;
     this.unsubscribeWorkspaceMutations?.();
     this.unsubscribeWorkspaceMutations = null;
+    this.unsubscribeBeforeWorkspacePublish?.();
+    this.unsubscribeBeforeWorkspacePublish = null;
     this.agentUpdates.dispose();
     await this.hubExecutionController?.cleanup();
     if (this.unsubscribeTerminalWorkspaceContributionEvents) {
@@ -9888,6 +9990,23 @@ function isValidGitHubRepoSegment(value: string): boolean {
   return /^[A-Za-z0-9._-]+$/u.test(value);
 }
 
+function statusEventCategory(
+  status: Extract<SessionOutboundMessage, { type: "status" }>["payload"]["status"],
+): SessionEventSubscription | null {
+  switch (status) {
+    case "server_info":
+      return "status.server_info";
+    case "daemon_config_changed":
+      return "status.daemon_config_changed";
+    case "plugin_catalog_changed":
+      return "status.plugin_catalog_changed";
+    case "plugin_settings_changed":
+      return "status.plugin_settings_changed";
+    default:
+      return null;
+  }
+}
+
 function sessionEventCategory(message: SessionOutboundMessage): SessionEventSubscription | null {
   switch (message.type) {
     case "project.update":
@@ -9901,23 +10020,13 @@ function sessionEventCategory(message: SessionOutboundMessage): SessionEventSubs
     case "agent.provider_subagents.update":
     case "agent.background_work.update":
     case "terminal_attention_required":
+    case "plugin.notification":
     case "activity_log":
     case "hub.execution.agent.update":
     case "hub.execution.agent.stream":
       return message.type;
     case "status":
-      switch (message.payload.status) {
-        case "server_info":
-          return "status.server_info";
-        case "daemon_config_changed":
-          return "status.daemon_config_changed";
-        case "plugin_catalog_changed":
-          return "status.plugin_catalog_changed";
-        case "plugin_settings_changed":
-          return "status.plugin_settings_changed";
-        default:
-          return null;
-      }
+      return statusEventCategory(message.payload.status);
     default:
       return null;
   }
@@ -9940,6 +10049,7 @@ function legacyWantsEvent(
       return capabilities.has(CLIENT_CAPS.providerSubagents);
     // Old apps parse outbound messages strictly and do not know this type.
     case "agent.background_work.update":
+    case "plugin.notification":
       return false;
     default:
       return true;

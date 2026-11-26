@@ -14,6 +14,7 @@ import {
   AgentStatusSchema,
 } from "../messages.js";
 import { toStoredAgentRecord } from "./agent-projections.js";
+import { ARCHIVED_AGENT_ATTENTION } from "./agent-archive.js";
 import type { ManagedAgent } from "./agent-manager.js";
 import type { AgentSessionConfig } from "./agent-sdk-types.js";
 import { AgentOwnerSchema, daemonExecutionKey, type DaemonAgentOwner } from "./agent-owner.js";
@@ -88,6 +89,8 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   sessionMetrics: z.array(AgentMetricSchema).optional(),
   lastError: z.string().nullable().optional(),
   reviewResult: AgentReviewResultSchema.nullable().optional(),
+  reopenableReviewResultId: z.string().optional(),
+  lastMarkedDoneResultId: z.string().optional(),
   requiresAttention: z.boolean().optional(),
   attentionReason: z.enum(["finished", "error", "permission"]).nullable().optional(),
   attentionTimestamp: z.string().nullable().optional(),
@@ -120,6 +123,12 @@ export type StoredAgentRecord = Omit<
   config?: Omit<RawStoredAgentConfig, "featureValues"> | null;
 };
 
+export interface AgentSnapshotWriteOptions {
+  title?: string | null;
+  internal?: boolean;
+  markedDoneResultId?: string;
+}
+
 // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01.
 function foldLegacyRecordFields(record: RawStoredAgentRecord): StoredAgentRecord {
   const { features, config, controls, reviewResult, ...rest } = record;
@@ -134,6 +143,7 @@ function foldLegacyRecordFields(record: RawStoredAgentRecord): StoredAgentRecord
     ...rest,
     reviewResult:
       reviewResult ?? (legacyFinish ? { id: `legacy-${record.id}-${legacyFinish}` } : undefined),
+    ...(record.archivedAt ? ARCHIVED_AGENT_ATTENTION : {}),
     ...(config ? { config: foldFeatureValues(config) } : { config }),
     ...((controls ?? features) ? { controls: controls ?? controlsFromFeatures(features) } : {}),
   };
@@ -427,27 +437,28 @@ export class AgentStorage {
     await Promise.all(Array.from(this.removalListeners, (listener) => listener(agentId)));
   }
 
-  async applySnapshot(
-    agent: ManagedAgent,
-    options?: { title?: string | null; internal?: boolean },
-  ): Promise<void> {
+  async applySnapshot(agent: ManagedAgent, options?: AgentSnapshotWriteOptions): Promise<void> {
     await this.load();
+    const { title, internal, markedDoneResultId } = options ?? {};
     const hasTitleOverride =
       options !== undefined && Object.prototype.hasOwnProperty.call(options, "title");
     const hasInternalOverride =
       options !== undefined && Object.prototype.hasOwnProperty.call(options, "internal");
     await this.queueRecordMutation(agent.id, (existing) => {
       const record = toStoredAgentRecord(agent, {
-        title: hasTitleOverride ? (options?.title ?? null) : (existing?.title ?? null),
+        title: hasTitleOverride ? (title ?? null) : (existing?.title ?? null),
         createdAt: existing?.createdAt,
-        internal: hasInternalOverride ? options?.internal : (agent.internal ?? existing?.internal),
+        internal: hasInternalOverride ? internal : (agent.internal ?? existing?.internal),
       });
+      // Save the receipt with the result change so a retry after reconnect or restart is safe.
+      record.lastMarkedDoneResultId = markedDoneResultId ?? existing?.lastMarkedDoneResultId;
 
       // Preserve soft-delete/archive status across snapshot flushes. The
       // projection runs inside the per-agent write queue so it cannot commit a
       // stale pre-archive record after the archive mutation.
       if (existing && existing.archivedAt !== undefined) {
         record.archivedAt = existing.archivedAt;
+        if (existing.archivedAt) Object.assign(record, ARCHIVED_AGENT_ATTENTION);
       }
       // Background is fixed at creation; a runtime opened without it cannot clear it.
       if (existing?.background) record.background = true;

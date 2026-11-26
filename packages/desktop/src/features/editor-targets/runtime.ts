@@ -3,6 +3,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { access, readFile, readdir, stat } from "node:fs/promises";
 import os from "node:os";
 import path, { posix, win32 } from "node:path";
+import { stripAppImageRuntimeEnv } from "@getpaseo/server/process";
 import { app, shell } from "electron";
 
 import type {
@@ -92,11 +93,15 @@ async function firstExistingPath(
   return null;
 }
 
-function createExternalProcessEnv(baseEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+function createExternalProcessEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): NodeJS.ProcessEnv {
   const env = { ...baseEnv };
   for (const key of RUNTIME_CONTROL_ENV_KEYS) {
     delete env[key];
   }
+  stripAppImageRuntimeEnv(env, { platform });
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) {
       delete env[key];
@@ -242,7 +247,7 @@ export function createEditorTargetRuntime(
         try {
           child = spawn(launchCommand, launchArgs, {
             detached: true,
-            env: createExternalProcessEnv(env),
+            env: createExternalProcessEnv(env, platform),
             shell: commandScript,
             stdio: "ignore",
           });

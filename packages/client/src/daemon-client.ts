@@ -35,6 +35,7 @@ import type { SessionEventSubscription } from "@getpaseo/protocol/messages";
 import type { LocalSpeechModel } from "@getpaseo/protocol/speech/rpc-schemas";
 import { CLIENT_CAPS, type ClientCapability } from "@getpaseo/protocol/client-capabilities";
 import type { AgentAttentionNotificationPayload } from "@getpaseo/protocol/agent-attention-notification";
+import type { NotificationPreferences } from "@getpaseo/protocol/notification-preferences";
 import { MAX_WEBSOCKET_MESSAGE_BYTES } from "@getpaseo/protocol/websocket-message-limit";
 import {
   AgentCreateFailedStatusPayloadSchema,
@@ -904,6 +905,10 @@ type FetchWorkspacesPayload = Extract<
   { type: "fetch_workspaces_response" }
 >["payload"];
 type FetchWorkspacesRequest = Extract<SessionInboundMessage, { type: "fetch_workspaces_request" }>;
+type WorkspaceAttentionObservation = Pick<
+  Extract<SessionInboundMessage, { type: "workspace.clear_attention.request" }>,
+  "observedAttentionKeys" | "observedResultIds"
+>;
 export type FetchWorkspacesOptions = Omit<FetchWorkspacesRequest, "type" | "requestId"> & {
   signal?: AbortSignal;
   requestId?: string;
@@ -2517,10 +2522,16 @@ export class DaemonClient {
     }
   }
 
+  // An attention key identifies one agent's notification, so it only pairs with a single id.
+  clearAgentAttention(agentId: string, expectedAttentionKey?: string | null): Promise<void>;
+  clearAgentAttention(agentIds: string[]): Promise<void>;
   async clearAgentAttention(
     agentId: string | string[],
     expectedAttentionKey?: string | null,
   ): Promise<void> {
+    if (Array.isArray(agentId) && expectedAttentionKey != null) {
+      throw new Error("An expected attention key applies to a single agent");
+    }
     const requestId = this.createRequestId();
     const message = SessionInboundMessageSchema.parse({
       type: "clear_agent_attention",
@@ -2546,12 +2557,12 @@ export class DaemonClient {
 
   async clearWorkspaceAttention(
     workspaceId: string | string[],
-    observedResultIds?: string[],
+    observed?: WorkspaceAttentionObservation | string[],
   ): Promise<void> {
     const requestId = this.createRequestId();
     const message = SessionInboundMessageSchema.parse({
       type: "workspace.clear_attention.request",
-      observedResultIds,
+      ...(Array.isArray(observed) ? { observedResultIds: observed } : observed),
       workspaceId,
       requestId,
     });
@@ -2578,6 +2589,24 @@ export class DaemonClient {
     const response = await this.sendNamespacedCorrelatedSessionRequest<"agent.mark_done.response">({
       message: { type: "agent.mark_done.request", agentId, resultId },
     });
+    if (response.error) throw new Error(response.error);
+  }
+
+  async markAgentForFollowUp(agentId: string, resultId: string): Promise<void> {
+    const response =
+      await this.sendNamespacedCorrelatedSessionRequest<"agent.review.mark_for_follow_up.response">(
+        {
+          message: { type: "agent.review.mark_for_follow_up.request", agentId, resultId },
+        },
+      );
+    if (response.error) throw new Error(response.error);
+  }
+
+  async markAgentUnread(agentId: string): Promise<void> {
+    const response =
+      await this.sendNamespacedCorrelatedSessionRequest<"agent.review.mark_unread.response">({
+        message: { type: "agent.review.mark_unread.request", agentId },
+      });
     if (response.error) throw new Error(response.error);
   }
 
@@ -2614,10 +2643,11 @@ export class DaemonClient {
     });
   }
 
-  registerPushToken(token: string): void {
+  registerPushToken(token: string, preferences?: NotificationPreferences): void {
     this.sendSessionMessage({
       type: "register_push_token",
       token,
+      ...(preferences !== undefined ? { preferences } : {}),
     });
   }
 

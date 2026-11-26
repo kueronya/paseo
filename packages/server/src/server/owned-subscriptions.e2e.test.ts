@@ -1,5 +1,6 @@
 import { MockLoadTestAgentClient } from "./agent/providers/mock-load-test-agent.js";
 import { createPaseoApi } from "@getpaseo/client";
+import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import type { AgentManager } from "./agent/agent-manager.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -166,6 +167,7 @@ test("combined filtered agent lists create independent server-owned observations
       provider: "codex",
       cwd: daemon.staticDir,
       title: "Before",
+      labels: { role: "orchestrator" },
     });
     peer = await SubscriptionPeer.connect(daemon.port, "independent-agent-views");
     await peer.request({ type: "fetch_agents_request", requestId: "all", subscribe: {} });
@@ -185,7 +187,7 @@ test("combined filtered agent lists create independent server-owned observations
     expect(typeof all.subscriptionId).toBe("string");
     expect(typeof filtered.subscriptionId).toBe("string");
     expect(all.subscriptionId).not.toBe(filtered.subscriptionId);
-    await admin.updateAgent(agent.id, { name: "After" });
+    await admin.updateAgent(agent.id, { name: "After", labels: { role: "worker" } });
     await expect
       .poll(
         () =>
@@ -1807,6 +1809,140 @@ test("permission outcomes and domain observations keep independent source owners
     }
   } finally {
     await Promise.all(clients.map((client) => client.close()));
+    await daemon.close();
+  }
+});
+
+test("mark as read only acknowledges the chat notifications in the observed workspace", async () => {
+  const daemon = await createTestPaseoDaemon({ mcpEnabled: false });
+  const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+  try {
+    await client.connect();
+    const first = await client.createAgent({ provider: "codex", cwd: daemon.staticDir });
+    const workspaceId = (await client.fetchAgent(first.id))!.agent.workspaceId!;
+    const second = await client.createAgent({
+      provider: "codex",
+      workspaceId,
+      cwd: daemon.staticDir,
+    });
+    const backgroundParent = await client.createAgent({
+      provider: "codex",
+      workspaceId,
+      cwd: daemon.staticDir,
+      background: true,
+    });
+    const child = await client.createAgent({
+      provider: "codex",
+      workspaceId,
+      cwd: daemon.staticDir,
+      labels: { [PARENT_AGENT_ID_LABEL]: backgroundParent.id },
+    });
+    await client.sendMessage(first.id, "Reply with OK.");
+    await client.waitForFinish(first.id, 5000);
+    await client.sendMessage(child.id, "Reply with OK.");
+    await client.waitForFinish(child.id, 5000);
+    const observed = (await client.fetchWorkspaces()).entries.find((ws) => ws.id === workspaceId)!;
+    expect(observed.status).toBe("attention");
+    expect(observed.attentionKeys).toHaveProperty(child.id);
+    expect(observed.reviewResults?.map((result) => result.agentId)).toEqual([first.id]);
+
+    await client.sendMessage(second.id, "Emit a turn failure");
+    await client.waitForFinish(second.id, 5000);
+    await client.clearWorkspaceAttention(workspaceId, {
+      observedAttentionKeys: observed.attentionKeys,
+      observedResultIds: observed.reviewResults?.map((result) => result.id),
+    });
+    expect((await client.fetchAgent(first.id))?.agent.requiresAttention).toBe(false);
+    expect((await client.fetchAgent(child.id))?.agent.requiresAttention).toBe(false);
+    expect((await client.fetchAgent(second.id))?.agent).toMatchObject({
+      requiresAttention: true,
+      attentionReason: "error",
+    });
+
+    const failed = (await client.fetchWorkspaces()).entries.find((ws) => ws.id === workspaceId)!;
+    await client.sendMessage(second.id, "Reply with OK.");
+    await client.waitForFinish(second.id, 5000);
+    await client.clearWorkspaceAttention(workspaceId, {
+      observedAttentionKeys: failed.attentionKeys,
+    });
+    expect((await client.fetchAgent(second.id))?.agent).toMatchObject({
+      requiresAttention: true,
+      attentionReason: "finished",
+    });
+  } finally {
+    await client.close();
+    await daemon.close();
+  }
+});
+
+test("review actions only change the selected chat", async () => {
+  const daemon = await createTestPaseoDaemon({ mcpEnabled: false });
+  const client = new DaemonClient({ url: `ws://127.0.0.1:${daemon.port}/ws` });
+  try {
+    await client.connect();
+    const { id } = await client.createAgent({ provider: "codex", cwd: daemon.staticDir });
+    const finish = async () => {
+      await client.sendMessage(id, "Reply with OK.");
+      await client.waitForFinish(id, 5000);
+      return (await client.fetchAgent(id))!.agent.reviewResult!;
+    };
+    const first = await finish();
+    const second = await finish();
+    await expect(client.markAgentDone(id, first.id)).rejects.toThrow(
+      "This chat result is no longer current",
+    );
+    expect((await client.fetchAgent(id))?.agent.reviewResult).toEqual(second);
+    await client.markAgentDone(id, second.id);
+    await client.markAgentDone(id, second.id);
+    const done = (await client.fetchAgent(id))!.agent;
+    expect(done.reviewResult).toBeUndefined();
+    expect(done.reopenableReviewResultId).toBe(second.id);
+    await client.markAgentForFollowUp(id, second.id);
+    const reopened = (await client.fetchAgent(id))!.agent;
+    expect(reopened).toMatchObject({
+      requiresAttention: false,
+      updatedAt: done.updatedAt,
+      reviewResult: { followUpAt: expect.any(String) },
+    });
+    expect(reopened.reopenableReviewResultId).toBeUndefined();
+    expect(reopened.reviewResult?.id).not.toBe(second.id);
+    const workspace = (await client.fetchWorkspaces()).entries.find(
+      (ws) => ws.id === done.workspaceId,
+    );
+    expect(workspace?.reviewResults).toContainEqual(
+      expect.objectContaining({ agentId: id, ...reopened.reviewResult }),
+    );
+    await client.markAgentDone(id, second.id);
+    expect((await client.fetchAgent(id))?.agent.reviewResult).toEqual(reopened.reviewResult);
+    await client.markAgentDone(id, reopened.reviewResult!.id);
+    expect((await client.fetchAgent(id))?.agent.reviewResult).toBeUndefined();
+    const sibling = await client.createAgent({
+      provider: "codex",
+      cwd: daemon.staticDir,
+      workspaceId: done.workspaceId,
+    });
+    await client.markAgentUnread(id);
+    expect((await client.fetchAgent(id))?.agent).toMatchObject({
+      requiresAttention: true,
+      attentionReason: "finished",
+      updatedAt: done.updatedAt,
+      reopenableReviewResultId: reopened.reviewResult!.id,
+    });
+    expect((await client.fetchAgent(sibling.id))?.agent.requiresAttention).toBe(false);
+
+    const third = await finish();
+    await expect(client.markAgentForFollowUp(id, reopened.reviewResult!.id)).rejects.toThrow(
+      "This chat result is no longer current",
+    );
+    await client.markAgentDone(id, third.id);
+    await client.archiveAgent(id);
+    await expect(client.markAgentDone(id, third.id)).rejects.toThrow("This chat is archived");
+    await expect(client.markAgentForFollowUp(id, third.id)).rejects.toThrow(
+      "This chat is archived",
+    );
+    await expect(client.markAgentUnread(id)).rejects.toThrow("Agent is no longer settled and read");
+  } finally {
+    await client.close();
     await daemon.close();
   }
 });

@@ -89,7 +89,11 @@ import {
   foldHookFeatureValues,
   type ProviderOptionsPatch,
 } from "./option-controls.js";
-import type { StoredAgentRecord, AgentStorage } from "./agent-storage.js";
+import type {
+  AgentSnapshotWriteOptions,
+  AgentStorage,
+  StoredAgentRecord,
+} from "./agent-storage.js";
 import type { AgentOwner } from "./agent-owner.js";
 import {
   InMemoryAgentTimelineStore,
@@ -112,7 +116,7 @@ import {
   type ForegroundTurnWaiter,
   type PendingForegroundRun,
 } from "./agent-run-state.js";
-import { invokeRewindCapability, type RewindMode } from "./rewind/rewind.js";
+import { CommittedRewindError, invokeRewindCapability, type RewindMode } from "./rewind/rewind.js";
 import { parseAgentMessage, projectAgentMessages } from "./agent-messages/index.js";
 import { isStaleProviderSessionError } from "./stale-provider-session-error.js";
 import {
@@ -475,21 +479,36 @@ export type AttentionState =
 
 type ReviewAction =
   | { kind: "read"; expectedKey?: string | null }
-  | { kind: "done"; resultId: string };
+  | { kind: "done"; resultId: string }
+  | { kind: "follow_up"; resultId: string };
+
+type ReviewState = Pick<StoredAgentRecord, "reviewResult" | "reopenableReviewResultId">;
 
 function applyReviewAction(
-  state: Pick<
-    StoredAgentRecord,
-    "requiresAttention" | "attentionReason" | "attentionTimestamp" | "reviewResult"
-  >,
+  state: ReviewState &
+    Pick<StoredAgentRecord, "requiresAttention" | "attentionReason" | "attentionTimestamp">,
   action: ReviewAction,
-): { clearAttention: boolean; reviewResult: StoredAgentRecord["reviewResult"] } | null {
-  const { reviewResult, requiresAttention, attentionReason } = state;
+): ({ clearAttention: boolean } & ReviewState) | null {
+  const { reviewResult, reopenableReviewResultId, requiresAttention, attentionReason } = state;
   if (action.kind === "done") {
-    if (reviewResult?.id !== action.resultId) return null;
+    if (reviewResult?.id !== action.resultId) {
+      throw new Error("This chat result is no longer current");
+    }
     return {
       reviewResult: undefined,
+      reopenableReviewResultId: action.resultId,
       clearAttention: requiresAttention === true && attentionReason === "finished",
+    };
+  }
+  if (action.kind === "follow_up") {
+    if (reviewResult || reopenableReviewResultId !== action.resultId) {
+      throw new Error("This chat result is no longer current");
+    }
+    return {
+      // A delayed Mark done for the original result must not dismiss this reminder.
+      reviewResult: { id: randomUUID(), followUpAt: new Date().toISOString() },
+      reopenableReviewResultId: undefined,
+      clearAttention: false,
     };
   }
   if (!requiresAttention || attentionReason === "permission") return null;
@@ -497,6 +516,7 @@ function applyReviewAction(
     return null;
   return {
     clearAttention: true,
+    reopenableReviewResultId,
     reviewResult:
       attentionReason === "finished" && reviewResult && !reviewResult.followUpAt
         ? { ...reviewResult, followUpAt: new Date().toISOString() }
@@ -579,6 +599,7 @@ interface ManagedAgentBase {
   sessionMetrics?: AgentMetric[];
   lastError?: string;
   reviewResult?: StoredAgentRecord["reviewResult"];
+  reopenableReviewResultId?: string;
   attention: AttentionState;
   foregroundTurnWaiters: Set<ForegroundTurnWaiter>;
   finalizedForegroundTurnIds: Set<string>;
@@ -2013,6 +2034,7 @@ export class AgentManager {
         ? {
             metadata: record.metadata,
             reviewResult: record.reviewResult,
+            reopenableReviewResultId: record.reopenableReviewResultId,
             attention: extractAttention(record),
             // Shown until the reopened session reports its own.
             sessionMetrics: record.sessionMetrics,
@@ -2276,6 +2298,7 @@ export class AgentManager {
         sessionMetrics: preservedSessionMetrics,
         lastError: preservedLastError,
         reviewResult: existing.reviewResult,
+        reopenableReviewResultId: existing.reopenableReviewResultId,
         attention: preservedAttention,
         restoring: true,
       });
@@ -2441,8 +2464,10 @@ export class AgentManager {
           // releases this barrier, so the waiting prompt keeps the existing runtime.
           this.collectingRuntimes.add(agent.id);
           try {
-            return await this.runLifecycleMutation(agent.id, () =>
-              this.closeAgentRuntime(agent.id, () => isEligible() && revalidate()),
+            return Boolean(
+              await this.runLifecycleMutation(agent.id, () =>
+                this.closeAgentRuntime(agent.id, () => isEligible() && revalidate()),
+              ),
             );
           } finally {
             this.collectingRuntimes.delete(agent.id);
@@ -2490,7 +2515,11 @@ export class AgentManager {
     return close;
   }
 
-  private async closeAgentRuntime(agentId: string, canClose?: () => boolean): Promise<boolean> {
+  private async closeAgentRuntime(
+    agentId: string,
+    canClose?: () => boolean,
+    options?: { emitState?: boolean },
+  ): Promise<ManagedAgentClosed | null> {
     const agent = this.requireAgent(agentId);
     this.logger.trace(
       {
@@ -2505,7 +2534,7 @@ export class AgentManager {
       "agent.manager.close.start",
     );
     await this.drainSessionEvents(agentId);
-    if (canClose && !canClose()) return false;
+    if (canClose && !canClose()) return null;
     // Retain ownership until shutdown succeeds. A failed close may still own a
     // native writer, so publishing a resumable closed snapshot would orphan it.
     await agent.session.close();
@@ -2522,7 +2551,10 @@ export class AgentManager {
       persistError = error;
     }
     this.detachPluginTools(agentId);
-    this.emitClosedAgent(closedAgent, { persist: false });
+    this.emitClosedAgent(closedAgent, {
+      persist: false,
+      emitState: persistError !== undefined ? true : options?.emitState,
+    });
     this.logger.trace(
       {
         agentId,
@@ -2535,7 +2567,7 @@ export class AgentManager {
     if (persistError !== undefined) {
       throw persistError;
     }
-    return true;
+    return closedAgent;
   }
 
   private cancelRunningProviderSubagents(parentAgentId: string): void {
@@ -2673,7 +2705,11 @@ export class AgentManager {
       updatedAt: archivedAt,
     });
 
-    if (this.agents.has(record.id)) {
+    const live = this.agents.get(record.id);
+    if (live) {
+      live.reviewResult = undefined;
+      live.reopenableReviewResultId = undefined;
+      live.attention = { requiresAttention: false };
       this.notifyAgentState(record.id);
     } else if (!archivedRecord.internal) {
       this.dispatchStoredAgentState(archivedRecord);
@@ -2754,6 +2790,7 @@ export class AgentManager {
         sessionMetrics: record.sessionMetrics,
         lastError: record.lastError ?? undefined,
         reviewResult: record.reviewResult,
+        reopenableReviewResultId: record.reopenableReviewResultId,
         attention,
         internal: record.internal,
         background: record.background,
@@ -3168,9 +3205,22 @@ export class AgentManager {
     await this.updateAgentReview(agentId, { kind: "done", resultId });
   }
 
+  async markAgentForFollowUp(agentId: string, resultId: string): Promise<void> {
+    await this.updateAgentReview(agentId, { kind: "follow_up", resultId });
+  }
+
   private updateAgentReview(agentId: string, action: ReviewAction): Promise<boolean> {
     return this.runLifecycleMutation(agentId, async () => {
       const agent = this.agents.get(agentId);
+      if (action.kind === "read" && agent && !agent.attention.requiresAttention) return false;
+      const registry = agent ? this.registry : this.requireRegistry();
+      const record = await registry?.get(agentId);
+      if (record?.archivedAt) {
+        if (action.kind === "read") return false;
+        throw new Error("This chat is archived");
+      }
+      const markedDoneResultId = action.kind === "done" ? action.resultId : undefined;
+      if (action.kind === "done" && record?.lastMarkedDoneResultId === action.resultId) return true;
       if (agent) {
         if (action.kind === "read" && agent.pendingPermissions.size > 0) return false;
         const change = applyReviewAction(
@@ -3180,6 +3230,7 @@ export class AgentManager {
               ? agent.attention.attentionTimestamp.toISOString()
               : null,
             reviewResult: agent.reviewResult,
+            reopenableReviewResultId: agent.reopenableReviewResultId,
           },
           action,
         );
@@ -3187,41 +3238,62 @@ export class AgentManager {
         await this.persistAgentReview(agent, {
           attention: change.clearAttention ? { requiresAttention: false } : agent.attention,
           reviewResult: change.reviewResult,
+          reopenableReviewResultId: change.reopenableReviewResultId,
+          markedDoneResultId,
         });
         return true;
       }
 
-      const registry = this.requireRegistry();
-      const record = await registry.get(agentId);
-      if (!record || record.internal || record.archivedAt) return false;
-      const change = applyReviewAction(record, action);
-      if (!change) return false;
-      const nextRecord: StoredAgentRecord = {
-        ...record,
-        updatedAt: this.nextStoredUpdatedAt(record),
-        reviewResult: change.reviewResult,
-        ...(change.clearAttention
-          ? { requiresAttention: false, attentionReason: null, attentionTimestamp: null }
-          : {}),
-      };
-      await registry.upsert(nextRecord);
-      this.dispatchStoredAgentState(nextRecord);
-      return true;
+      return this.updateStoredAgentReview(agentId, record ?? null, action);
     });
+  }
+
+  private async updateStoredAgentReview(
+    agentId: string,
+    record: StoredAgentRecord | null,
+    action: ReviewAction,
+  ): Promise<boolean> {
+    if (!record || record.internal || record.archivedAt) {
+      if (action.kind !== "read") throw new Error(`Agent not found: ${agentId}`);
+      return false;
+    }
+    const change = applyReviewAction(record, action);
+    if (!change) return false;
+    const nextRecord: StoredAgentRecord = {
+      ...record,
+      reviewResult: change.reviewResult,
+      reopenableReviewResultId: change.reopenableReviewResultId,
+      lastMarkedDoneResultId:
+        action.kind === "done" ? action.resultId : record.lastMarkedDoneResultId,
+      ...(change.clearAttention
+        ? { requiresAttention: false, attentionReason: null, attentionTimestamp: null }
+        : {}),
+    };
+    await this.requireRegistry().upsert(nextRecord);
+    this.dispatchStoredAgentState(nextRecord);
+    return true;
   }
 
   private async persistAgentReview(
     agent: ManagedAgent,
-    change: Pick<ManagedAgent, "attention" | "reviewResult">,
+    change: Pick<ManagedAgent, "attention"> & ReviewState & { markedDoneResultId?: string },
   ): Promise<void> {
-    const previous = { attention: agent.attention, reviewResult: agent.reviewResult };
-    Object.assign(agent, change);
-    this.touchUpdatedAt(agent);
+    const previous = {
+      attention: agent.attention,
+      reviewResult: agent.reviewResult,
+      reopenableReviewResultId: agent.reopenableReviewResultId,
+    };
+    const { markedDoneResultId, ...review } = change;
+    Object.assign(agent, review);
     try {
-      await this.persistSnapshot(agent);
+      await this.persistSnapshot(agent, { markedDoneResultId });
     } catch (error) {
       // Provider events can publish a newer result while the filesystem write is pending.
-      if (agent.attention === change.attention && agent.reviewResult === change.reviewResult) {
+      if (
+        agent.attention === change.attention &&
+        agent.reviewResult === change.reviewResult &&
+        agent.reopenableReviewResultId === change.reopenableReviewResultId
+      ) {
         Object.assign(agent, previous);
         this.emitState(agent, { persist: false });
       }
@@ -3237,16 +3309,22 @@ export class AgentManager {
   private async markAgentUnreadUnlocked(agentId: string): Promise<void> {
     const liveAgent = this.agents.get(agentId);
     if (liveAgent) {
+      const record = await this.registry?.get(agentId);
       const attentionReason = unreadAttentionReason(liveAgent.lifecycle);
       const hasPendingPermissions = liveAgent.pendingPermissions.size > 0;
       const canMarkUnread =
-        attentionReason && !liveAgent.attention.requiresAttention && !hasPendingPermissions;
+        attentionReason &&
+        !record?.archivedAt &&
+        !liveAgent.internal &&
+        !liveAgent.attention.requiresAttention &&
+        !hasPendingPermissions;
       if (!canMarkUnread) {
         throw new Error(`Agent is no longer settled and read: ${agentId}`);
       }
       await this.persistAgentReview(liveAgent, {
         attention: { requiresAttention: true, attentionReason, attentionTimestamp: new Date() },
         reviewResult: liveAgent.reviewResult,
+        reopenableReviewResultId: liveAgent.reopenableReviewResultId,
       });
       return;
     }
@@ -3259,13 +3337,11 @@ export class AgentManager {
     if (!canMarkUnread || !attentionReason) {
       throw new Error(`Agent is no longer settled and read: ${agentId}`);
     }
-    const updatedAt = this.nextStoredUpdatedAt(record);
     const nextRecord: StoredAgentRecord = {
       ...record,
-      updatedAt,
       requiresAttention: true,
       attentionReason,
-      attentionTimestamp: updatedAt,
+      attentionTimestamp: new Date().toISOString(),
     };
     await registry.upsert(nextRecord);
     this.dispatchStoredAgentState(nextRecord);
@@ -3334,17 +3410,30 @@ export class AgentManager {
 
     // Close and native restore share the lifecycle lane with persisted resume.
     // No new history or interactive runtime can acquire the writer between them.
-    if (this.agents.has(agentId)) await this.closeAgentRuntime(agentId);
-    await this.syncNativeArchiveState(record.provider, record.persistence, "restore");
+    // Defer state emission across the close so closing an archived history runtime
+    // does not broadcast a spurious archived removal before the unarchived snapshot lands.
+    const closedAgent = this.agents.has(agentId)
+      ? await this.closeAgentRuntime(agentId, undefined, { emitState: false })
+      : null;
 
-    const nextRecord: StoredAgentRecord = {
-      ...record,
-      ...(updates?.workspaceId ? { workspaceId: updates.workspaceId } : {}),
-      ...(updates?.labels ? { labels: applyRecordPatch(record.labels, updates.labels) } : {}),
-      archivedAt: null,
-      updatedAt: new Date().toISOString(),
-    };
-    await registry.upsert(nextRecord);
+    let nextRecord: StoredAgentRecord;
+    try {
+      await this.syncNativeArchiveState(record.provider, record.persistence, "restore");
+
+      nextRecord = {
+        ...record,
+        ...(updates?.workspaceId ? { workspaceId: updates.workspaceId } : {}),
+        ...(updates?.labels ? { labels: applyRecordPatch(record.labels, updates.labels) } : {}),
+        archivedAt: null,
+        updatedAt: new Date().toISOString(),
+      };
+      await registry.upsert(nextRecord);
+    } catch (error) {
+      if (closedAgent) {
+        this.emitState(closedAgent, { persist: false });
+      }
+      throw error;
+    }
 
     if (this.getAgent(agentId)) {
       this.notifyAgentState(agentId);
@@ -3647,6 +3736,7 @@ export class AgentManager {
           provider: agent.provider,
           error: errorMsg,
         });
+        this.raiseErrorAttention(agent);
         this.finalizeForegroundTurn(agent);
       } finally {
         // A steer waiting on this start is released only once the run is cleared.
@@ -3815,6 +3905,7 @@ export class AgentManager {
       agent.activeForegroundTurnId = turnId;
       this.openActiveTurn(agent, turnId, turnStartedAt);
       agent.reviewResult = undefined;
+      agent.reopenableReviewResultId = undefined;
       agent.attention = { requiresAttention: false };
       agent.lifecycle = "running";
       this.touchUpdatedAt(agent);
@@ -4209,9 +4300,10 @@ export class AgentManager {
     expectedTurnId: string,
     providerMessageId: string | undefined,
   ): Promise<void> {
-    const hadReviewResult = Boolean(agent.reviewResult);
+    const hadReviewResult = Boolean(agent.reviewResult || agent.reopenableReviewResultId);
     if (hadReviewResult) {
       agent.reviewResult = undefined;
+      agent.reopenableReviewResultId = undefined;
       if (agent.attention.requiresAttention && agent.attention.attentionReason === "finished") {
         agent.attention = { requiresAttention: false };
       }
@@ -4553,6 +4645,7 @@ export class AgentManager {
       await this.cancelAgentRunBefore(agentId, "rewind");
     }
 
+    const previousSessionId = agent.session.describePersistence()?.sessionId;
     const lock = this.runs.createPendingRun(agentId);
     try {
       this.logger.info(
@@ -4561,6 +4654,7 @@ export class AgentManager {
       );
       await invokeRewindCapability(agent.session, { messageId: providerMessageId, mode });
       if (mode !== "files") {
+        this.retireRewoundResult(agent);
         await this.hydrateTimelineFromProvider(agentId, {
           force: true,
           broadcast: true,
@@ -4585,7 +4679,15 @@ export class AgentManager {
       // Native rewind can commit a fork before history refresh fails. Recovery
       // must resume that latest handle rather than the abandoned conversation.
       this.refreshSessionPersistence(agent);
+      if (
+        mode !== "files" &&
+        (error instanceof CommittedRewindError ||
+          agent.session.describePersistence()?.sessionId !== previousSessionId)
+      ) {
+        this.retireRewoundResult(agent);
+      }
       await this.persistSnapshot(agent);
+      this.emitState(agent, { persist: false });
       this.logger.warn(
         { err: error, agentId, provider: agent.provider, messageId, mode },
         "agent.rewind.failed",
@@ -4593,6 +4695,15 @@ export class AgentManager {
       throw error;
     } finally {
       this.runs.settleForegroundRun(agentId, lock.token);
+    }
+  }
+
+  private retireRewoundResult(agent: ManagedAgent): void {
+    if (!agent.reviewResult && !agent.reopenableReviewResultId) return;
+    agent.reviewResult = undefined;
+    agent.reopenableReviewResultId = undefined;
+    if (agent.attention.requiresAttention && agent.attention.attentionReason === "finished") {
+      agent.attention = { requiresAttention: false };
     }
   }
 
@@ -4863,6 +4974,7 @@ export class AgentManager {
       sessionMetrics?: AgentMetric[];
       lastError?: string;
       reviewResult?: StoredAgentRecord["reviewResult"];
+      reopenableReviewResultId?: string;
       attention?: AttentionState;
       /**
        * Bringing a known agent back, rather than starting a new one. Its timestamps and
@@ -5078,6 +5190,7 @@ export class AgentManager {
           sessionMetrics?: AgentMetric[];
           lastError?: string;
           reviewResult?: StoredAgentRecord["reviewResult"];
+          reopenableReviewResultId?: string;
           attention?: AttentionState;
           persistence?: AgentPersistenceHandle;
           workspaceId?: string;
@@ -5095,6 +5208,7 @@ export class AgentManager {
       durableTimelineHasRows,
       options,
     } = params;
+    const { reviewResult, reopenableReviewResultId } = options ?? {};
     return {
       id: resolvedAgentId,
       provider: config.provider,
@@ -5132,7 +5246,8 @@ export class AgentManager {
       lastUsage: options?.lastUsage,
       sessionMetrics: options?.sessionMetrics,
       lastError: options?.lastError,
-      reviewResult: options?.reviewResult,
+      reviewResult,
+      reopenableReviewResultId,
       attention: resolveInitialAttention(options?.attention),
       internal: config.internal ?? false,
       background: params.background,
@@ -5198,8 +5313,13 @@ export class AgentManager {
     this.clearProviderBackgroundWork(agentId);
   }
 
-  private emitClosedAgent(agent: ManagedAgentClosed, options?: { persist?: boolean }): void {
-    this.emitState(agent, options);
+  private emitClosedAgent(
+    agent: ManagedAgentClosed,
+    options?: { persist?: boolean; emitState?: boolean },
+  ): void {
+    if (options?.emitState !== false) {
+      this.emitState(agent, options);
+    }
     if (!agent.internal) {
       this.pluginLifecycle?.emit("agent.close.after", {
         agent: describeHookAgent({ ...agent, title: agent.config.title }),
@@ -5377,7 +5497,7 @@ export class AgentManager {
 
   private async persistSnapshot(
     agent: ManagedAgent,
-    options?: { title?: string | null; internal?: boolean },
+    options?: AgentSnapshotWriteOptions,
   ): Promise<void> {
     if (!this.registry) {
       return;
@@ -6038,6 +6158,7 @@ export class AgentManager {
       raisesAttention(agent)
     ) {
       agent.reviewResult = { id: randomUUID() };
+      agent.reopenableReviewResultId = undefined;
     }
 
     if (event.usage) {
@@ -6084,6 +6205,9 @@ export class AgentManager {
     );
     if (terminalDisposition === "stale") return;
     if (!isForegroundEvent && !agent.activeForegroundTurnId) {
+      if (!options?.fromHistory && agent.lifecycle === "running" && !agent.pendingReplacement) {
+        agent.reviewResult = undefined;
+      }
       agent.lifecycle = "error";
     }
     agent.lastError = event.error;
@@ -6471,7 +6595,6 @@ export class AgentManager {
     if (agent.attention.requiresAttention && agent.attention.attentionReason !== "finished") {
       return;
     }
-    if (!agent.reviewResult?.followUpAt) agent.reviewResult = undefined;
     agent.attention = {
       requiresAttention: true,
       attentionReason: "error",

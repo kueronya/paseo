@@ -19,15 +19,17 @@ export function useWorkspaceReadState({
   serverId: string;
   workspaceId: string;
 }): WorkspaceReadStateController {
-  const status = useWorkspaceFields(serverId, workspaceId, (workspace) => workspace.status);
-  const reviewResults = useWorkspaceFields(
-    serverId,
-    workspaceId,
-    (workspace) => workspace.reviewResults,
-  );
-  const supportsMarkUnread = useHostFeature(serverId, "workspaceMarkUnread");
-  const hasClearableAttention = status === "attention" || status === "failed";
-  const canMarkUnread = supportsMarkUnread && status === "done";
+  // COMPAT(agentFollowUp): added in v0.17.2, remove legacy sidebar action after 2027-05-22.
+  const supportsChatReview = useHostFeature(serverId, "agentFollowUp");
+  const supportsWorkspaceUnread = useHostFeature(serverId, "workspaceMarkUnread");
+  const observed = useWorkspaceFields(serverId, workspaceId, (workspace) => ({
+    status: workspace.status,
+    attentionKeys: workspace.attentionKeys,
+    reviewResults: workspace.reviewResults,
+  }));
+  const hasClearableAttention = observed?.status === "attention" || observed?.status === "failed";
+  const canMarkUnread =
+    !supportsChatReview && supportsWorkspaceUnread && observed?.status === "done";
 
   const clearAttention = useCallback(async () => {
     if (!hasClearableAttention) {
@@ -39,19 +41,21 @@ export function useWorkspaceReadState({
     }
     await client.clearWorkspaceAttention(
       workspaceId,
-      reviewResults?.map((result) => result.id) ?? [],
+      supportsChatReview
+        ? {
+            observedAttentionKeys: observed.attentionKeys ?? {},
+            observedResultIds: observed.reviewResults?.map((result) => result.id) ?? [],
+          }
+        : undefined,
     );
-  }, [hasClearableAttention, serverId, workspaceId, reviewResults]);
+  }, [hasClearableAttention, serverId, workspaceId, observed, supportsChatReview]);
 
   const markUnread = useCallback(async () => {
-    if (!canMarkUnread) {
-      return;
-    }
-    await markWorkspaceUnread(serverId, workspaceId);
+    if (canMarkUnread) await markWorkspaceUnread(serverId, workspaceId);
   }, [canMarkUnread, serverId, workspaceId]);
 
   return useMemo(
     () => ({ hasClearableAttention, canMarkUnread, clearAttention, markUnread }),
-    [canMarkUnread, clearAttention, hasClearableAttention, markUnread],
+    [hasClearableAttention, canMarkUnread, clearAttention, markUnread],
   );
 }

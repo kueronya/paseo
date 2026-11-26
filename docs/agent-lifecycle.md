@@ -15,7 +15,7 @@ Each live agent in `AgentManager` carries a `lastStatus` of `initializing`, `idl
 ## Daemon restart recovery
 
 Restart recovery is off by default. Enable `agents.resumeOnStartup` in host config or
-Host settings → Agents to resume interrupted agents after graceful shutdown or a crash. The daemon
+Settings → Host → Daemon to resume interrupted agents after graceful shutdown or a crash. The daemon
 reopens the saved provider conversation and settings, then sends `Resume working.`. Customize
 the prompt with `agents.resumePrompt` or the same settings page.
 Disabling recovery consumes pending intent; enabling it later does not revive old work.
@@ -387,18 +387,24 @@ purple dot, including when another tab is selected. Its workspace shows a
 purple dot once Needs input, Failed, Working and Ready to review have cleared. Each workspace
 counts once in its sidebar status group. For mixed chat states, the workspace hover card and row
 menu show how many chats are in each state.
-Use **Mark done** in the floating status pill above the composer or choose the chat in the workspace row menu to resolve
+Use **Mark done** in the chat tab menu or in the floating status pill above the composer to resolve
 that result. An accepted reply also resolves it. Read, follow-up and resolution survive restarts.
+Use **Mark for follow-up** in the chat tab menu to restore the reminder for a result you marked
+done. The action is available until the chat takes a new turn.
 
-A finished or failed workspace can be marked unread after it has been reviewed. The daemon restores
-attention on its newest eligible workspace-root agent, `error` for an agent whose lifecycle is
-`error` and `finished` otherwise, without sending a new notification. Opening a workspace restores
-its selected tab; attention on another agent remains unread until that agent is focused or the
-workspace is explicitly marked read. Marking a result unread keeps its reminder. Marking a resolved chat unread only restores its unread indicator.
+Use **Mark as unread** in the chat tab menu to bring back the unread indicator for a finished or failed
+chat without sending a new notification. On older hosts that support workspace-level unread, use
+**Mark as unread** in the workspace row menu. Opening a workspace restores its selected tab. Use
+**Mark as read** in another chat's tab menu to acknowledge that chat without switching tabs. Use
+**Mark all as read** in the workspace row menu to acknowledge all unread completions and failures
+in the workspace. Marking a result unread keeps its reminder. Marking a resolved chat unread only
+restores its unread indicator.
 
 Attention is set by the agent finishing or failing and acknowledged by deliberate focus or
 interaction with its chat, including repeat clicks in an already focused pane. A completion
-arriving while focused stays unread until the next interaction; leaving does not acknowledge it. Loading an agent's runtime is
+arriving while focused stays unread until the next interaction; leaving does not acknowledge it.
+Reading, marking unread, and marking done leave the chat's activity timestamp intact so older
+chats keep their place in recency sorts. Loading an agent's runtime is
 neither, so resuming carries the stored attention and the stored last-activity time through
 untouched. Forging either makes a background resume look like the user read a workspace and like the
 agent worked in it just now, which rewrites the sidebar timestamp permanently — persisted
