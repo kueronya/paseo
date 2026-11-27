@@ -126,6 +126,7 @@ const StoredTimelineItemSchema = z.discriminatedUnion("kind", [
     clientMessageId: z.string().optional(),
     messageId: z.string().optional(),
     text: z.string(),
+    imagePaths: z.array(z.string()).optional(),
   }),
   z.strictObject({
     ...TimelineItemBaseShape,
@@ -482,6 +483,7 @@ function serializeTimelineItem(item: StreamItem): StoredTimelineItem | null {
         ...(item.clientMessageId ? { clientMessageId: item.clientMessageId } : {}),
         ...(item.messageId ? { messageId: item.messageId } : {}),
         text: item.text,
+        ...(item.imagePaths?.length ? { imagePaths: item.imagePaths } : {}),
       };
     case "assistant_message":
       return {
@@ -572,11 +574,8 @@ function deserializeBuiltinTimelineItem(
   switch (item.kind) {
     case "user_message":
       return {
+        ...item,
         ...base,
-        kind: item.kind,
-        ...(item.clientMessageId ? { clientMessageId: item.clientMessageId } : {}),
-        ...(item.messageId ? { messageId: item.messageId } : {}),
-        text: item.text,
       };
     case "assistant_message":
       return {

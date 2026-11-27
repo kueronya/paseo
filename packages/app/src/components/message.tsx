@@ -1,4 +1,7 @@
 import { useDisclosureHold } from "@/agent-stream/disclosure";
+import { createAssistantImageFileAcquisition } from "@/assistant-image/file-acquisition";
+import { retainAttachmentForGarbageCollection } from "@/attachments/gc-retention";
+import { persistAttachmentFromBytes } from "@/attachments/service";
 import { MessagePreview, MessageSender } from "@/components/user-message";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { getAgentAttachmentPillContent } from "@/attachments/attachment-pill-content";
@@ -22,6 +25,8 @@ import { TaskListRow } from "@/components/task-list-row";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isNative, isWeb } from "@/constants/platform";
+import { useFetchQuery } from "@/data/query";
+import { resolveAssistantImageSource } from "@/utils/assistant-image-source";
 import { useRevealedText, type MarkdownPhase } from "@/hooks/use-revealed-text";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
@@ -109,6 +114,7 @@ interface UserMessageProps {
   messageId?: string;
   message: string;
   images?: UserMessageImageAttachment[];
+  imagePaths?: string[];
   attachments?: AgentAttachment[];
   timestamp: number;
   capabilities?: AgentCapabilityFlags;
@@ -399,6 +405,102 @@ function UserMessageImagePill({ image, onOpen, accessibilityLabel }: UserMessage
   );
 }
 
+function UserMessageDaemonImagePill({
+  imagePath,
+  itemId,
+  client,
+  serverId,
+  onOpen,
+}: {
+  imagePath: string;
+  itemId: string;
+  client?: DaemonClient | null;
+  serverId?: string;
+  onOpen: UserMessageImagePillProps["onOpen"];
+}) {
+  const { t } = useTranslation();
+  const unavailableMessage = t("message.attachments.imageUnavailable");
+  const acquisition = createAssistantImageFileAcquisition({
+    port: client
+      ? { readFile: (cwd, path) => client.readFile(cwd, path), persist: persistAttachmentFromBytes }
+      : null,
+    resolution: resolveAssistantImageSource({ source: imagePath }),
+    serverId,
+    occurrenceKey: itemId,
+    unavailableMessage,
+  });
+  const { data: image, isError } = useFetchQuery({
+    queryKey: ["userMessageImage", acquisition?.key ?? imagePath],
+    enabled: Boolean(client && acquisition),
+    dataShape: "value",
+    immutableWhen: () => true,
+    gcTime: 0,
+    queryFn: async () => {
+      if (!acquisition) throw new Error(unavailableMessage);
+      return await acquisition.locate();
+    },
+  });
+  const attachmentId = image?.id;
+  useEffect(() => {
+    if (attachmentId) return retainAttachmentForGarbageCollection(attachmentId);
+  }, [attachmentId]);
+  return image ? (
+    <UserMessageImagePill
+      image={image}
+      onOpen={onOpen}
+      accessibilityLabel={t("composer.attachments.openImage")}
+    />
+  ) : (
+    <AttachmentFrame>
+      {isError ? (
+        <Text style={userMessageStylesheet.text}>{unavailableMessage}</Text>
+      ) : (
+        <AttachmentThumbnail metadata={null} />
+      )}
+    </AttachmentFrame>
+  );
+}
+
+function UserMessageImages({
+  images,
+  imagePaths,
+  itemId,
+  client,
+  serverId,
+  onOpen,
+  style,
+}: Pick<UserMessageProps, "images" | "imagePaths" | "itemId" | "client" | "serverId"> & {
+  onOpen: UserMessageImagePillProps["onOpen"];
+  style: StyleProp<ViewStyle>;
+}) {
+  const { t } = useTranslation();
+  if (!images?.length && !imagePaths?.length) return null;
+  const accessibilityLabel = t("composer.attachments.openImage");
+  return (
+    <View style={style}>
+      {images?.length
+        ? images.map((image) => (
+            <UserMessageImagePill
+              key={image.id}
+              image={image}
+              onOpen={onOpen}
+              accessibilityLabel={accessibilityLabel}
+            />
+          ))
+        : [...new Set(imagePaths)].map((imagePath) => (
+            <UserMessageDaemonImagePill
+              key={imagePath}
+              imagePath={imagePath}
+              itemId={itemId}
+              client={client}
+              serverId={serverId}
+              onOpen={onOpen}
+            />
+          ))}
+    </View>
+  );
+}
+
 const MESSAGE_TEXT_DATASET = { messageText: "true" };
 
 export const UserMessage = memo(function UserMessage({
@@ -408,7 +510,8 @@ export const UserMessage = memo(function UserMessage({
   agentId,
   messageId,
   message,
-  images = [],
+  images,
+  imagePaths,
   attachments = [],
   timestamp,
   capabilities,
@@ -429,7 +532,6 @@ export const UserMessage = memo(function UserMessage({
   );
   const resolvedDisableOuterSpacing = useDisableOuterSpacing(disableOuterSpacing);
   const hasText = message.trim().length > 0;
-  const hasImages = images.length > 0;
   const hasAttachments = attachments.length > 0;
   const showTrailingRow = !isPending && hasText && (isCompact || isNative || isHovered);
   const formattedTimestamp = useMemo(
@@ -493,18 +595,15 @@ export const UserMessage = memo(function UserMessage({
         {sender ? <MessageSender sender={sender} serverId={serverId} /> : null}
         <View style={userMessageStylesheet.bubble}>
           <MessagePreview itemId={itemId}>
-            {hasImages ? (
-              <View style={imagePreviewContainerStyle}>
-                {images.map((image) => (
-                  <UserMessageImagePill
-                    key={image.id}
-                    image={image}
-                    onOpen={setLightboxMetadata}
-                    accessibilityLabel={t("composer.attachments.openImage")}
-                  />
-                ))}
-              </View>
-            ) : null}
+            <UserMessageImages
+              images={images}
+              imagePaths={imagePaths}
+              itemId={itemId}
+              client={client}
+              serverId={serverId}
+              onOpen={setLightboxMetadata}
+              style={imagePreviewContainerStyle}
+            />
             {hasAttachments ? (
               <View style={attachmentPreviewContainerStyle}>
                 {attachments.map((attachment, index) => {

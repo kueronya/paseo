@@ -106,6 +106,7 @@ export interface UserMessageItem {
   text: string;
   timestamp: Date;
   images?: UserMessageImageAttachment[];
+  imagePaths?: string[];
   attachments?: AgentAttachment[];
 }
 
@@ -118,6 +119,7 @@ export interface UserMessageInput {
   text: string;
   timestamp: Date;
   images?: UserMessageImageAttachment[];
+  imagePaths?: string[];
   attachments?: AgentAttachment[];
 }
 
@@ -136,6 +138,7 @@ export function createUserMessage(input: UserMessageInput): UserMessageItem {
     text: input.text,
     timestamp: input.timestamp,
     ...(input.images && input.images.length > 0 ? { images: input.images } : {}),
+    ...(input.imagePaths?.length ? { imagePaths: input.imagePaths } : {}),
     ...(input.attachments && input.attachments.length > 0
       ? { attachments: input.attachments }
       : {}),
@@ -267,6 +270,7 @@ function produceUserMessage(
     clientMessageId: incoming.clientMessageId ?? existing.clientMessageId,
     messageId: incoming.messageId ?? existing.messageId,
     timelineCursor: incoming.timelineCursor ?? existing.timelineCursor,
+    imagePaths: incoming.imagePaths ?? existing.imagePaths,
   });
   if (
     existing.id === merged.id &&
@@ -276,6 +280,7 @@ function produceUserMessage(
     existing.text === merged.text &&
     existing.timestamp === merged.timestamp &&
     existing.images === merged.images &&
+    existing.imagePaths === merged.imagePaths &&
     existing.attachments === merged.attachments
   ) {
     return { items, index, message: existing, matched: true };
@@ -783,12 +788,21 @@ export type AgentToolCallItem = ToolCallItem & {
 
 /** Find and scrolling address a plugin row by the source it replaces. */
 export function getStreamItemMessageId(item: StreamItem): string {
-  if (item.kind === "plugin") return item.sourceId ?? item.id;
+  if (item.kind === "plugin") return item.source?.id ?? item.id;
   return item.id;
 }
 
 export function isAgentToolCallItem(item: StreamItem): item is AgentToolCallItem {
   return item.kind === "tool_call" && item.payload.source === "agent";
+}
+
+/** The assistant reply a row shows: the row itself, or the reply a timeline plugin replaced. */
+export function getAssistantReply(
+  item: StreamItem | null | undefined,
+): AssistantMessageItem | null {
+  if (item?.kind === "assistant_message") return item;
+  if (item?.kind === "plugin" && item.source?.kind === "assistant_message") return item.source;
+  return null;
 }
 
 type NotificationLevel = "info" | "warning" | "error";
@@ -818,10 +832,12 @@ export interface CompactionItem {
 export interface PluginTimelineStreamItem {
   kind: "plugin";
   id: string;
-  /** The id of the stream item a timeline transformer replaced; set only by projection. */
-  sourceId?: string;
-  /** The original row kind, retained by projection for turn folding. */
-  sourceKind?: StreamItem["kind"];
+  /**
+   * The row a timeline transformer replaced; set only by projection. Turn folding, timing, and the
+   * turn footer read the replaced row through it, so a transformed reply keeps its copy, fork,
+   * duration, and stats.
+   */
+  source?: StreamItem;
   timelineCursor?: TimelinePosition;
   turnId?: string;
   timestamp: Date;
@@ -920,17 +936,20 @@ export function handoffCreatedAgentUserMessageToStream(params: {
   });
 }
 
+function normalizeUserMessage(item: Extract<AgentTimelineItem, { type: "user_message" }>) {
+  const { chunk, hasContent } = normalizeChunk(item.text);
+  return { chunk, hasContent: hasContent || Boolean(item.imagePaths?.length) };
+}
+
 function appendUserMessage(
   state: StreamItem[],
-  text: string,
+  item: Extract<AgentTimelineItem, { type: "user_message" }>,
   timestamp: Date,
-  _source: StreamUpdateSource,
-  messageId?: string,
-  clientMessageId?: string,
   timelineCursor?: TimelinePosition,
   turnId?: string,
 ): StreamItem[] {
-  const { chunk, hasContent } = normalizeChunk(text);
+  const { messageId, clientMessageId, imagePaths } = item;
+  const { chunk, hasContent } = normalizeUserMessage(item);
   if (!hasContent) {
     return state;
   }
@@ -943,6 +962,7 @@ function appendUserMessage(
     timelineCursor,
     turnId,
     text: chunk,
+    imagePaths,
     timestamp,
   });
   return upsertUserMessage(state, nextItem);
@@ -1543,16 +1563,7 @@ function reduceTimelineEvent(
   const item = event.item;
   switch (item.type) {
     case "user_message":
-      return appendUserMessage(
-        state,
-        item.text,
-        timestamp,
-        source,
-        item.messageId,
-        item.clientMessageId,
-        timelineCursor,
-        event.turnId,
-      );
+      return appendUserMessage(state, item, timestamp, timelineCursor, event.turnId);
     case "assistant_message":
       return appendAssistantMessage(
         state,
@@ -1904,19 +1915,20 @@ function applyCanonicalUserMessageEvent(params: {
 }): ApplyStreamEventResult | null {
   const { tail, head, event, timestamp, timelineCursor, unmatchedInsert = "tail" } = params;
   if (event.type !== "timeline" || event.item.type !== "user_message") return null;
-  const normalized = normalizeChunk(event.item.text);
+  const { chunk, hasContent } = normalizeUserMessage(event.item);
 
   const flushedTail = head.length > 0 ? flushHeadToTail(tail, head) : tail;
   const flushedHead = head.length > 0 ? [] : head;
   const canonical = createUserMessage({
     id:
       event.item.messageId ??
-      createUniqueTimelineId([...tail, ...head], "user", normalized.chunk.trim(), timestamp),
+      createUniqueTimelineId([...tail, ...head], "user", chunk.trim(), timestamp),
     messageId: event.item.messageId,
     clientMessageId: event.item.clientMessageId,
     turnId: event.turnId,
     timelineCursor,
-    text: normalized.chunk,
+    text: chunk,
+    imagePaths: event.item.imagePaths,
     timestamp,
   });
   if (unmatchedInsert === "head") {
@@ -1924,7 +1936,7 @@ function applyCanonicalUserMessageEvent(params: {
       tail,
       head,
       message: canonical,
-      insert: normalized.hasContent ? "head" : "none",
+      insert: hasContent ? "head" : "none",
       presentation: "existing",
     });
     const reconciledTail = canonical.clientMessageId
@@ -1952,7 +1964,7 @@ function applyCanonicalUserMessageEvent(params: {
           : [],
     };
   }
-  const reconciled = placeCanonicalUserMessageAtTail(flushedTail, canonical, normalized.hasContent);
+  const reconciled = placeCanonicalUserMessageAtTail(flushedTail, canonical, hasContent);
   const reconciledTail = canonical.clientMessageId
     ? reconcileCanonicalUserTurnMembership(
         reconciled.items,
