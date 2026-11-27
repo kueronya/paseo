@@ -1375,6 +1375,49 @@ test.describe("Agent message submission", () => {
     await replaySteeredSleepTurnInBrowser(page, testInfo, "claude");
   });
 
+  test("renders an image-only queued steer live and after reload", async ({ page }, testInfo) => {
+    test.setTimeout(120_000);
+    const agent = await startRunningMockAgent(page, {
+      prefix: `queued-image-steer-${testInfo.workerIndex}-`,
+      model: "one-minute-stream",
+      prompt: "Withhold synthetic user message until interrupted",
+    });
+    try {
+      await attachImageFromMenu(page, {
+        ...IMAGE,
+        buffer: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNQLDmvWHKeAUIBACRGBZGflvkuAAAAAElFTkSuQmCC",
+          "base64",
+        ),
+      });
+      await expectAttachmentPill(page, "composer-image-attachment-pill");
+      await sendDraftToQueue(page);
+      const steer = page.getByTestId("queued-message-list").getByRole("button", {
+        name: "Steer",
+        exact: true,
+      });
+      await expect(steer).toBeVisible();
+      const imageButtons = page.getByTestId("user-message").getByRole("button", {
+        name: "Open image attachment",
+      });
+      await expect(imageButtons).toHaveCount(0);
+      await steer.click();
+      await expect(steer).toHaveCount(0);
+      await expect(imageButtons).toHaveCount(1);
+      await expect(imageButtons.locator("img")).toHaveJSProperty("naturalWidth", 2);
+      await expect(imageButtons).toBeVisible();
+      await expectAgentReadyToInterrupt(page);
+
+      await agent.client.cancelAgent(agent.agentId);
+      await page.reload();
+      await expect(imageButtons).toHaveCount(1);
+      await expect(imageButtons.locator("img")).toHaveJSProperty("naturalWidth", 2);
+      await expect(imageButtons).toBeVisible();
+    } finally {
+      await agent.cleanup();
+    }
+  });
+
   test("replays Codex-shaped steering inside one active turn", async ({ page }, testInfo) => {
     test.setTimeout(120_000);
     await replaySteeredSleepTurnInBrowser(page, testInfo, "codex");

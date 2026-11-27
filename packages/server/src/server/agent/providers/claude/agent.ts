@@ -117,8 +117,10 @@ import { runUpdateCommand, updatedForNewAgents } from "../update-command.js";
 import { THINKING_APPLIES_NEXT_TURN_NOTICE } from "../../provider-notices.js";
 import {
   isProviderImageMarkdown,
+  materializePromptImagePaths,
   materializeProviderImage,
   renderProviderImageOutputAsAssistantMarkdown,
+  type Base64Image,
   type ProviderImageOutput,
 } from "../provider-image-output.js";
 
@@ -510,6 +512,7 @@ type ClaudeImportDescriptorResult =
   | { type: "unreadable"; error: Error };
 
 interface ClaudeAgentSessionOptions {
+  promptImageDirectory?: string;
   defaults?: { agents?: Record<string, AgentDefinition> };
   runtimeSettings?: ProviderRuntimeSettings;
   handle?: AgentPersistenceHandle;
@@ -824,7 +827,7 @@ function coerceToolResultContentToString(content: unknown): string {
   return deterministicStringify(content);
 }
 
-function toBase64ImageOutput(block: unknown): ProviderImageOutput | null {
+function toBase64ImageOutput(block: unknown): Base64Image | null {
   const record = toObjectRecord(block);
   if (!record || record.type !== "image") {
     return null;
@@ -1710,6 +1713,7 @@ export class ClaudeAgentClient implements AgentClient {
   ): Promise<AgentSession> {
     const claudeConfig = this.assertConfig(config);
     return new ClaudeAgentSession(claudeConfig, {
+      promptImageDirectory: launchContext?.promptImageDirectory,
       defaults: this.defaults,
       runtimeSettings: this.runtimeSettings,
       agentId: launchContext?.agentId,
@@ -1742,6 +1746,7 @@ export class ClaudeAgentClient implements AgentClient {
     };
     const claudeConfig = this.assertConfig(mergedConfig);
     const session = new ClaudeAgentSession(claudeConfig, {
+      promptImageDirectory: launchContext?.promptImageDirectory,
       defaults: this.defaults,
       runtimeSettings: this.runtimeSettings,
       handle,
@@ -2459,6 +2464,7 @@ class ClaudeAgentSession implements AgentSession {
   readonly capabilities = CLAUDE_CAPABILITIES;
 
   private readonly config: ClaudeAgentConfig;
+  private readonly promptImageDirectory?: string;
   private readonly launchEnv?: Record<string, string>;
   private readonly wrap?: AgentLaunchContext["wrap"];
   private readonly agentId?: string;
@@ -2598,6 +2604,7 @@ class ClaudeAgentSession implements AgentSession {
 
   constructor(config: ClaudeAgentConfig, options: ClaudeAgentSessionOptions) {
     this.config = config;
+    this.promptImageDirectory = options.promptImageDirectory;
     assertClaudeThinkingOptionSupported(config.model, config.thinkingOptionId);
     this.launchEnv = options.launchEnv;
     this.wrap = options.wrap;
@@ -6066,7 +6073,10 @@ class ClaudeAgentSession implements AgentSession {
 
   private async convertHistoryEntry(entry: ClaudeHistoryEntry): Promise<AgentTimelineItem[]> {
     return (
-      await convertClaudeHistoryEntry(entry, (content) => this.mapBlocksToTimeline(content))
+      await convertClaudeHistoryEntry(entry, (content) => this.mapBlocksToTimeline(content), {
+        directory: this.promptImageDirectory,
+        onError: (err) => this.logger.warn({ err }, "Could not restore steered prompt image"),
+      })
     ).map(limitAgentTimelineItemContent);
   }
 
@@ -6949,9 +6959,10 @@ async function mapAssistantHistoryBlocksWithMessageId(
   return items;
 }
 
-function convertClaudeHistoryEntryPreamble(
+async function convertClaudeHistoryEntryPreamble(
   entry: ClaudeHistoryEntry,
-): { shortCircuit: AgentTimelineItem[] } | { proceed: { content: unknown } } {
+  imageOptions?: Parameters<typeof materializePromptImagePaths>[1],
+): Promise<{ shortCircuit: AgentTimelineItem[] } | { proceed: { content: unknown } }> {
   if (entry.type === "system" && entry.subtype === "compact_boundary") {
     const compactMetadata = readCompactionMetadata(entry);
     return {
@@ -6977,9 +6988,9 @@ function convertClaudeHistoryEntryPreamble(
   if (entry.type === "user" && isSyntheticHistoryUserEntry(entry)) {
     return { shortCircuit: [] };
   }
-  const steeredPrompt = readSteeredPromptHistoryItem(entry);
-  if (steeredPrompt) {
-    return { shortCircuit: [steeredPrompt] };
+  if (entry.type === "attachment") {
+    const steeredPrompt = await readSteeredPromptHistoryItem(entry, imageOptions);
+    if (steeredPrompt) return { shortCircuit: [steeredPrompt] };
   }
   // Only user and assistant records are conversation turns. Claude Code 2.1.x also journals each
   // API request as `api-request-blob` records whose message replays the system context.
@@ -7012,14 +7023,25 @@ function isProviderImageMessage(item: AgentTimelineItem): boolean {
  * queued_command attachment in prompt mode, under the uuid Paseo minted for the message, which is
  * also what a rewind to it resolves. The other modes carry task notifications, not user messages.
  */
-function readSteeredPromptHistoryItem(entry: ClaudeHistoryEntry): AgentTimelineItem | null {
-  if (entry.type !== "attachment") return null;
+async function readSteeredPromptHistoryItem(
+  entry: ClaudeHistoryEntry,
+  imageOptions?: Parameters<typeof materializePromptImagePaths>[1],
+): Promise<AgentTimelineItem | null> {
   const attachment = toObjectRecord(entry.attachment);
   if (attachment?.type !== "queued_command" || attachment.commandMode !== "prompt") return null;
-  const text = extractUserMessageText(attachment.prompt);
-  if (!text) return null;
+  const text = extractUserMessageText(attachment.prompt) ?? "";
+  const images = Array.isArray(attachment.prompt)
+    ? attachment.prompt.map(toBase64ImageOutput).filter((image) => image !== null)
+    : [];
+  const imagePaths = await materializePromptImagePaths(images, imageOptions);
+  if (!text && imagePaths.length === 0) return null;
   const messageId = readTrimmedString(attachment.source_uuid);
-  return { type: "user_message", text, ...(messageId ? { messageId } : {}) };
+  return {
+    type: "user_message",
+    text,
+    ...(messageId ? { messageId } : {}),
+    ...(imagePaths.length > 0 ? { imagePaths } : {}),
+  };
 }
 
 export async function convertClaudeHistoryEntry(
@@ -7027,8 +7049,9 @@ export async function convertClaudeHistoryEntry(
   mapBlocks: (
     content: string | ClaudeContentChunk[],
   ) => AgentTimelineItem[] | Promise<AgentTimelineItem[]>,
+  imageOptions?: Parameters<typeof materializePromptImagePaths>[1],
 ): Promise<AgentTimelineItem[]> {
-  const preamble = convertClaudeHistoryEntryPreamble(entry);
+  const preamble = await convertClaudeHistoryEntryPreamble(entry, imageOptions);
   if ("shortCircuit" in preamble) {
     return preamble.shortCircuit;
   }

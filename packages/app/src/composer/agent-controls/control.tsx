@@ -7,6 +7,7 @@ import { useComposerControlLayout } from "@/composer/agent-controls/layout-conte
 import { ComposerToolbarGlyph } from "@/composer/agent-controls/glyph";
 import type { AgentControlIcon } from "@/agent-controls/icons";
 import { isNative } from "@/constants/platform";
+import { useIsCompactFormFactor } from "@/constants/layout";
 
 type AgentControlTriggerProps = Omit<
   ComponentProps<typeof ComboboxTrigger>,
@@ -65,7 +66,8 @@ export const AgentControlTrigger = forwardRef<View, AgentControlTriggerProps>(
       },
       [onHoverOut],
     );
-    const DisplayIcon = HoverIcon && (isHovered || isNative) ? HoverIcon : Icon;
+    const isCompact = useIsCompactFormFactor();
+    const DisplayIcon = HoverIcon && (isHovered || isNative || isCompact) ? HoverIcon : Icon;
     const isSheet = surface === "sheet";
     const toolbarIconColor =
       glyph.tone === "foreground" ? styles.iconColorForeground.color : styles.iconColor.color;

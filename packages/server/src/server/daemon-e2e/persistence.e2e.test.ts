@@ -10,6 +10,7 @@ import {
   type DaemonTestContext,
 } from "../test-utils/index.js";
 import { createTestAgentClients } from "../test-utils/fake-agent-client.js";
+import type { AgentPromptInput } from "../agent/agent-sdk-types.js";
 import type { QueuedAgentMessage, SessionOutboundMessage } from "../messages.js";
 
 function tmpCwd(): string {
@@ -139,6 +140,31 @@ describe("daemon E2E - persistence", () => {
   }, 30_000);
 });
 
+async function readQueuedSteerImage(input: {
+  client: DaemonClient;
+  agentId: string;
+  turnId: string | undefined;
+  messageId: string;
+}) {
+  const { client, agentId, turnId, messageId } = input;
+  const timeline = await client.fetchAgentTimeline(agentId);
+  const rows = timeline.entries.filter(
+    ({ item }) => item.type === "user_message" && item.clientMessageId === messageId,
+  );
+  expect(rows).toMatchObject([
+    {
+      turnId,
+      item: { type: "user_message", text: "", messageId, imagePaths: [expect.any(String)] },
+    },
+  ]);
+  const item = rows[0]?.item;
+  const imagePath = item?.type === "user_message" ? item.imagePaths?.[0] : undefined;
+  if (!imagePath) throw new Error("Expected a daemon image path");
+  const file = await client.readFile(path.parse(imagePath).root, imagePath);
+  if (file.kind !== "image") throw new Error("Expected a PNG from the daemon");
+  return { file, imagePath };
+}
+
 test("durable queue synchronizes clients, admits one concurrent steer, and survives daemon restart", async () => {
   const root = path.resolve(mkdtempSync(path.join(tmpdir(), "paseo-durable-queue-")));
   const tempRoot = path.resolve(tmpdir());
@@ -151,7 +177,7 @@ test("durable queue synchronizes clients, admits one concurrent steer, and survi
   mkdirSync(staticDir);
   const finish = Promise.withResolvers<void>();
   const startedPrompts: string[] = [];
-  const steeredPrompts: string[] = [];
+  const steeredPrompts: AgentPromptInput[] = [];
   let interrupts = 0;
   let context: DaemonTestContext | null = null;
   let observer: DaemonClient | null = null;
@@ -164,7 +190,7 @@ test("durable queue synchronizes clients, admits one concurrent steer, and survi
         startedPrompts.push(String(prompt));
       },
       steerActiveTurn: async (prompt) => {
-        steeredPrompts.push(String(prompt));
+        steeredPrompts.push(prompt);
         return { status: "accepted" };
       },
       onInterrupt: () => {
@@ -211,16 +237,20 @@ test("durable queue synchronizes clients, admits one concurrent steer, and survi
     });
     await observer.connect();
     await observer.fetchAgents({ subscribe: {} });
+    const image = {
+      mimeType: "image/png",
+      data: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNQLDmvWHKeAUIBACRGBZGflvkuAAAAAElFTkSuQmCC",
+    };
     const queued: QueuedAgentMessage = {
       id: "queued-steer",
-      text: "Adjust the current approach",
+      text: "",
       createdAt: new Date().toISOString(),
       status: "queued",
       error: null,
     };
     const admitted = await context.client.mutateAgentQueue(agent.id, {
       kind: "enqueue",
-      message: queued,
+      message: { ...queued, images: [image] },
     });
     expect(admitted).toEqual([queued]);
     await expect
@@ -241,13 +271,21 @@ test("durable queue synchronizes clients, admits one concurrent steer, and survi
     ]);
     expect(promotions.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(promotions.filter((result) => result.status === "rejected")).toHaveLength(1);
-    expect(steeredPrompts).toEqual([queued.text]);
+    expect(steeredPrompts).toEqual([[{ type: "image", ...image }]]);
     expect(startedPrompts).toEqual(["Keep working on the main task"]);
     expect(interrupts).toBe(0);
     expect((await observer.fetchAgent({ agentId: agent.id }))?.agent.activeTurn?.turnId).toBe(
       originalTurnId,
     );
     await expect.poll(() => updates.at(-1), { timeout: 5_000 }).toEqual([]);
+
+    const { imagePath, file } = await readQueuedSteerImage({
+      client: observer,
+      agentId: agent.id,
+      turnId: originalTurnId,
+      messageId: queued.id,
+    });
+    expect(Buffer.from(file.bytes)).toEqual(Buffer.from(image.data, "base64"));
 
     const remaining: QueuedAgentMessage = {
       id: "after-restart",
@@ -277,9 +315,11 @@ test("durable queue synchronizes clients, admits one concurrent steer, and survi
     const restored = await context.client.fetchAgent({ agentId: agent.id });
     expect(restored?.agent.status).toBe("closed");
     expect(restored?.agent.promptQueue).toEqual([remaining]);
-    expect(steeredPrompts).toEqual([queued.text]);
+    expect(steeredPrompts).toEqual([[{ type: "image", ...image }]]);
     expect(startedPrompts).toEqual(["Keep working on the main task"]);
     await context.client.fetchAgentTimeline(agent.id);
+    const restoredFile = await context.client.readFile(path.parse(imagePath).root, imagePath);
+    expect(restoredFile).toEqual(file);
     const edited = { ...remaining, text: "Review after restoring the workspace" };
     expect(
       await context.client.mutateAgentQueue(agent.id, {

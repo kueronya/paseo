@@ -8,7 +8,7 @@ import {
 } from "./agent-messages/index.js";
 import { expect, test, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,7 +16,7 @@ import { createTestLogger } from "../../test-utils/test-logger.js";
 import { AgentManager } from "./agent-manager.js";
 import { AgentStorage } from "./agent-storage.js";
 import { waitForAgentRunStartWithTimeout } from "./agent-prompt.js";
-import { PromptQueue } from "./prompt-queue/index.js";
+import { PromptQueue, QueuedPromptNotSentError } from "./prompt-queue/index.js";
 import { FilePromptQueueStorage, type PromptQueueStorage } from "./prompt-queue/store.js";
 import type { QueuedAgentMessage } from "@getpaseo/protocol/messages";
 import { ForegroundPromptStart } from "./agent-run-state.js";
@@ -56,7 +56,7 @@ function queuedPrompt(id: string): QueuedAgentMessage {
 test("durable prompt queues preserve attachments, edits and ordering across restart", async () => {
   const directory = mkdtempSync(join(tmpdir(), "paseo-prompt-queue-"));
   try {
-    const storage = new FilePromptQueueStorage(join(directory, "queue.json"));
+    const storage = new FilePromptQueueStorage(join(directory, "queue.json"), createTestLogger());
     const dependencies = {
       storage,
       agentState: async () => ({ exists: true, canDrain: false }),
@@ -88,23 +88,38 @@ test("durable prompt queues preserve attachments, edits and ordering across rest
   }
 });
 
-test("durable queue storage rejects invalid attachment content at its read boundary", async () => {
+test("durable queue quarantines malformed JSON and accepts new work", async () => {
+  const contents = "{";
   const directory = mkdtempSync(join(tmpdir(), "paseo-prompt-queue-invalid-"));
   try {
     const filePath = join(directory, "queue.json");
-    writeFileSync(
-      filePath,
-      JSON.stringify({
-        agent: [
-          {
-            ...queuedPrompt("first"),
-            attachments: [{ type: "unsupported_attachment", text: "invalid" }],
-          },
-        ],
-      }),
-      "utf8",
-    );
-    await expect(new FilePromptQueueStorage(filePath).load()).rejects.toThrow();
+    writeFileSync(filePath, contents);
+    const storage = new FilePromptQueueStorage(filePath, createTestLogger());
+    expect(await storage.load()).toEqual({});
+    const files = readdirSync(directory);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/^queue\.json\.invalid-/);
+    expect(readFileSync(join(directory, files[0]!), "utf8")).toBe(contents);
+    await storage.save({ agent: [queuedPrompt("new")] });
+    expect(await storage.load()).toEqual({ agent: [queuedPrompt("new")] });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  { ...queuedPrompt("first"), status: "future-status" },
+  { ...queuedPrompt("first"), attachments: [{ type: "future-attachment" }] },
+])("durable queue leaves valid but incompatible JSON in place", async (message) => {
+  const directory = mkdtempSync(join(tmpdir(), "paseo-prompt-queue-incompatible-"));
+  try {
+    const filePath = join(directory, "queue.json");
+    const contents = JSON.stringify({ agent: [message] });
+    writeFileSync(filePath, contents, "utf8");
+    const storage = new FilePromptQueueStorage(filePath, createTestLogger());
+    await expect(storage.load()).rejects.toThrow();
+    expect(readdirSync(directory)).toEqual(["queue.json"]);
+    expect(readFileSync(filePath, "utf8")).toBe(contents);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -123,7 +138,7 @@ test("actual agent deletion discards queued payload and fences idle dispatch", a
       labels: {},
       lastStatus: "idle",
     });
-    const storage = new FilePromptQueueStorage(join(directory, "queue.json"));
+    const storage = new FilePromptQueueStorage(join(directory, "queue.json"), createTestLogger());
     let idle = false;
     let deliveries = 0;
     const queue = new PromptQueue({
@@ -153,6 +168,93 @@ test("actual agent deletion discards queued payload and fences idle dispatch", a
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test.each(["accepted", "lost acknowledgement"])(
+  "deletion purges a queue before an in-flight send settles (%s)",
+  async (outcome) => {
+    const storage = new MemoryPromptQueueStorage();
+    let exists = true;
+    const entered = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const queue = new PromptQueue({
+      storage,
+      agentState: async () => ({ exists, canDrain: false }),
+      dispatch: async () => {
+        entered.resolve();
+        await finish.promise;
+      },
+      onError: () => undefined,
+    });
+    await queue.mutate("agent", { kind: "enqueue", message: queuedPrompt("first") });
+    await queue.mutate("agent", { kind: "enqueue", message: queuedPrompt("second") });
+    const send = queue.mutate("agent", { kind: "send", messageId: "first", behavior: "steer" });
+    await entered.promise;
+    exists = false;
+    await queue.discard("agent");
+    expect(storage.queues).not.toHaveProperty("agent");
+    if (outcome === "accepted") {
+      finish.resolve();
+      await send;
+    } else {
+      finish.reject(new Error(outcome));
+      await expect(send).rejects.toThrow(outcome);
+    }
+    await queue.close();
+    expect(storage.queues).not.toHaveProperty("agent");
+  },
+);
+
+test("a restore I/O failure disables queue writes without blocking daemon readiness or deletion", async () => {
+  const storage = new MemoryPromptQueueStorage();
+  storage.queues.agent = [queuedPrompt("existing")];
+  vi.spyOn(storage, "load").mockRejectedValue(new Error("access denied"));
+  const onError = vi.fn();
+  const queue = new PromptQueue({
+    storage,
+    agentState: async () => ({ exists: true, canDrain: true }),
+    dispatch: async () => undefined,
+    onError,
+  });
+  await queue.ready;
+  expect(onError).toHaveBeenCalledOnce();
+  await expect(
+    queue.mutate("agent", { kind: "enqueue", message: queuedPrompt("new") }),
+  ).rejects.toThrow("could not restore");
+  await queue.discard("agent");
+  await queue.close();
+  expect(storage.queues.agent).toEqual([queuedPrompt("existing")]);
+});
+
+test.each(["lookup", "save"])(
+  "a restore %s failure keeps readable messages visible and read-only",
+  async (failure) => {
+    const storage = new MemoryPromptQueueStorage();
+    storage.queues.agent = [
+      queuedPrompt("queued"),
+      { ...queuedPrompt("claimed"), status: "dispatching" },
+    ];
+    storage.failSave = failure === "save";
+    const queue = new PromptQueue({
+      storage,
+      agentState: async () => {
+        if (failure === "lookup") throw new Error("agent lookup unavailable");
+        return { exists: true, canDrain: true };
+      },
+      dispatch: vi.fn(),
+      onError: vi.fn(),
+    });
+    await queue.ready;
+    expect(queue.snapshot("agent")).toMatchObject([
+      { id: "queued", status: "queued" },
+      { id: "claimed", status: "failed", error: expect.stringContaining("outcome is unknown") },
+    ]);
+    await expect(queue.mutate("agent", { kind: "remove", messageId: "queued" })).rejects.toThrow(
+      "could not restore",
+    );
+    expect(storage.queues.agent?.[1]?.status).toBe("dispatching");
+    await queue.close();
+  },
+);
 
 test("queue restore removes orphaned payload after a crash during agent deletion", async () => {
   const storage = new MemoryPromptQueueStorage();
@@ -231,6 +333,103 @@ test("queued prompt delivery failures remain visible and cannot be resent ambigu
   expect(restored.snapshot("agent")[0]?.status).toBe("failed");
 });
 
+test("automatic delivery continues past a failure specific to one prompt", async () => {
+  const storage = new MemoryPromptQueueStorage();
+  storage.queues.agent = [queuedPrompt("invalid"), queuedPrompt("next")];
+  const attempted: string[] = [];
+  const delivered = Promise.withResolvers<void>();
+  const queue = new PromptQueue({
+    storage,
+    agentState: async () => ({ exists: true, canDrain: true }),
+    dispatch: async (_agentId, message) => {
+      attempted.push(message.id);
+      if (message.id === "invalid")
+        throw new QueuedPromptNotSentError("Invalid attachment.", "message");
+      delivered.resolve();
+    },
+    onError: () => undefined,
+  });
+  queue.drain("agent");
+  await delivered.promise;
+  await queue.close();
+  expect(attempted).toEqual(["invalid", "next"]);
+  expect(queue.snapshot("agent")).toMatchObject([
+    { id: "invalid", status: "failed", error: "Message was not sent. Invalid attachment." },
+  ]);
+});
+
+test.each([new Error("provider unavailable"), new QueuedPromptNotSentError("session unavailable")])(
+  "an agent-wide failure leaves later prompts queued for review (%s)",
+  async (failure) => {
+    const storage = new MemoryPromptQueueStorage();
+    const second = queuedPrompt("second");
+    storage.queues.agent = [queuedPrompt("first"), second];
+    const failed = Promise.withResolvers<void>();
+    const dispatch = vi.fn(async (): Promise<void> => {
+      throw failure;
+    });
+    const dependencies = {
+      storage,
+      agentState: async () => ({ exists: true, canDrain: true }),
+      dispatch,
+      onError: () => failed.resolve(),
+    };
+    const queue = new PromptQueue(dependencies);
+    queue.drain("agent");
+    await failed.promise;
+    queue.drain("agent");
+    const enqueueSecond = { kind: "enqueue", message: second } as const;
+    expect(await queue.mutate("agent", enqueueSecond)).toMatchObject([
+      { id: "first", status: "failed" },
+      { id: "second", status: "queued" },
+    ]);
+    await queue.close();
+    expect(dispatch).toHaveBeenCalledOnce();
+
+    const restored = new PromptQueue(dependencies);
+    restored.drain("agent");
+    expect(await restored.mutate("agent", enqueueSecond)).toMatchObject([
+      { id: "first", status: "failed" },
+      { id: "second", status: "queued" },
+    ]);
+    expect(dispatch).toHaveBeenCalledOnce();
+
+    dispatch.mockResolvedValueOnce(undefined);
+    const drained = Promise.withResolvers<void>();
+    restored.subscribe((agentId) => {
+      if (restored.snapshot(agentId).length === 0) drained.resolve();
+    });
+    await restored.mutate("agent", { kind: "remove", messageId: "first" });
+    await drained.promise;
+    await restored.close();
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(dispatch).toHaveBeenLastCalledWith("agent", second, "steer");
+  },
+);
+
+test("an agent lookup failure after claiming the prompt records that it was never sent", async () => {
+  const storage = new MemoryPromptQueueStorage();
+  const dispatch = vi.fn();
+  const queue = new PromptQueue({
+    storage,
+    agentState: async () => {
+      if (storage.queues.agent?.[0]?.status === "dispatching") throw new Error("Lookup failed.");
+      return { exists: true, canDrain: false };
+    },
+    dispatch,
+    onError: () => undefined,
+  });
+  await queue.mutate("agent", { kind: "enqueue", message: queuedPrompt("first") });
+  await expect(
+    queue.mutate("agent", { kind: "send", messageId: "first", behavior: "steer" }),
+  ).rejects.toThrow("Message was not sent. Lookup failed.");
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(queue.snapshot("agent")).toMatchObject([
+    { status: "failed", error: "Message was not sent. Lookup failed." },
+  ]);
+  await queue.close();
+});
+
 test("a crash during queued dispatch requires review before any resend", async () => {
   const storage = new MemoryPromptQueueStorage();
   storage.queues.agent = [{ ...queuedPrompt("first"), status: "dispatching" }];
@@ -265,6 +464,26 @@ test("queue admission does not change memory when persistence fails", async () =
   storage.failSave = false;
   await queue.mutate("agent", { kind: "enqueue", message: queuedPrompt("first") });
   expect(queue.snapshot("agent")).toHaveLength(1);
+  await queue.close();
+});
+
+test("queue admission preserves existing prompts when an attachment is incompatible", async () => {
+  const storage = new MemoryPromptQueueStorage();
+  storage.queues.agent = [queuedPrompt("first")];
+  const queue = new PromptQueue({
+    storage,
+    agentState: async () => ({ exists: true, canDrain: false }),
+    dispatch: vi.fn(),
+    onError: vi.fn(),
+  });
+  await expect(
+    queue.mutate("agent", {
+      kind: "enqueue",
+      message: { ...queuedPrompt("invalid"), attachments: [{ type: "future-attachment" }] },
+    }),
+  ).rejects.toThrow();
+  expect(queue.snapshot("agent")).toMatchObject([{ id: "first", status: "queued" }]);
+  expect(storage.queues.agent).toEqual([queuedPrompt("first")]);
   await queue.close();
 });
 

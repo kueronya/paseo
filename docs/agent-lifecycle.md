@@ -127,7 +127,9 @@ independently of the composer's default send behavior.
 Persist admission before clearing the draft. Persist the dispatch claim before calling the
 provider. A crash between provider acceptance and local acknowledgment leaves the outcome
 unknown: retain the message as failed and require the user to inspect the conversation before
-queuing it again. Never retry an uncertain dispatch automatically.
+queuing it again. Automatic dispatch pauses after an uncertain delivery or an agent-wide
+failure. Remove the failed entry after review to resume. If the error affects only one prompt,
+such as an invalid attachment, later prompts continue in order.
 
 This queue is separate from the short agent-to-agent coalescing window described below.
 

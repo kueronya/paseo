@@ -2,11 +2,13 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { fireEvent, render } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as layout from "@/constants/layout";
 import { AgentControlTrigger } from "./control";
 
 beforeEach(() => vi.stubGlobal("React", React));
+afterEach(cleanup);
 
 function TestIcon() {
   return null;
@@ -40,6 +42,27 @@ describe("AgentControlTrigger", () => {
     expect(view.queryByText("Mode icon")).not.toBeNull();
     fireEvent.click(trigger);
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+  it("shows the cancel action before a compact web user touches the mode control", () => {
+    const compact = vi.spyOn(layout, "useIsCompactFormFactor").mockReturnValue(true);
+    try {
+      const onPress = vi.fn();
+      const view = render(
+        <AgentControlTrigger
+          icon={ModeIcon}
+          hoverIcon={CloseIcon}
+          surface="toolbar"
+          label="Plan"
+          onPress={onPress}
+          accessibilityLabel="Clear plan"
+        />,
+      );
+      expect(view.queryByText("Close icon")).not.toBeNull();
+      fireEvent.click(view.getByRole("button", { name: "Clear plan" }));
+      expect(onPress).toHaveBeenCalledOnce();
+    } finally {
+      compact.mockRestore();
+    }
   });
   it("forwards interaction handlers to the rendered trigger", () => {
     const onPointerEnter = vi.fn();

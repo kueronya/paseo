@@ -686,6 +686,63 @@ async function startAndSteerThroughManager(
   return { manager, agentId: agent.id, workdir };
 }
 
+test("an interactive agent keeps its saved goal when the provider goal read fails", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "agent-manager-goal-refresh-"));
+  const storage = new AgentStorage(join(cwd, "agents"), logger);
+  const goal = { objective: "Finish the review", status: "paused" };
+  const agentId = randomUUID();
+  const client = new TestAgentClient();
+  const manager = new AgentManager({ clients: { codex: client }, registry: storage, logger });
+  const session = Object.assign(new TestAgentSession({ provider: "codex", cwd }), {
+    capabilities: { ...TEST_CAPABILITIES, supportsGoalControl: true },
+    getGoal: vi.fn().mockRejectedValue(new Error("goal lookup failed")),
+  });
+  vi.spyOn(client, "resumeSession").mockResolvedValueOnce(session);
+  try {
+    const now = new Date().toISOString();
+    await storage.upsert({
+      id: agentId,
+      provider: "codex",
+      cwd,
+      createdAt: now,
+      updatedAt: now,
+      labels: {},
+      lastStatus: "closed",
+      goal,
+      persistence: session.describePersistence(),
+    });
+    await ensureAgentLoaded(agentId, { agentManager: manager, agentStorage: storage, logger });
+    expect(session.getGoal).toHaveBeenCalledOnce();
+    expect(manager.getAgent(agentId)).toMatchObject({ lifecycle: "idle", goal });
+    expect((await storage.get(agentId))?.goal).toEqual(goal);
+  } finally {
+    await manager.closeAgent(agentId);
+    await manager.flush();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("a live session without a goal getter exposes its last observed goal", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "agent-manager-goal-event-"));
+  const client = new TestAgentClient();
+  const session = new TestAgentSession({ provider: "codex", cwd });
+  vi.spyOn(client, "createSession").mockResolvedValueOnce(session);
+  const manager = new AgentManager({ clients: { codex: client }, logger });
+  const id = randomUUID();
+  try {
+    await manager.createAgent({ provider: "codex", cwd }, id, { workspaceId: undefined });
+    expect(await manager.getAgentGoal(id)).toBeNull();
+    const goal = { objective: "Finish the review", status: "active" };
+    session.pushEvent({ type: "goal_updated", provider: session.provider, goal });
+    await manager.flush();
+    expect(await manager.getAgentGoal(id)).toEqual(goal);
+  } finally {
+    await manager.closeAgent(id);
+    await manager.flush();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test("goal state hydrates, persists, and updates without changing the foreground lifecycle", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-goals-"));
   const storage = new AgentStorage(workdir, logger);

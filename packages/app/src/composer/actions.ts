@@ -355,7 +355,9 @@ export type SendQueuedComposerMessageNowResult =
 export async function sendQueuedComposerMessageNow(
   input: SendQueuedComposerMessageNowInput,
 ): Promise<SendQueuedComposerMessageNowResult> {
-  const item = input.queue.read(input.agentId).find((q) => q.id === input.messageId);
+  const messages = input.queue.read(input.agentId);
+  const originalIndex = messages.findIndex((q) => q.id === input.messageId);
+  const item = messages[originalIndex];
   if (!item) return { status: "missing" };
   input.queue.write((prev) => {
     const next = new Map(prev);
@@ -370,8 +372,19 @@ export async function sendQueuedComposerMessageNow(
     return { status: "submitted" };
   } catch (error) {
     input.queue.write((prev) => {
+      const remaining = prev.get(input.agentId) ?? [];
+      if (remaining.some((message) => message.id === item.id)) return prev;
+      const following = new Set(messages.slice(originalIndex + 1).map((message) => message.id));
+      const preceding = new Set(messages.slice(0, originalIndex).map((message) => message.id));
+      const nextIndex = remaining.findIndex((message) => following.has(message.id));
+      const restoreIndex =
+        nextIndex >= 0
+          ? nextIndex
+          : remaining.findLastIndex((message) => preceding.has(message.id)) + 1;
+      const restored = remaining.slice();
+      restored.splice(restoreIndex, 0, item);
       const next = new Map(prev);
-      next.set(input.agentId, [item, ...(prev.get(input.agentId) ?? [])]);
+      next.set(input.agentId, restored);
       return next;
     });
     return {

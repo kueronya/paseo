@@ -1854,6 +1854,7 @@ describe("turn lifecycle events", () => {
 
   it("replaces a submitted image user message with the next canonical server user message", () => {
     const submittedTimestamp = new Date("2025-01-01T15:03:10Z");
+    const imagePaths = ["/daemon/prompt-images/preview.png"];
     const image = {
       id: "image-canonical",
       mimeType: "image/png",
@@ -1885,6 +1886,7 @@ describe("turn lifecycle events", () => {
           text: "server-rendered attachment text",
           messageId: "provider-owned-canonical",
           clientMessageId: submitted.id,
+          imagePaths,
         },
       },
       new Date("2025-01-01T15:03:11Z"),
@@ -1904,6 +1906,7 @@ describe("turn lifecycle events", () => {
     assert.strictEqual(userMessage.timestamp.getTime(), submittedTimestamp.getTime());
     assert.deepStrictEqual(userMessage.timelineCursor, { epoch: "epoch-1", seq: 42 });
     assert.deepStrictEqual(userMessage.images, [image]);
+    assert.deepStrictEqual(userMessage.imagePaths, imagePaths);
     assert.deepStrictEqual(userMessage.attachments, [attachment]);
   });
 
