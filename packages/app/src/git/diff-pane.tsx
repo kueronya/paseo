@@ -99,6 +99,7 @@ import { usePublishWorkingDiffAttachment, useWorkingDiff } from "@/git/use-worki
 import type { CheckoutStatusPayload } from "@/git/use-status-query";
 import { DiffTooLargeState } from "@/git/diff-too-large-state";
 import { openDesktopTarget, useDesktopOpenTargets } from "@/workspace/desktop-open-targets";
+import { useWorkspaceFileRun } from "@/workspace/use-workspace-file-run";
 import { PullRequestStateIcon } from "@/git/pull-request-state-icon";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { openWorkspacePullRequest } from "@/workspace-tabs/open-supporting-view";
@@ -1546,6 +1547,11 @@ export function ChangesSurface({
 
   const toast = useToast();
   const isLocalDaemon = useIsLocalDaemon(serverId);
+  const { getRunFileAction } = useWorkspaceFileRun({
+    isLocalExecution: isLocalDaemon,
+    workspaceRoot: cwd,
+    onError: toast.error,
+  });
   const { targets: desktopOpenTargets } = useDesktopOpenTargets({
     isLocalExecution: isLocalDaemon,
   });
@@ -1755,6 +1761,7 @@ export function ChangesSurface({
       focusRequestId: documentFocusRequest?.revision,
       workspaceFileDragScope: workspaceId ? { serverId, workspaceId } : undefined,
       onOpenFile,
+      getRunFileAction,
       onOpenToSide,
       onAddToChat,
       onCopyPath: handleCopyPath,
@@ -1772,6 +1779,7 @@ export function ChangesSurface({
       serverId,
       workspaceId,
       onOpenFile,
+      getRunFileAction,
       onOpenToSide,
       onAddToChat,
       handleCopyPath,

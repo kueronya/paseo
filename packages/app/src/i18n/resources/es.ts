@@ -521,6 +521,7 @@ export const es: TranslationResources = {
       run: "Ejecutar",
       runFailed: "No se pudo ejecutar el archivo",
       openFile: "Abrir archivo",
+      showInFiles: "Mostrar en Archivos",
       openIn: "Abrir en {{target}}",
       openToSide: "Abrir al lado",
       copyPath: "Copiar ruta",

@@ -82,8 +82,10 @@ describe("Windows executable opener", () => {
   it("uses the command extensions configured in Windows", async () => {
     const fixture = await createExecutableFixture("Launch build.Custom");
     const open = vi.fn(async () => "");
-    const configured = getWindowsRunExtensions(" .CUSTOM ;.EXE; .custom; invalid; .bad/path");
-    expect(configured).toEqual([...extensions, ".custom"]);
+    const configured = getWindowsRunExtensions(
+      " .CUSTOM ;.EXE; .custom; invalid; .bad/path; .JS; .JSE; .VBS; .VBE; .WSF; .WSH; .COM",
+    );
+    expect(configured).toEqual([...extensions, ".custom", ".com"]);
     const run = createWindowsExecutableOpener({ platform: "win32", extensions: configured, open });
 
     await run(fixture, async () => true);
@@ -99,6 +101,24 @@ describe("Windows executable opener", () => {
     await run(fixture, async () => false);
     expect(open).not.toHaveBeenCalled();
     await expect(run(fixture, async () => true)).rejects.toThrow("Access denied.");
+  });
+
+  it("asks once when multiple surfaces request the same file during confirmation", async () => {
+    const fixture = await createExecutableFixture();
+    const open = vi.fn(async () => "");
+    const run = createWindowsExecutableOpener({ platform: "win32", extensions, open });
+    const decision = Promise.withResolvers<boolean>();
+    const confirm = vi.fn(() => decision.promise);
+    const firstRun = run(fixture, confirm);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+
+    const duplicateConfirm = vi.fn(async () => false);
+    await run(fixture, duplicateConfirm);
+    decision.resolve(true);
+    await firstRun;
+
+    expect(duplicateConfirm).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledExactlyOnceWith(await realpath(fixture.filePath));
   });
 
   it("rejects invalid and out-of-workspace paths before asking to run them", async () => {

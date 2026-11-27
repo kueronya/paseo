@@ -521,6 +521,7 @@ export const ja: TranslationResources = {
       run: "実行",
       runFailed: "ファイルを実行できませんでした",
       openFile: "ファイルを開く",
+      showInFiles: "ファイルに表示",
       openIn: "{{target}}で開く",
       openToSide: "横に開く",
       copyPath: "パスをコピー",

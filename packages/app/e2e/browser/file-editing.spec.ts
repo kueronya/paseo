@@ -16,6 +16,8 @@ import { openAgentRoute, seedMockAgentWorkspace } from "../support/helpers/mock-
 import { seedWorkspace } from "../support/helpers/seed-client";
 import { getServerId } from "../support/helpers/server-id";
 import { waitForSidebarHydration } from "../support/helpers/workspace-ui";
+import { installLocalDesktopHost } from "../support/helpers/local-desktop-host";
+import { openChangesTreePanel } from "../support/helpers/workspace-tabs";
 
 const APP_SETTINGS_KEY = "@paseo:app-settings";
 
@@ -143,6 +145,91 @@ async function seedAgentWithFileLink(input: LinkedFile) {
 }
 
 test.describe("CodeMirror workspace file editing", () => {
+  test("runs the same installer from chat, its preview, Files and Changes", async ({ page }) => {
+    const fileName = "setup.msi";
+    const script = "launch.cmd";
+    const session = await seedMockAgentWorkspace({
+      repoPrefix: "run-installer-",
+      title: "Windows installer actions",
+      initialPrompt: "Show the installer",
+      featureValues: {
+        mockAssistantResponse: `[Installer](${fileName}) [Batch script](${script})`,
+      },
+    });
+    const filePath = path.join(session.cwd, fileName);
+    const scriptPath = path.join(session.cwd, script);
+    const launches: { workspacePath: string; filePath: string }[] = [];
+    const expectedLaunch = {
+      workspacePath: session.cwd.replaceAll(path.sep, "/"),
+      filePath: filePath.replaceAll(path.sep, "/"),
+    };
+    try {
+      await writeFile(filePath, Buffer.from([0, 1, 128, 255]));
+      await writeFile(scriptPath, "@exit /b 0\n");
+      await installLocalDesktopHost(page, session.cwd, {
+        runExtensions: [".msi", ".cmd"],
+        runExecutable: async (input) => {
+          launches.push(input);
+          if (launches.length === 2) throw new Error("Windows could not open the installer.");
+        },
+      });
+      await openAgentRoute(page, session);
+      const link = page.getByRole("link", { name: "Installer", exact: true }).first();
+      const menuRun = page.getByRole("menuitem", { name: "Run", exact: true });
+      await link.click({ button: "right" });
+      await expect(menuRun).toBeVisible();
+      expect(launches).toEqual([]);
+      await menuRun.click();
+      await expect.poll(() => launches).toEqual([expectedLaunch]);
+
+      await link.click();
+      const preview = page.getByTestId("workspace-file-pane").filter({ visible: true });
+      await expect(preview.getByText("Binary preview unavailable")).toBeVisible();
+      expect(launches).toEqual([expectedLaunch]);
+      const previewRun = preview.getByRole("button", { name: "Run", exact: true });
+      await previewRun.click();
+      await expect(page.getByText("Windows could not open the installer.")).toBeVisible();
+      await expect(previewRun).toBeEnabled();
+
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+      await page.getByTestId(`workspace-tab-file_${fileName}`).first().click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Copy file path", exact: true }).click();
+      const readClipboard = () => navigator.clipboard.readText();
+      await expect.poll(() => page.evaluate(readClipboard)).toBe(expectedLaunch.filePath);
+
+      await openFileExplorer(page);
+      await page
+        .getByTestId("file-explorer-tree-scroll")
+        .getByText(fileName, { exact: true })
+        .click({ button: "right" });
+      await menuRun.click();
+      await expect.poll(() => launches).toEqual(Array(3).fill(expectedLaunch));
+
+      await openChangesTreePanel(page);
+      await page
+        .getByTestId(/^diff-tree-file-\d+$/)
+        .getByText(fileName, { exact: true })
+        .click({ button: "right" });
+      await menuRun.click();
+      await expect.poll(() => launches).toEqual(Array(4).fill(expectedLaunch));
+
+      await returnToAssistant(page, session.agentId);
+      await openAssistantMarkdownLink(page, "Batch script");
+      await expectFileTabOpen(page, script);
+      await expect(editor(page)).toContainText("@exit /b 0");
+      await page.getByTestId(`workspace-tab-file_${script}`).first().click({ button: "right" });
+      await menuRun.click();
+      await expect
+        .poll(() => launches.at(-1))
+        .toEqual({
+          workspacePath: expectedLaunch.workspacePath,
+          filePath: scriptPath.replaceAll(path.sep, "/"),
+        });
+    } finally {
+      await session.cleanup();
+    }
+  });
+
   test("downloads an assistant-linked binary outside the workspace", async ({ page }, testInfo) => {
     const filePath = testInfo.outputPath("outside.bin");
     const source = Buffer.from([0, 1, 128, 255]);
@@ -151,10 +238,19 @@ test.describe("CodeMirror workspace file editing", () => {
       repoPrefix: "outside-binary-",
       title: "Outside binary",
       initialPrompt: "Show the file",
-      featureValues: { mockAssistantResponse: `[Open binary](${filePath})` },
+      featureValues: { mockAssistantResponse: `[Open binary](${pathToFileURL(filePath).href})` },
     });
     try {
       await openAgentRoute(page, session);
+      const link = page.getByRole("link", { name: "Open binary", exact: true }).first();
+      await link.click({ button: "right" });
+      const menuDownload = page.waitForEvent("download");
+      await page.getByRole("menuitem", { name: "Download", exact: true }).click();
+      const downloadedFromMenu = await menuDownload;
+      const menuFile = testInfo.outputPath("downloaded-from-menu.bin");
+      await downloadedFromMenu.saveAs(menuFile);
+      expect(await readFile(menuFile)).toEqual(source);
+
       await openAssistantMarkdownLink(page, "Open binary");
       const downloaded = await downloadFileFromPreview(page);
       expect(downloaded.suggestedFilename()).toBe("outside.bin");

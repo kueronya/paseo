@@ -220,6 +220,7 @@ import { PluginHeaderButtons } from "@/plugins";
 import {
   createWorkspaceFileTabTarget,
   normalizeWorkspaceFileLocation,
+  resolveWorkspaceFilePaths,
   type OpenFileDisposition,
   type WorkspaceFileLocation,
   type WorkspaceFileOpenRequest,
@@ -2138,13 +2139,14 @@ function WorkspaceScreenContent({
     async (path: string) => {
       if (!path) return;
       try {
-        await Clipboard.setStringAsync(path);
+        const paths = resolveWorkspaceFilePaths({ path, workspaceRoot: workspaceDirectory ?? "" });
+        await Clipboard.setStringAsync(paths?.absolutePath ?? path);
         toast.copied(t("workspace.tabs.toasts.filePathCopiedLabel"));
       } catch {
         toast.error(t("workspace.tabs.toasts.copyFailed"));
       }
     },
-    [toast, t],
+    [toast, t, workspaceDirectory],
   );
 
   const handleCopyResumeCommand = useCallback(

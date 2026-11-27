@@ -6,6 +6,7 @@ import {
   AssistantFileLinkResolverProvider,
   type AssistantFileLinkResolverProviderProps,
 } from "@/assistant-file-links";
+import type { AssistantFileLinkDaemonClient } from "@/assistant-file-links/provider";
 import type { DesktopHostBridge } from "@/desktop/host";
 import { i18n } from "@/i18n/i18next";
 import { EXTERNAL_WEB_RENDERERS, WEB_RENDERERS } from "./renderers.web";
@@ -41,6 +42,7 @@ function renderAnchor(
   options?: {
     external?: boolean;
     onOpenWorkspaceFile?: AssistantFileLinkResolverProviderProps["onOpenWorkspaceFile"];
+    client?: AssistantFileLinkResolverProviderProps["client"];
   },
 ) {
   const Link = (options?.external ? EXTERNAL_WEB_RENDERERS : WEB_RENDERERS).link;
@@ -48,12 +50,22 @@ function renderAnchor(
     throw new Error("Expected a web link renderer");
   }
   const anchorProps = anchorPropsFor(link.url);
+  const fileName = link.url.split("/").at(-1) ?? link.url;
+  const client =
+    options?.client ??
+    fileLinkClient(async () => ({
+      path: ".",
+      entries: [
+        { name: fileName, path: fileName, kind: "file", modifiedAt: "2026-11-01", size: 12 },
+      ],
+    }));
   act(() =>
     root.render(
       <QueryClientProvider client={queryClient}>
         <AssistantFileLinkResolverProvider
           serverId="server"
           workspaceRoot="C:/repo"
+          client={client}
           onOpenWorkspaceFile={options?.onOpenWorkspaceFile}
         >
           <Link link={link} anchorProps={anchorProps}>
@@ -81,7 +93,7 @@ it("leaves an authored link wrapped", () => {
   expect(anchor.hasAttribute("data-paseo-markdown-recognized-link")).toBe(false);
 });
 
-async function openFileLinkMenu(anchor: HTMLAnchorElement): Promise<void> {
+async function dispatchFileLinkContextMenu(anchor: HTMLAnchorElement): Promise<void> {
   const event = new MouseEvent("contextmenu", {
     bubbles: true,
     cancelable: true,
@@ -93,10 +105,84 @@ async function openFileLinkMenu(anchor: HTMLAnchorElement): Promise<void> {
     anchor.dispatchEvent(event);
   });
   expect(event.defaultPrevented).toBe(true);
+}
+
+async function openFileLinkMenu(anchor: HTMLAnchorElement): Promise<void> {
+  await dispatchFileLinkContextMenu(anchor);
   await expect
     .poll(() => document.querySelector('[data-testid="markdown-file-link-context-menu"]'))
     .not.toBeNull();
 }
+
+function fileLinkClient(
+  listDirectory: NonNullable<AssistantFileLinkDaemonClient["listDirectory"]>,
+): AssistantFileLinkDaemonClient {
+  return { listDirectory, getDirectorySuggestions: async () => ({ entries: [], error: null }) };
+}
+
+it("offers Show in Files for a folder link", async () => {
+  const onOpenWorkspaceFile = vi.fn();
+  const client = fileLinkClient(async () => ({
+    path: ".",
+    entries: [{ name: "docs", path: "docs", kind: "directory", modifiedAt: "2026-11-01", size: 0 }],
+  }));
+  const anchor = renderAnchor(
+    { url: "C:/repo/docs", sourceType: "markdown" },
+    { client, onOpenWorkspaceFile },
+  );
+  await openFileLinkMenu(anchor);
+  const show = () =>
+    document.querySelector<HTMLElement>('[data-testid="markdown-file-link-show-in-files"]');
+  await expect.poll(() => show()?.textContent).toBe("Show in Files");
+  await act(async () => show()?.click());
+  expect(onOpenWorkspaceFile).toHaveBeenCalledWith(
+    expect.objectContaining({ path: "C:/repo/docs" }),
+    "preferred",
+  );
+});
+
+it("shows lookup progress and an error for a missing executable", async () => {
+  const listing = Promise.withResolvers<{ path: string; entries: [] }>();
+  const listDirectory = vi
+    .fn<NonNullable<AssistantFileLinkDaemonClient["listDirectory"]>>()
+    .mockImplementationOnce(() => listing.promise)
+    .mockResolvedValue({
+      path: "builds",
+      entries: [
+        {
+          name: "Storybook Clash.EXE",
+          path: "builds/Storybook Clash.EXE",
+          kind: "file",
+          modifiedAt: "2026-11-01",
+          size: 12,
+        },
+      ],
+    });
+  const client = fileLinkClient(listDirectory);
+  stubDesktop("win32", "server");
+  const anchor = renderAnchor(
+    { url: BUILD_PATH, sourceType: "markdown" },
+    { client, onOpenWorkspaceFile: vi.fn() },
+  );
+
+  await openFileLinkMenu(anchor);
+  const menuText = () =>
+    document.querySelector('[data-testid="markdown-file-link-context-menu"]')?.textContent;
+  await expect.poll(menuText).toContain("Loading file");
+  await act(async () => listing.resolve({ path: "builds", entries: [] }));
+  await expect.poll(menuText).toContain(`No file found for ${BUILD_PATH}`);
+  expect(menuText()).toContain("Copy path");
+  expect(document.querySelector('[data-testid="markdown-file-link-run-executable"]')).toBeNull();
+  expect(document.querySelector('[data-testid="markdown-file-link-download"]')).toBeNull();
+
+  const retry = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+    (item) => item.textContent === "Retry",
+  );
+  await act(async () => retry?.click());
+  await expect
+    .poll(() => document.querySelector('[data-testid="markdown-file-link-run-executable"]'))
+    .not.toBeNull();
+});
 
 function stubDesktop(platform: string, serverId: string) {
   const runExecutable = vi.fn(async () => {});
@@ -113,7 +199,12 @@ it("opens a context menu with workspace file actions for a Windows file link", a
   const onOpenWorkspaceFile = vi.fn();
   const anchor = renderAnchor({ url: BUILD_PATH, sourceType: "markdown" }, { onOpenWorkspaceFile });
   await openFileLinkMenu(anchor);
-  expect(document.querySelector('[data-testid="markdown-file-link-copy-path"]')).not.toBeNull();
+  await expect
+    .poll(() => document.querySelector('[data-testid="markdown-file-link-copy-path"]'))
+    .not.toBeNull();
+  expect(
+    document.querySelector('[data-testid="markdown-file-link-copy-relative-path"]'),
+  ).not.toBeNull();
   expect(document.querySelector('[data-testid="markdown-file-link-download"]')).not.toBeNull();
   expect(document.querySelector('[data-testid="markdown-file-link-reveal"]')).toBeNull();
   expect(document.querySelector('[data-testid="markdown-file-link-run-executable"]')).toBeNull();
@@ -178,9 +269,7 @@ it.each([
     .toEqual({ serverId: localServerId });
   expect(document.querySelector('[data-testid="markdown-file-link-run-executable"]')).toBeNull();
   expect(runExecutable).not.toHaveBeenCalled();
-  if (path.startsWith("C:/repo/")) {
-    expect(document.querySelector('[data-testid="markdown-file-link-download"]')).not.toBeNull();
-  }
+  expect(document.querySelector('[data-testid="markdown-file-link-download"]')).not.toBeNull();
 });
 
 it.each([

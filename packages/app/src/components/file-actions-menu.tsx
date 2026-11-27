@@ -53,6 +53,7 @@ interface FileActionsContextMenuContentProps {
   fileKind: "file" | "directory";
   fileExists?: boolean;
   onOpenFile?: () => void;
+  onShowInFiles?: () => void;
   onRunExecutable?: () => void;
   onOpenInEditor?: () => void;
   editorTargetName?: string;
@@ -81,6 +82,7 @@ export function FileActionsContextMenuContent({
   fileKind,
   fileExists = true,
   onOpenFile,
+  onShowInFiles,
   onRunExecutable,
   onOpenInEditor,
   editorTargetName,
@@ -144,15 +146,18 @@ export function FileActionsContextMenuContent({
             onSelect: onCollapseFolder,
           }
         : null,
-      availableFile && onOpenFile
-        ? {
-            key: "open-file",
-            group: "open",
-            label: t("workspace.fileActions.openFile"),
-            icon: FileText,
-            onSelect: onOpenFile,
-          }
-        : null,
+      optionalFileAction(availableFile, onOpenFile, {
+        key: "open-file",
+        group: "open",
+        label: t("workspace.fileActions.openFile"),
+        icon: FileText,
+      }),
+      optionalFileAction(fileKind === "directory" && fileExists, onShowInFiles, {
+        key: "show-in-files",
+        group: "open",
+        label: t("workspace.fileActions.showInFiles"),
+        icon: FolderOpen,
+      }),
       optionalFileAction(availableFile, onRunExecutable, {
         key: "run-executable",
         group: "open",
@@ -270,6 +275,7 @@ export function FileActionsContextMenuContent({
     onNewFile,
     onNewFolder,
     onOpenFile,
+    onShowInFiles,
     openInEditorAction,
     onOpenToSide,
     onRename,

@@ -81,6 +81,10 @@ import {
 import { useWorkspaceFileDragSource } from "@/attachments/use-workspace-file-drag-source";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { useToast } from "@/contexts/toast-context";
+import {
+  useWorkspaceFileRun,
+  type GetWorkspaceFileRunAction,
+} from "@/workspace/use-workspace-file-run";
 import { openDesktopTarget, useDesktopOpenTargets } from "@/workspace/desktop-open-targets";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { useOpenDirectoryInEditor } from "@/workspace/open-in-editor/directory";
@@ -117,6 +121,7 @@ interface TreeRowItemProps {
   isSelected: boolean;
   loading: boolean;
   onEntryPress: (entry: ExplorerEntry) => void;
+  getRunFileAction: GetWorkspaceFileRunAction;
   onSelectEntry: (entry: ExplorerEntry) => void;
   onCopyPath: (path: string) => void;
   onCopyRelativePath: (path: string) => void;
@@ -243,6 +248,7 @@ function TreeRowItem({
   isSelected,
   loading,
   onEntryPress,
+  getRunFileAction,
   onSelectEntry,
   onCopyPath,
   onCopyRelativePath,
@@ -271,13 +277,14 @@ function TreeRowItem({
     path: entry.path,
   });
 
+  const handleOpen = useCallback(() => onEntryPress(entry), [onEntryPress, entry]);
   const handlePress = useCallback(() => {
     const selection = isWeb ? window.getSelection() : null;
     if (selection && !selection.isCollapsed && selection.toString().length > 0) {
       return;
     }
-    onEntryPress(entry);
-  }, [onEntryPress, entry]);
+    handleOpen();
+  }, [handleOpen]);
 
   const handleSelect = useCallback(() => {
     onSelectEntry(entry);
@@ -381,6 +388,8 @@ function TreeRowItem({
       </ContextMenuTrigger>
       <FileActionsContextMenuContent
         fileKind={entry.kind}
+        onOpenFile={isDirectory ? undefined : handleOpen}
+        onRunExecutable={isDirectory ? undefined : getRunFileAction(entry.path)}
         onOpenInEditor={isDirectory && onOpenInEditor ? handleOpenInEditor : undefined}
         editorTargetName={editorTargetName}
         onCopyPath={handleCopy}
@@ -453,6 +462,11 @@ export function FileExplorerPane({
   });
   const toast = useToast();
   const isLocalDaemon = useIsLocalDaemon(serverId);
+  const { getRunFileAction } = useWorkspaceFileRun({
+    isLocalExecution: isLocalDaemon,
+    workspaceRoot: normalizedWorkspaceRoot,
+    onError: toast.error,
+  });
   const { targets: desktopOpenTargets } = useDesktopOpenTargets({
     isLocalExecution: isLocalDaemon,
   });
@@ -991,6 +1005,7 @@ export function FileExplorerPane({
           selectedEntryPath={selectedEntryPath}
           isDirectoryLoading={isDirectoryLoading}
           onEntryPress={handleEntryPress}
+          getRunFileAction={getRunFileAction}
           onSelectEntry={handleSelectEntry}
           onCopyPath={handleCopyPath}
           onCopyRelativePath={handleCopyRelativePath}
@@ -1013,6 +1028,7 @@ export function FileExplorerPane({
       expandedPaths,
       fsEntryDuplicateEnabled,
       fsEntryOpsEnabled,
+      getRunFileAction,
       handleCollapseDirectory,
       handleCopyPath,
       handleCopyRelativePath,
@@ -1463,6 +1479,7 @@ function TreeRowDispatcher({
   selectedEntryPath,
   isDirectoryLoading,
   onEntryPress,
+  getRunFileAction,
   onSelectEntry,
   onCopyPath,
   onCopyRelativePath,
@@ -1487,6 +1504,7 @@ function TreeRowDispatcher({
   selectedEntryPath: string | null;
   isDirectoryLoading: (path: string) => boolean;
   onEntryPress: (entry: ExplorerEntry) => void;
+  getRunFileAction: GetWorkspaceFileRunAction;
   onSelectEntry: (entry: ExplorerEntry) => void;
   onCopyPath: (path: string) => void | Promise<void>;
   onCopyRelativePath: (path: string) => void | Promise<void>;
@@ -1520,6 +1538,7 @@ function TreeRowDispatcher({
       isSelected={isSelected}
       loading={loading}
       onEntryPress={onEntryPress}
+      getRunFileAction={getRunFileAction}
       onSelectEntry={onSelectEntry}
       onCopyPath={onCopyPath}
       onCopyRelativePath={onCopyRelativePath}

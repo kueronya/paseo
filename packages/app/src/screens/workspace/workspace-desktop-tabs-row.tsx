@@ -20,6 +20,7 @@ import {
   ArrowRightToLine,
   Copy,
   Pencil,
+  Play,
   RotateCw,
   Columns2,
   Rows2,
@@ -95,6 +96,13 @@ import {
   useHorizontalScrollBoundary,
 } from "@/components/ui/horizontal-scroll-boundary";
 import { useSessionStore } from "@/stores/session-store";
+import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
+import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
+import { useToast } from "@/contexts/toast-context";
+import {
+  useWorkspaceFileRun,
+  type GetWorkspaceFileRunAction,
+} from "@/workspace/use-workspace-file-run";
 
 const DROPDOWN_WIDTH = 220;
 const DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH = 36;
@@ -129,6 +137,7 @@ const AGENT_TOOLTIP_TITLE_MAX_LENGTH = 80;
 const ThemedLoadingSpinner = withUnistyles(LoadingSpinner);
 const ThemedX = withUnistyles(X);
 const ThemedCopy = withUnistyles(Copy);
+const ThemedPlay = withUnistyles(Play);
 
 const ThemedRotateCw = withUnistyles(RotateCw);
 const ThemedArrowLeftToLine = withUnistyles(ArrowLeftToLine);
@@ -429,6 +438,8 @@ function TabContextMenuItem({
     switch (entry.icon) {
       case "copy":
         return <ThemedCopy size={16} uniProps={mutedColorMapping} />;
+      case "play":
+        return <ThemedPlay size={16} uniProps={mutedColorMapping} />;
       case "rotate-cw":
         return <ThemedRotateCw size={16} uniProps={mutedColorMapping} />;
       case "arrow-left-to-line":
@@ -1106,6 +1117,14 @@ function ResolvedWorkspaceDesktopTabsRow({
   onExitFocusMode,
 }: ResolvedWorkspaceDesktopTabsRowProps) {
   const { t } = useTranslation();
+  const toast = useToast();
+  const workspaceRoot = useWorkspaceDirectory(normalizedServerId, normalizedWorkspaceId) ?? "";
+  const isLocalDaemon = useIsLocalDaemon(normalizedServerId);
+  const { getRunFileAction } = useWorkspaceFileRun({
+    isLocalExecution: isLocalDaemon,
+    workspaceRoot,
+    onError: toast.error,
+  });
   const isCompact = useIsCompactFormFactor();
   const newTabKeys = useShortcutKeys("workspace-tab-new");
   const [tabsContainerWidth, setTabsContainerWidth] = useState<number>(0);
@@ -1172,6 +1191,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       copyAgentId: t("workspace.tabs.menu.copyAgentId"),
       copyTerminalId: t("workspace.tabs.menu.copyTerminalId"),
       copyFilePath: t("workspace.tabs.menu.copyFilePath"),
+      runFile: t("workspace.fileActions.run"),
       rename: t("workspace.tabs.menu.rename"),
       closeAbove: t("workspace.tabs.menu.closeAbove"),
       closeBelow: t("workspace.tabs.menu.closeBelow"),
@@ -1346,6 +1366,7 @@ function ResolvedWorkspaceDesktopTabsRow({
           onCopyAgentId={onCopyAgentId}
           onCopyTerminalId={onCopyTerminalId}
           onCopyFilePath={onCopyFilePath}
+          getRunFileAction={getRunFileAction}
           onReloadAgent={onReloadAgent}
           onRenameTab={onRenameTab}
           onCloseTabsToLeft={onCloseTabsToLeft}
@@ -1367,6 +1388,7 @@ function ResolvedWorkspaceDesktopTabsRow({
     },
     [
       activeDragTabId,
+      getRunFileAction,
       isFocused,
       layout.closeButtonPolicy,
       layout.items,
@@ -1504,6 +1526,7 @@ function ResolvedDesktopTabChip({
   onCopyAgentId,
   onCopyTerminalId,
   onCopyFilePath,
+  getRunFileAction,
   onReloadAgent,
   onRenameTab,
   onCloseTabsToLeft,
@@ -1532,6 +1555,7 @@ function ResolvedDesktopTabChip({
   onCopyAgentId: (agentId: string) => Promise<void> | void;
   onCopyTerminalId: (terminalId: string) => Promise<void> | void;
   onCopyFilePath: (path: string) => Promise<void> | void;
+  getRunFileAction: GetWorkspaceFileRunAction;
   onReloadAgent: (agentId: string) => Promise<void> | void;
   onRenameTab: (tab: WorkspaceTabDescriptor) => void;
   onCloseTabsToLeft: (tabId: string) => Promise<void> | void;
@@ -1561,6 +1585,7 @@ function ResolvedDesktopTabChip({
         onCopyAgentId,
         onCopyTerminalId,
         onCopyFilePath,
+        getRunFileAction,
         onReloadAgent,
         onRenameTab,
         onCloseTab,
@@ -1570,6 +1595,7 @@ function ResolvedDesktopTabChip({
         labels,
       }),
     [
+      getRunFileAction,
       index,
       item.tab,
       onCloseOtherTabs,

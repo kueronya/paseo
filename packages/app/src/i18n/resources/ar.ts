@@ -515,6 +515,7 @@ export const ar: TranslationResources = {
       run: "تشغيل",
       runFailed: "تعذّر تشغيل الملف",
       openFile: "افتح الملف",
+      showInFiles: "إظهار في الملفات",
       openIn: "فتح في {{target}}",
       openToSide: "فتح إلى الجانب",
       copyPath: "نسخ المسار",
