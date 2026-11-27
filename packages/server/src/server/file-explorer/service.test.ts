@@ -7,6 +7,7 @@ import {
   readFile,
   rm,
   stat,
+  symlink,
   truncate,
   writeFile,
 } from "node:fs/promises";
@@ -20,6 +21,7 @@ import {
   duplicateExplorerEntry,
   getExplorerFileVersion,
   getDownloadableFileInfo,
+  listDirectoryEntries,
   readExplorerFileBytes,
   readExplorerFile,
   renameExplorerEntry,
@@ -36,6 +38,24 @@ async function createTempDir(prefix: string): Promise<string> {
 }
 
 describe("file explorer service", () => {
+  it("lists links to workspace folders as directories", async () => {
+    const root = await createTempDir("paseo-folder-link-");
+    try {
+      const folder = path.join(root, "docs");
+      await mkdir(folder);
+      await symlink(folder, path.join(root, "docs-link"), "junction");
+
+      const { entries } = await listDirectoryEntries({ root });
+
+      expect(entries.find((entry) => entry.name === "docs-link")).toMatchObject({
+        kind: "directory",
+        path: "docs-link",
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("atomically writes an existing text file at the expected revision", async () => {
     const root = await createTempDir("paseo-file-write-");
     try {

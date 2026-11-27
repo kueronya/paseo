@@ -1,6 +1,7 @@
 import type { ParsedDiffFile } from "@getpaseo/protocol/messages";
 import type { InlineReviewActions } from "@/review";
 import type { ReviewableDiffTarget } from "@/utils/diff-layout";
+import type { GetWorkspaceFileRunAction } from "@/workspace/use-workspace-file-run";
 
 interface DiffDocumentBaseProps {
   files: ParsedDiffFile[];
@@ -22,6 +23,7 @@ export interface WorkingDiffMode {
   focusRequestId?: number;
   workspaceFileDragScope?: { serverId: string; workspaceId: string };
   onOpenFile?: (path: string) => void;
+  getRunFileAction?: GetWorkspaceFileRunAction;
   onOpenToSide?: (path: string) => void;
   onAddToChat?: (path: string) => void;
   onCopyPath?: (path: string) => void;

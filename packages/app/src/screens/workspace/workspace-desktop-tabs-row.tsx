@@ -30,6 +30,7 @@ import {
   Copy,
   Flag,
   Pencil,
+  Play,
   RotateCw,
   Columns2,
   Rows2,
@@ -109,6 +110,13 @@ import { useSessionStore } from "@/stores/session-store";
 import { useWindowMoveMenu } from "@/desktop/workspace-windows/menu";
 import type { WorkspaceTabColor } from "@/workspace-tabs/colors";
 import { WorkspaceTabColorDecoration } from "@/workspace-tabs/color-decoration";
+import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
+import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
+import { useToast } from "@/contexts/toast-context";
+import {
+  useWorkspaceFileRun,
+  type GetWorkspaceFileRunAction,
+} from "@/workspace/use-workspace-file-run";
 
 const DROPDOWN_WIDTH = 220;
 const DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH = 36;
@@ -147,6 +155,7 @@ const ThemedCircle = withUnistyles(Circle);
 const ThemedCircleCheck = withUnistyles(CircleCheck);
 const ThemedCopy = withUnistyles(Copy);
 const ThemedFlag = withUnistyles(Flag);
+const ThemedPlay = withUnistyles(Play);
 
 const ThemedRotateCw = withUnistyles(RotateCw);
 const ThemedArrowLeftToLine = withUnistyles(ArrowLeftToLine);
@@ -459,6 +468,8 @@ function TabContextMenuItem({
         return <ThemedFlag size={16} uniProps={mutedColorMapping} />;
       case "copy":
         return <ThemedCopy size={16} uniProps={mutedColorMapping} />;
+      case "play":
+        return <ThemedPlay size={16} uniProps={mutedColorMapping} />;
       case "rotate-cw":
         return <ThemedRotateCw size={16} uniProps={mutedColorMapping} />;
       case "arrow-left-to-line":
@@ -1148,6 +1159,14 @@ function ResolvedWorkspaceDesktopTabsRow({
   const { t } = useTranslation();
   const { settings } = useAppSettings();
   const { sidebarTabTypes } = settings;
+  const toast = useToast();
+  const workspaceRoot = useWorkspaceDirectory(normalizedServerId, normalizedWorkspaceId) ?? "";
+  const isLocalDaemon = useIsLocalDaemon(normalizedServerId);
+  const { getRunFileAction } = useWorkspaceFileRun({
+    isLocalExecution: isLocalDaemon,
+    workspaceRoot,
+    onError: toast.error,
+  });
   const isCompact = useIsCompactFormFactor();
   const sidebarOpen = usePanelStore(
     (state) => state.desktop.agentListOpen && !state.desktop.focusModeEnabled,
@@ -1225,6 +1244,7 @@ function ResolvedWorkspaceDesktopTabsRow({
       copyAgentId: t("workspace.tabs.menu.copyAgentId"),
       copyTerminalId: t("workspace.tabs.menu.copyTerminalId"),
       copyFilePath: t("workspace.tabs.menu.copyFilePath"),
+      runFile: t("workspace.fileActions.run"),
       rename: t("workspace.tabs.menu.rename"),
       closeAbove: t("workspace.tabs.menu.closeAbove"),
       closeBelow: t("workspace.tabs.menu.closeBelow"),
@@ -1409,6 +1429,7 @@ function ResolvedWorkspaceDesktopTabsRow({
           onCopyAgentId={onCopyAgentId}
           onCopyTerminalId={onCopyTerminalId}
           onCopyFilePath={onCopyFilePath}
+          getRunFileAction={getRunFileAction}
           onReloadAgent={onReloadAgent}
           onRenameTab={onRenameTab}
           onCloseTabsToLeft={onCloseTabsToLeft}
@@ -1430,6 +1451,7 @@ function ResolvedWorkspaceDesktopTabsRow({
     },
     [
       activeDragTabId,
+      getRunFileAction,
       isFocused,
       layout.closeButtonPolicy,
       layout.items,
@@ -1575,6 +1597,7 @@ function ResolvedDesktopTabChip({
   onCopyAgentId,
   onCopyTerminalId,
   onCopyFilePath,
+  getRunFileAction,
   onReloadAgent,
   onRenameTab,
   onCloseTabsToLeft,
@@ -1604,6 +1627,7 @@ function ResolvedDesktopTabChip({
   onCopyAgentId: (agentId: string) => Promise<void> | void;
   onCopyTerminalId: (terminalId: string) => Promise<void> | void;
   onCopyFilePath: (path: string) => Promise<void> | void;
+  getRunFileAction: GetWorkspaceFileRunAction;
   onReloadAgent: (agentId: string) => Promise<void> | void;
   onRenameTab: (tab: WorkspaceTabDescriptor) => void;
   onCloseTabsToLeft: (tabId: string) => Promise<void> | void;
@@ -1635,6 +1659,7 @@ function ResolvedDesktopTabChip({
         onCopyAgentId,
         onCopyTerminalId,
         onCopyFilePath,
+        getRunFileAction,
         onReloadAgent,
         onRenameTab,
         onCloseTab,
@@ -1644,6 +1669,7 @@ function ResolvedDesktopTabChip({
         labels,
       }),
     [
+      getRunFileAction,
       index,
       item.tab,
       reviewActions,

@@ -616,6 +616,7 @@ export const fr: TranslationResources = {
       run: "Exécuter",
       runFailed: "Impossible d’exécuter le fichier",
       openFile: "Ouvrir le fichier",
+      showInFiles: "Afficher dans Fichiers",
       openIn: "Ouvrir dans {{target}}",
       openToSide: "Ouvrir sur le côté",
       copyPath: "Copier le chemin",

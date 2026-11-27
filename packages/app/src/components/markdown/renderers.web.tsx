@@ -14,7 +14,7 @@ import type {
   MarkdownRenderers,
 } from "react-native-enriched-markdown";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { useFileLink } from "@/assistant-file-links";
+import { useFileLink, type InlinePathTarget } from "@/assistant-file-links";
 import { useAssistantFileLinkResolverContext } from "@/assistant-file-links/provider";
 import { MARKDOWN_COPY_RECOGNIZED_LINK_ATTRIBUTE } from "@/assistant-selection-copy/markup";
 import { useForgeShorthand } from "@/git/forge-shorthand";
@@ -24,7 +24,12 @@ import { useStableEvent } from "@/hooks/use-stable-event";
 import type { Theme } from "@/styles/theme";
 import { MermaidFence, MermaidStreamingContext } from "./fence/mermaid";
 import { isRecognizedLink, markdownLinkSource } from "./source";
-import { FileLinkMenu, openFileLinkMenu, type FileLinkMenuTarget } from "./file-link-menu.web";
+import {
+  FileLinkMenu,
+  openFileLinkMenu,
+  visibleFileLinkMenu,
+  type FileLinkMenuRequest,
+} from "./file-link-menu.web";
 import { WebBlockquote } from "./quote-block.web";
 
 const ThemedCodeBlock = withUnistyles(HighlightedCodeBlock);
@@ -58,17 +63,13 @@ function WebLink({
   const environment = configRef.current;
   // A forge reference like `#12` carries its web URL so hover, copy and new-tab opens work.
   const forgeUrl = link.sourceType === "text" ? forgeShorthand?.resolve(link.url) : null;
-  const { tooltipPath, onHoverIn, onPress, canResolveFile, resolveTarget } = useFileLink(
+  const { tooltipPath, onHoverIn, canResolveFile, resolveTarget, target } = useFileLink(
     forgeUrl ? markdownLinkSource(forgeUrl) : markdownLinkSource(link.url, link.sourceType),
   );
   const tooltip = forgeUrl ?? tooltipPath;
   const [hovered, setHovered] = useState(false);
-  const [fileMenu, setFileMenu] = useState<FileLinkMenuTarget | null>(null);
-  const visibleFileMenu =
-    fileMenu?.serverId === environment.serverId &&
-    fileMenu?.workspaceRoot === environment.workspaceRoot
-      ? fileMenu
-      : null;
+  const [fileMenu, setFileMenu] = useState<FileLinkMenuRequest | null>(null);
+  const visibleFileMenu = visibleFileLinkMenu(fileMenu, environment, anchorProps.href);
   const handleMouseEnter = useCallback(() => setHovered(true), []);
   const handleMouseLeave = useCallback(() => setHovered(false), []);
   const canShowFileMenu =
@@ -77,7 +78,7 @@ function WebLink({
     !!environment.serverId &&
     !!environment.workspaceRoot &&
     !!environment.onOpenWorkspaceFile;
-  const handleContextMenu = useStableEvent(async (event: MouseEvent<HTMLAnchorElement>) => {
+  const handleContextMenu = useStableEvent((event: MouseEvent<HTMLAnchorElement>) => {
     const selection = event.currentTarget.ownerDocument.getSelection();
     if (
       !canShowFileMenu ||
@@ -86,8 +87,11 @@ function WebLink({
       anchorProps.onContextMenu?.(event);
       return;
     }
-    const menu = await openFileLinkMenu(event, configRef, resolveTarget);
+    const menu = openFileLinkMenu(event, configRef, { resolveTarget, target });
     if (menu) setFileMenu(menu);
+  });
+  const openMenuTarget = useStableEvent((resolvedTarget: InlinePathTarget) => {
+    configRef.current.onOpenWorkspaceFile?.(resolvedTarget, "preferred");
   });
   const closeFileMenu = useCallback(() => setFileMenu(null), []);
   const anchorStyle = useMemo(
@@ -132,7 +136,7 @@ function WebLink({
         </TooltipContent>
       ) : null}
       {visibleFileMenu ? (
-        <FileLinkMenu menu={visibleFileMenu} onOpen={onPress} onClose={closeFileMenu} />
+        <FileLinkMenu menu={visibleFileMenu} onOpen={openMenuTarget} onClose={closeFileMenu} />
       ) : null}
     </Tooltip>
   );

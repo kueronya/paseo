@@ -25,6 +25,7 @@ import {
 } from "@/git/file-header-presentation";
 import type { DiffFileHeader } from "@/git/diff-snapshot";
 import { inlineUnistylesStyle } from "@/styles/unistyles-inline-style";
+import type { GetWorkspaceFileRunAction } from "@/workspace/use-workspace-file-run";
 
 export interface FileHeaderProps {
   file: DiffFileHeader;
@@ -38,6 +39,7 @@ export interface FileHeaderProps {
   onActivate?: (path: string) => void;
   onSelect?: (path: string) => void;
   onOpenFile?: (path: string) => void;
+  getRunFileAction?: GetWorkspaceFileRunAction;
   onOpenToSide?: (path: string) => void;
   onAddToChat?: (path: string) => void;
   onCopyPath?: (path: string) => void;
@@ -131,6 +133,7 @@ function fileChange(file: DiffFileHeader): "added" | "deleted" | "modified" {
 function FileHeaderMenu({
   file,
   onOpenFile,
+  getRunFileAction,
   onOpenToSide,
   onAddToChat,
   onCopyPath,
@@ -162,6 +165,7 @@ function FileHeaderMenu({
       fileKind="file"
       fileExists={!file.isDeleted}
       onOpenFile={onOpenFile ? openFile : undefined}
+      onRunExecutable={getRunFileAction?.(file.path)}
       onOpenToSide={onOpenToSide ? openToSide : undefined}
       onCopyPath={onCopyPath ? copyPath : undefined}
       onCopyRelativePath={onCopyRelativePath ? copyRelativePath : undefined}

@@ -608,6 +608,7 @@ export const zhCN: TranslationResources = {
       run: "运行",
       runFailed: "无法运行该文件",
       openFile: "打开文件",
+      showInFiles: "在文件中显示",
       openIn: "在 {{target}} 中打开",
       openToSide: "在侧边打开",
       copyPath: "复制路径",

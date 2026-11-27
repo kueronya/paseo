@@ -607,6 +607,7 @@ export const en = {
       run: "Run",
       runFailed: "Failed to run the file",
       openFile: "Open file",
+      showInFiles: "Show in Files",
       openIn: "Open in {{target}}",
       openToSide: "Open to the side",
       copyPath: "Copy path",

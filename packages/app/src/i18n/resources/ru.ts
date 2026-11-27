@@ -614,6 +614,7 @@ export const ru: TranslationResources = {
       run: "Запустить",
       runFailed: "Не удалось запустить файл",
       openFile: "Открыть файл",
+      showInFiles: "Показать в файлах",
       openIn: "Открыть в {{target}}",
       openToSide: "Открыть сбоку",
       copyPath: "Копировать путь",

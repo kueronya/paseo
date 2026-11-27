@@ -2,7 +2,7 @@ import { usePaneContext } from "@/panels/pane-context";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { PluginFile, PluginTab } from "@getpaseo/plugin/client";
 import { Text, View } from "react-native";
-import { Download } from "lucide-react-native";
+import { Download, Play } from "lucide-react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,8 @@ import { FilePanelPicker, FilePanelView, useFilePanelChoice, type FilePanel } fr
 import { resolveFilePreviewReadTarget } from "@/file-explorer/preview-target";
 import { useFileDownload } from "@/hooks/use-file-download";
 import { useAppActivelyVisible } from "@/hooks/use-app-visible";
+import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
+import { useToast } from "@/contexts/toast-context";
 import {
   usePublishPanelInstanceAttributes,
   type PanelInstanceAttributes,
@@ -21,6 +23,7 @@ import { useSessionStore } from "@/stores/session-store";
 import { buildAbsoluteExplorerPath } from "@/utils/explorer-paths";
 import { formatFileSize } from "@/utils/format-file-size";
 import type { WorkspaceFileLocation } from "@/workspace/file-open";
+import { useWorkspaceFileRun } from "@/workspace/use-workspace-file-run";
 
 /**
  * The file tab: stats the file, picks its panel and mounts it. The panel reads, saves and shows
@@ -44,6 +47,13 @@ export function FilePane({
   const connected = useSessionStore((state) => Boolean(state.sessions[serverId]?.client));
   const root = workspaceRoot.trim();
   const path = location.path.trim();
+  const toast = useToast();
+  const isLocalDaemon = useIsLocalDaemon(serverId);
+  const { getRunFileAction, isRunning } = useWorkspaceFileRun({
+    isLocalExecution: isLocalDaemon,
+    workspaceRoot: root,
+    onError: toast.error,
+  });
   const target = useMemo(
     () => (path ? resolveFilePreviewReadTarget({ path, workspaceRoot: root }) : null),
     [path, root],
@@ -125,13 +135,21 @@ export function FilePane({
       </>
     );
   } else if (!panel) {
+    const runFile = getRunFileAction(path);
     body = (
       <>
         <Text style={styles.mutedText}>{t("panels.file.binaryPreviewUnavailable")}</Text>
         <Text style={styles.mutedText}>{formatFileSize(snapshot.size)}</Text>
-        <Button variant="outline" leftIcon={Download} onPress={handleDownload}>
-          {t("workspace.fileActions.download")}
-        </Button>
+        <View style={styles.fileActions}>
+          {runFile ? (
+            <Button variant="outline" leftIcon={Play} loading={isRunning} onPress={runFile}>
+              {t("workspace.fileActions.run")}
+            </Button>
+          ) : null}
+          <Button variant="outline" leftIcon={Download} onPress={handleDownload}>
+            {t("workspace.fileActions.download")}
+          </Button>
+        </View>
       </>
     );
   } else {
@@ -207,6 +225,12 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     gap: theme.spacing[3],
     padding: theme.spacing[4],
+  },
+  fileActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: theme.spacing[2],
   },
   errorText: {
     color: theme.colors.destructive,

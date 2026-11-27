@@ -39,14 +39,19 @@ const WINDOWS_RUN_EXTENSIONS = [
   ".appx",
   ".appxbundle",
 ];
+const WINDOWS_SCRIPT_HOST_EXTENSIONS = new Set([".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh"]);
 const INVALID_WINDOWS_RUN_PATH = "Choose a supported file in the local workspace.";
 
 export function getWindowsRunExtensions(pathExt: string | undefined): string[] {
   // PATHEXT covers commands. Windows opens installer packages through their shell associations.
+  // Script Host extensions can open source files in a different runtime than their project uses.
   const configured = (pathExt ?? "")
     .split(";")
     .map((extension) => extension.trim().toLowerCase())
-    .filter((extension) => /^\.[a-z0-9][a-z0-9_-]*$/.test(extension));
+    .filter(
+      (extension) =>
+        /^\.[a-z0-9][a-z0-9_-]*$/.test(extension) && !WINDOWS_SCRIPT_HOST_EXTENSIONS.has(extension),
+    );
   return [...new Set([...WINDOWS_RUN_EXTENSIONS, ...configured])];
 }
 
@@ -58,6 +63,7 @@ interface WindowsExecutableOwner {
 
 export function createWindowsExecutableOpener(owner: WindowsExecutableOwner) {
   const extensions = new Set(owner.extensions);
+  const pending = new Set<string>();
   return async (input: unknown, confirm: (filePath: string) => Promise<boolean>): Promise<void> => {
     if (owner.platform !== "win32") {
       throw new Error("Running this file requires Paseo Desktop on Windows.");
@@ -85,8 +91,14 @@ export function createWindowsExecutableOpener(owner: WindowsExecutableOwner) {
     ) {
       throw new Error(INVALID_WINDOWS_RUN_PATH);
     }
-    if (!(await confirm(executable))) return;
-    const error = await owner.open(executable);
-    if (error) throw new Error(error);
+    if (pending.has(executable)) return;
+    pending.add(executable);
+    try {
+      if (!(await confirm(executable))) return;
+      const error = await owner.open(executable);
+      if (error) throw new Error(error);
+    } finally {
+      pending.delete(executable);
+    }
   };
 }
