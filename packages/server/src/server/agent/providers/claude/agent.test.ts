@@ -151,6 +151,69 @@ describe("convertClaudeHistoryEntry", () => {
     ]);
   });
 
+  test.each(["", "Keep this caption"])(
+    "replays a queued Claude steer with a PNG and caption %j",
+    async (caption) => {
+      const data =
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNQLDmvWHKeAUIBACRGBZGflvkuAAAAAElFTkSuQmCC";
+      const messageId = "c25c3e4e-ea67-435e-89e7-044d1e51db29";
+      const entry = {
+        type: "attachment",
+        uuid: "queued-attachment-1",
+        parentUuid: null,
+        attachment: {
+          type: "queued_command",
+          commandMode: "prompt",
+          source_uuid: messageId,
+          prompt: [
+            ...(caption ? [{ type: "text", text: caption }] : []),
+            { type: "image", source: { type: "base64", media_type: "image/png", data } },
+          ],
+        },
+      };
+
+      const configDir = await fs.mkdtemp(path.join(os.tmpdir(), "paseo-claude-steer-replay-"));
+      const cwd = process.cwd();
+      const sessionId = "steer-replay";
+      const promptImageDirectory = path.join(configDir, "prompt-images");
+      const client = new ClaudeAgentClient({
+        logger: createTestLogger(),
+        resolveVersion: async () => "2.1.330",
+        runtimeSettings: { env: { CLAUDE_CONFIG_DIR: configDir } },
+      });
+      try {
+        const projectDir = claudeProjectDirSync(cwd, { configDir });
+        await fs.mkdir(projectDir, { recursive: true });
+        await fs.writeFile(
+          path.join(projectDir, `${sessionId}.jsonl`),
+          `${JSON.stringify(entry)}\n`,
+        );
+        const session = await client.resumeSession(
+          { provider: "claude", sessionId, metadata: { cwd } },
+          undefined,
+          { promptImageDirectory },
+        );
+        try {
+          const events = await Array.fromAsync(session.streamHistory());
+          const items = events.flatMap((event) => (event.type === "timeline" ? [event.item] : []));
+          expect(items).toEqual([
+            { type: "user_message", text: caption, messageId, imagePaths: [expect.any(String)] },
+          ]);
+          const [item] = items;
+          const imagePath = item?.type === "user_message" ? item.imagePaths?.[0] : undefined;
+          if (!imagePath) throw new Error("Expected a replayed image path");
+          expect(path.dirname(imagePath)).toBe(promptImageDirectory);
+          expect(path.extname(imagePath)).toBe(".png");
+          expect(await fs.readFile(imagePath)).toEqual(Buffer.from(data, "base64"));
+        } finally {
+          await session.close();
+        }
+      } finally {
+        await fs.rm(configDir, { recursive: true, force: true });
+      }
+    },
+  );
+
   test("converts compact boundary metadata variants", async () => {
     const fixtures = [
       {

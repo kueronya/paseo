@@ -104,6 +104,7 @@ import {
   AgentStreamCoalescer,
 } from "./agent-stream-coalescer.js";
 import { limitAgentTimelineItemContent } from "./agent-timeline-content.js";
+import { materializePromptImagePaths } from "./providers/provider-image-output.js";
 import {
   AgentRunState,
   type ForegroundPromptStart,
@@ -417,6 +418,7 @@ export interface AgentManagerOptions {
   providerDefinitions?: ProviderEnabledMap;
   idFactory?: () => string;
   registry?: AgentStorage;
+  promptImageDirectory?: string;
   onAgentAttention?: AgentAttentionCallback;
   onWorkspaceStateMayHaveChanged?: (params: { cwd: string }) => void;
   timelineStore?: InMemoryAgentTimelineStore;
@@ -977,6 +979,7 @@ export class AgentManager {
   private logger: Logger;
   private readonly rescueTimeouts: Required<AgentManagerRescueTimeouts>;
   private readonly beforeSteerUnavailableFallback?: AgentManagerOptions["beforeSteerUnavailableFallback"];
+  private readonly promptImageDirectory?: string;
   private acceptingAgentRegistrations = true;
 
   constructor(options: AgentManagerOptions) {
@@ -985,6 +988,7 @@ export class AgentManager {
     this.timelineStore = options.timelineStore ?? new InMemoryAgentTimelineStore();
     this.idFactory = options.idFactory ?? (() => randomUUID());
     this.registry = options?.registry;
+    this.promptImageDirectory = options.promptImageDirectory;
     this.durableTimelineStore = options?.durableTimelineStore;
     this.onAgentAttention = options?.onAgentAttention;
     this.onWorkspaceStateMayHaveChanged = options?.onWorkspaceStateMayHaveChanged;
@@ -4094,9 +4098,24 @@ export class AgentManager {
     if (!clientMessageId) {
       return;
     }
+    const imagePaths =
+      typeof prompt === "string"
+        ? []
+        : await materializePromptImagePaths(
+            prompt.filter((block) => block.type === "image"),
+            {
+              directory: this.promptImageDirectory,
+              onError: (err) =>
+                this.logger.warn(
+                  { err, agentId: agent.id },
+                  "Could not store steered prompt image",
+                ),
+            },
+          );
     this.recordSubmittedPrompt(agent, prompt, clientMessageId, "accepted", {
       messageId: clientMessageId,
       turnId: expectedTurnId,
+      imagePaths,
       ...(providerMessageId ? { providerMessageId } : {}),
     });
     this.emitState(agent);
@@ -6117,12 +6136,18 @@ export class AgentManager {
     prompt: AgentPromptInput,
     clientMessageId: string,
     outcome: "accepted" | "rejected",
-    options?: { messageId?: string; providerMessageId?: string; turnId?: string },
+    options?: {
+      messageId?: string;
+      providerMessageId?: string;
+      turnId?: string;
+      imagePaths?: string[];
+    },
   ): void {
     const items = projectAgentMessages({
       type: "user_message",
       text: submittedPromptText(prompt),
       clientMessageId,
+      ...(options?.imagePaths?.length ? { imagePaths: options.imagePaths } : {}),
       ...(options?.messageId ? { messageId: options.messageId } : {}),
     });
     for (const item of items) {
@@ -6743,6 +6768,7 @@ export class AgentManager {
     const context: AgentLaunchContext = {
       agentId,
       wrap,
+      promptImageDirectory: this.promptImageDirectory,
       ...pluginPromptContext(appendSystemPrompt),
       mcpServers,
       mcpServerOwners,

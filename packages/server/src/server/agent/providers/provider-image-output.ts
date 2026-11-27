@@ -78,10 +78,32 @@ async function refillDecodeBudget(): Promise<void> {
   pendingDecodeYield = undefined;
 }
 
-export async function materializeProviderImage(image: {
+export interface Base64Image {
   data: string;
   mimeType: string | null;
-}): Promise<MaterializedProviderImage> {
+}
+
+export async function materializePromptImagePaths(
+  images: Base64Image[],
+  options?: { directory?: string; onError?: (error: unknown) => void },
+): Promise<string[]> {
+  const paths: string[] = [];
+  for (const image of images) {
+    try {
+      const file = await materializeProviderImage(image, options?.directory);
+      paths.push(file.path);
+    } catch (error) {
+      // The prompt can already have been accepted even if its thumbnail cannot be stored.
+      options?.onError?.(error);
+    }
+  }
+  return paths;
+}
+
+export async function materializeProviderImage(
+  image: Base64Image,
+  durableDirectory?: string,
+): Promise<MaterializedProviderImage> {
   const maxEncodedCharacters = Math.ceil(MAX_PROVIDER_IMAGE_BYTES / 3) * 4;
   // Check length before inspecting/copying the payload, including a bounded data URI header.
   if (image.data.length > maxEncodedCharacters + 256) {
@@ -102,6 +124,10 @@ export async function materializeProviderImage(image: {
   const hash = createHash("sha256");
   for await (const bytes of decodeImage(data)) hash.update(bytes);
   const filename = `${hash.digest("hex")}.${getImageExtension(mimeType)}`;
+  if (durableDirectory) {
+    await fs.mkdir(durableDirectory, { recursive: true, mode: PRIVATE_ATTACHMENT_DIR_MODE });
+    return materializeInDirectory(durableDirectory, filename, data);
+  }
   const directory = getMaterializedImageAttachmentDir();
   const dir = await directory;
   try {
