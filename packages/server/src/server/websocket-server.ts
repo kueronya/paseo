@@ -24,7 +24,7 @@ import {
 import type { CreationSnapshot } from "@getpaseo/protocol/messages";
 import { CreationService } from "./creation/index.js";
 import { MessageReceipts } from "./message-receipts/index.js";
-import { PromptQueue } from "./agent/prompt-queue/index.js";
+import { PromptQueue, QueuedPromptNotSentError } from "./agent/prompt-queue/index.js";
 import { FilePromptQueueStorage } from "./agent/prompt-queue/store.js";
 import { buildAgentPrompt } from "./agent/prompt-attachments.js";
 import { AgentAttachmentSchema } from "@getpaseo/protocol/messages";
@@ -794,7 +794,7 @@ export class VoiceAssistantWebSocketServer {
     });
     this.messageReceipts = new MessageReceipts(join(paseoHome, "agent-requests"));
     this.promptQueue = new PromptQueue({
-      storage: new FilePromptQueueStorage(join(paseoHome, "prompt-queues.json")),
+      storage: new FilePromptQueueStorage(join(paseoHome, "prompt-queues.json"), this.logger),
       agentState: async (agentId) => {
         const agent = agentManager.getAgent(agentId);
         const record = await agentStorage.get(agentId);
@@ -809,13 +809,16 @@ export class VoiceAssistantWebSocketServer {
         return { exists, canDrain };
       },
       dispatch: async (agentId, message, behavior) => {
-        const attachments = AgentAttachmentSchema.array().parse(message.attachments ?? []);
-        const prompt = buildAgentPrompt(message.text, message.images, attachments);
+        const attachments = AgentAttachmentSchema.array().safeParse(message.attachments ?? []);
+        if (!attachments.success)
+          throw new QueuedPromptNotSentError("Invalid queued attachments.", "message");
+        const prompt = buildAgentPrompt(message.text, message.images, attachments.data);
         await this.messageReceipts.send({
           agentId,
           messageId: message.id,
           request: { prompt, activeTurnBehavior: behavior },
-          send: async () => {
+          send: async (writePendingReceipt) => {
+            let deliveryPossible = false;
             const result = await sendPromptToAgent({
               agentMessages: this.agentMessages,
               agentManager,
@@ -825,7 +828,17 @@ export class VoiceAssistantWebSocketServer {
               activeTurnBehavior: behavior,
               clearPendingPermissions: true,
               messageId: message.id,
+              admit: () => !agentStorage.isDeleting(agentId),
+              beforeDispatch: async () => {
+                if (agentStorage.isDeleting(agentId))
+                  throw new Error("The agent is being deleted.");
+                await writePendingReceipt();
+                deliveryPossible = true;
+              },
               logger: this.logger,
+            }).catch((error: unknown) => {
+              if (deliveryPossible) throw error;
+              throw new QueuedPromptNotSentError(error);
             });
             if (result.disposition === "turn_started")
               await waitForAgentRunStartWithTimeout(agentManager, agentId, result.started);
@@ -833,7 +846,7 @@ export class VoiceAssistantWebSocketServer {
         });
       },
       onError: (err, agentId) =>
-        this.logger.error({ err, agentId }, "Queued message dispatch failed"),
+        this.logger.error({ err, agentId }, "Prompt queue operation failed"),
     });
     this.unsubscribePromptQueueAgents = agentManager.subscribe(
       (event) => {
@@ -843,7 +856,10 @@ export class VoiceAssistantWebSocketServer {
       { includeInternal: true },
     );
     this.unsubscribePromptQueueRemovals = agentStorage.subscribeRemovals((agentId) =>
-      this.promptQueue.discard(agentId),
+      this.promptQueue.discard(agentId).catch((err: unknown) => {
+        // The record is already gone. Restore will prune orphaned queue data.
+        this.logger.error({ err, agentId }, "Failed to discard a deleted agent's prompt queue");
+      }),
     );
     this.creationService = new CreationService(
       join(paseoHome, "creations"),

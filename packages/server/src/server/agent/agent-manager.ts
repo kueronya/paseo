@@ -2771,8 +2771,7 @@ export class AgentManager {
   async getAgentGoal(agentId: string): Promise<AgentGoal | null> {
     return this.runLifecycleMutation(agentId, async () => {
       const agent = this.requireSessionAgent(agentId);
-      if (!this.hasInteractiveSession(agentId)) return agent.goal ?? null;
-      if (!agent.session.getGoal) throw new Error("Agent session does not support goals");
+      if (!this.hasInteractiveSession(agentId) || !agent.session.getGoal) return agent.goal ?? null;
       agent.goal = await agent.session.getGoal();
       await this.drainSessionEvents(agentId);
       this.touchUpdatedAt(agent);
@@ -5142,7 +5141,11 @@ export class AgentManager {
 
     this.syncControls(agent);
     if (agent.session.getGoal && agent.capabilities.supportsGoalControl) {
-      agent.goal = await agent.session.getGoal();
+      try {
+        agent.goal = await agent.session.getGoal();
+      } catch (err) {
+        this.logger.warn({ err, agentId: agent.id }, "Failed to refresh agent goal");
+      }
     }
     await this.refreshRuntimeInfo(agent, options);
   }

@@ -160,7 +160,6 @@ import { parsePluginClientId } from "./plugins/plugin-session-identity.js";
 import { buildAgentForkContextAttachment } from "./agent/activity-curator.js";
 import { buildAgentPrompt } from "./agent/prompt-attachments.js";
 import type { PromptQueue } from "./agent/prompt-queue/index.js";
-import { AgentAttachmentSchema } from "@getpaseo/protocol/messages";
 import type { StructuredGenerationDaemonConfig } from "./agent/structured-generation-providers.js";
 import {
   getAgentStreamEventTurnId,
@@ -9181,9 +9180,6 @@ export class Session {
       if (!this.promptQueue) throw new Error("The host does not support durable message queues.");
       const resolved = await this.resolveAgentIdentifier(msg.agentId);
       if (!resolved.ok) throw new Error(resolved.error);
-      if (msg.mutation.kind === "enqueue") {
-        AgentAttachmentSchema.array().parse(msg.mutation.message.attachments ?? []);
-      }
       const messages = await this.promptQueue.mutate(resolved.agentId, msg.mutation);
       this.emit({
         type: "agent.queue.mutate.response",

@@ -1,5 +1,10 @@
 import type { AgentQueueMutation, QueuedAgentMessage } from "@getpaseo/protocol/messages";
-import type { PromptQueueStorage } from "./store.js";
+import { getErrorMessage } from "@getpaseo/protocol/error-utils";
+import {
+  StoredQueuedMessageSchema,
+  type PromptQueueStorage,
+  type StoredQueuedMessage,
+} from "./store.js";
 
 export interface PromptQueueAgentState {
   exists: boolean;
@@ -14,7 +19,18 @@ export interface PromptQueueDependencies {
     message: QueuedAgentMessage,
     behavior: "steer" | "interrupt",
   ): Promise<void>;
-  onError(error: unknown, agentId: string): void;
+  onError(error: unknown, agentId?: string): void;
+}
+
+export class QueuedPromptNotSentError extends Error {
+  constructor(
+    cause: unknown,
+    readonly scope: "agent" | "message" = "agent",
+  ) {
+    super(`Message was not sent. ${getErrorMessage(cause)}`, {
+      cause,
+    });
+  }
 }
 
 const UNKNOWN_DELIVERY =
@@ -41,34 +57,40 @@ function assertQueueCapacity(messages: QueuedAgentMessage[]): void {
 /** One daemon owns admission and dispatch, independent of connected clients. */
 export class PromptQueue {
   readonly ready: Promise<void>;
-  private queues: Record<string, QueuedAgentMessage[]> = {};
+  private queues: Record<string, StoredQueuedMessage[]> = {};
   private readonly listeners = new Set<(agentId: string) => void>();
   private readonly operations = new Map<string, Promise<unknown>>();
   private saveTail: Promise<void> = Promise.resolve();
   private stopped = false;
+  private restoreError: Error | null = null;
 
   constructor(private readonly dependencies: PromptQueueDependencies) {
-    this.ready = this.restore();
+    this.ready = this.restore().catch((cause: unknown) => {
+      this.restoreError = new Error("The host could not restore the message queue.", { cause });
+      this.dependencies.onError(this.restoreError);
+    });
   }
 
   private async restore(): Promise<void> {
-    this.queues = await this.dependencies.storage.load();
-    let interrupted = false;
-    for (const [agentId, messages] of Object.entries(this.queues)) {
-      const state = await this.dependencies.agentState(agentId);
-      if (!state.exists) {
-        delete this.queues[agentId];
-        interrupted = true;
-        continue;
-      }
+    const queues = await this.dependencies.storage.load();
+    let needsSave = false;
+    for (const messages of Object.values(queues)) {
       for (const message of messages) {
         if (message.status !== "dispatching") continue;
         message.status = "failed";
         message.error = UNKNOWN_DELIVERY;
-        interrupted = true;
+        delete message.failureScope;
+        needsSave = true;
       }
     }
-    if (interrupted) await this.dependencies.storage.save(this.queues);
+    // Publish readable messages even if reconciliation fails and the queue becomes read-only.
+    this.queues = queues;
+    for (const agentId of Object.keys(queues)) {
+      if ((await this.dependencies.agentState(agentId)).exists) continue;
+      delete queues[agentId];
+      needsSave = true;
+    }
+    if (needsSave) await this.dependencies.storage.save(queues);
   }
 
   snapshot(agentId: string): QueuedAgentMessage[] {
@@ -81,7 +103,7 @@ export class PromptQueue {
     }));
   }
 
-  private messages(agentId: string): QueuedAgentMessage[] {
+  private messages(agentId: string): StoredQueuedMessage[] {
     return this.queues[agentId] ?? [];
   }
 
@@ -92,11 +114,13 @@ export class PromptQueue {
 
   async discard(agentId: string): Promise<void> {
     await this.ready;
-    await this.serialize(agentId, () => this.commit(agentId, null));
+    if (this.restoreError) return; // Restore prunes deleted agents when storage is readable again.
+    await this.commit(agentId, null);
   }
 
   async mutate(agentId: string, mutation: AgentQueueMutation): Promise<QueuedAgentMessage[]> {
     await this.ready;
+    if (this.restoreError) throw this.restoreError;
     return this.serialize(agentId, async () => {
       if (this.stopped) throw new Error("The host is shutting down.");
       const state = await this.dependencies.agentState(agentId);
@@ -108,19 +132,25 @@ export class PromptQueue {
       const current = this.messages(agentId);
       const next = current.slice();
       if (mutation.kind === "enqueue") {
-        const existing = current.find((message) => message.id === mutation.message.id);
+        const queued = StoredQueuedMessageSchema.parse({
+          ...mutation.message,
+          status: "queued",
+          error: null,
+          failureScope: undefined,
+        });
+        const existing = current.find((message) => message.id === queued.id);
         if (existing) {
           if (
-            existing.text !== mutation.message.text ||
-            JSON.stringify(existing.images) !== JSON.stringify(mutation.message.images) ||
-            JSON.stringify(existing.attachments) !== JSON.stringify(mutation.message.attachments)
+            existing.text !== queued.text ||
+            JSON.stringify(existing.images) !== JSON.stringify(queued.images) ||
+            JSON.stringify(existing.attachments) !== JSON.stringify(queued.attachments)
           ) {
             throw new Error("Queued message identity already belongs to another message.");
           }
           return this.snapshot(agentId);
         }
         if (current.length >= 64) throw new Error("The message queue is full.");
-        next.push({ ...mutation.message, status: "queued", error: null });
+        next.push(queued);
       } else {
         const index = current.findIndex((message) => message.id === mutation.messageId);
         if (index < 0) throw new Error("The queued message was already changed on another device.");
@@ -128,7 +158,7 @@ export class PromptQueue {
         if (message.status === "dispatching") throw new Error("This message is being sent.");
         if (mutation.kind === "remove") next.splice(index, 1);
         if (mutation.kind === "edit") {
-          if (message.status === "failed") throw new Error(UNKNOWN_DELIVERY);
+          if (message.status === "failed") throw new Error(message.error ?? UNKNOWN_DELIVERY);
           next[index] = { ...message, text: mutation.text };
         }
         if (mutation.kind === "move") {
@@ -151,11 +181,14 @@ export class PromptQueue {
     void this.ready
       .then(() =>
         this.serialize(agentId, async () => {
-          if (this.stopped) return;
+          if (this.stopped || this.restoreError) return;
           const state = await this.dependencies.agentState(agentId);
-          const first = this.messages(agentId)[0];
-          if (!state.canDrain || first?.status !== "queued") return;
-          await this.dispatch(agentId, first.id, "steer");
+          if (!state.canDrain) return;
+          const messages = this.messages(agentId);
+          if (messages.some((message) => message.status === "failed" && !message.failureScope))
+            return;
+          const first = messages.find((message) => message.status !== "failed");
+          if (first?.status === "queued") await this.dispatch(agentId, first.id, "steer");
         }),
       )
       .catch((error) => this.dependencies.onError(error, agentId));
@@ -175,16 +208,26 @@ export class PromptQueue {
       agentId,
       this.messages(agentId).map((item) => (item.id === messageId ? claimed : item)),
     );
+    let dispatchStarted = false;
     try {
       const state = await this.dependencies.agentState(agentId);
       if (!state.exists) throw new Error("The agent is being deleted.");
+      dispatchStarted = true;
       await this.dependencies.dispatch(agentId, message, behavior);
-    } catch (error) {
-      const failed = { ...message, status: "failed" as const, error: UNKNOWN_DELIVERY };
+    } catch (cause) {
+      const error = dispatchStarted ? cause : new QueuedPromptNotSentError(cause);
+      const notSent = error instanceof QueuedPromptNotSentError ? error : null;
+      const failed: StoredQueuedMessage = {
+        ...message,
+        status: "failed",
+        error: notSent?.message ?? UNKNOWN_DELIVERY,
+        failureScope: notSent?.scope === "message" ? "message" : undefined,
+      };
       await this.commit(
         agentId,
         this.messages(agentId).map((item) => (item.id === messageId ? failed : item)),
       );
+      if (failed.failureScope === "message") this.drain(agentId);
       throw error;
     }
     await this.commit(
@@ -194,19 +237,24 @@ export class PromptQueue {
     this.drain(agentId);
   }
 
-  private commit(agentId: string, messages: QueuedAgentMessage[] | null): Promise<void> {
-    const operation = this.saveTail
-      .catch(() => undefined)
-      .then(async () => {
-        const nextQueues = { ...this.queues };
-        if (messages === null) delete nextQueues[agentId];
-        else nextQueues[agentId] = messages;
-        await this.dependencies.storage.save(nextQueues);
-        this.queues = nextQueues;
-        for (const listener of this.listeners) listener(agentId);
-        return undefined;
-      });
-    this.saveTail = operation;
+  private commit(agentId: string, messages: StoredQueuedMessage[] | null): Promise<void> {
+    const operation = this.saveTail.then(async () => {
+      // Deletion can purge the queue while a provider is acknowledging a send.
+      // A later write may create a queue only while the agent still exists.
+      if (!this.queues[agentId]) {
+        if (!messages?.length) return;
+        if (!(await this.dependencies.agentState(agentId)).exists)
+          throw new Error("Agent not found.");
+      }
+      const nextQueues = { ...this.queues };
+      if (messages?.length) nextQueues[agentId] = messages;
+      else delete nextQueues[agentId];
+      await this.dependencies.storage.save(nextQueues);
+      this.queues = nextQueues;
+      for (const listener of this.listeners) listener(agentId);
+      return undefined;
+    });
+    this.saveTail = operation.catch(() => undefined);
     return operation;
   }
 

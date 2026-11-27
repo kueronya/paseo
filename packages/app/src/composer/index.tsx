@@ -1293,6 +1293,7 @@ function ComposerContentImpl({
           agentOptionControls: agent?.controls,
           agentOptions: agent?.options,
           canControlGoal:
+            // COMPAT(agentGoals): added in v0.17.2, remove after 2027-05-23 once the daemon floor supports agentGoals.
             session?.serverInfo?.features?.agentGoals === true &&
             agent?.capabilities?.supportsGoalControl === true,
         };
@@ -2180,6 +2181,7 @@ function ComposerContentImpl({
     async (action: QueuedPromptAction) => {
       if (usesDaemonQueue && client) {
         await client.mutateAgentQueue(agentId, action);
+        if (action.kind === "send") onMessageSent?.();
         return;
       }
       if (action.kind !== "send") {
@@ -2187,7 +2189,7 @@ function ComposerContentImpl({
         return;
       }
       const send = sendAgentMessageRef.current;
-      if (!send) throw new Error(t("workspace.terminal.hostDisconnected"));
+      if (!client || !send) throw new Error(t("workspace.terminal.hostDisconnected"));
       const result = await sendQueuedComposerMessageNow({
         agentId,
         messageId: action.messageId,
@@ -2197,8 +2199,9 @@ function ComposerContentImpl({
         failedToSendMessage: t("composer.errors.failedToSend"),
       });
       if (result.status === "failed") throw new Error(result.errorMessage);
+      if (result.status === "submitted") onMessageSent?.();
     },
-    [agentId, queueWriter, client, usesDaemonQueue, t],
+    [agentId, queueWriter, client, usesDaemonQueue, onMessageSent, t],
   );
 
   const handleQueue = useCallback(

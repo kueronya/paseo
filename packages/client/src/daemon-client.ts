@@ -4271,6 +4271,7 @@ export class DaemonClient {
   // Agent Interaction
   // ============================================================================
 
+  // COMPAT(durableAgentQueue): added in v0.13.3, remove the gate after 2027-04-28 once the daemon floor supports durableAgentQueue.
   supportsDurableAgentQueue(): boolean {
     return this.lastServerInfoMessage?.features?.durableAgentQueue === true;
   }

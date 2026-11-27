@@ -906,7 +906,7 @@ describe("sendQueuedComposerMessageNow", () => {
     expect(submitted).toEqual([{ text: "send me", attachments: [review] }]);
   });
 
-  it("restores the queued entry to the front and surfaces the error message on failure", async () => {
+  it("restores a failed send to its previous position and surfaces the error", async () => {
     const queue = createFakeQueue(
       new Map([
         [
@@ -914,13 +914,14 @@ describe("sendQueuedComposerMessageNow", () => {
           [
             { id: "msg-1", text: "first", attachments: [] },
             { id: "msg-2", text: "second", attachments: [] },
+            { id: "msg-3", text: "third", attachments: [] },
           ],
         ],
       ]),
     );
     const result = await sendQueuedComposerMessageNow({
       agentId: "agent",
-      messageId: "msg-1",
+      messageId: "msg-2",
       queue,
       submitMessage: async () => {
         throw new Error("network down");
@@ -928,7 +929,7 @@ describe("sendQueuedComposerMessageNow", () => {
     });
     expect(result).toEqual({ status: "failed", errorMessage: "network down" });
     const state = queue.state.get("agent");
-    expect(state?.map((m) => m.id)).toEqual(["msg-1", "msg-2"]);
+    expect(state?.map((m) => m.id)).toEqual(["msg-1", "msg-2", "msg-3"]);
   });
 });
 
