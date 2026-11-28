@@ -5,6 +5,26 @@ import { describe, expect, it } from "vitest";
 import { useToastHost } from "./toast-host";
 
 describe("useToastHost", () => {
+  it("keeps the app-level toast visible across workspaces while a workspace warning waits", () => {
+    const { result, rerender } = renderHook(({ workspaceKey }) => useToastHost(workspaceKey), {
+      initialProps: { workspaceKey: "host:one" },
+    });
+    const firstWorkspace = result.current.createWorkspaceApi("host:one");
+    act(() => {
+      result.current.api.show("Workspace archived. Undo");
+      firstWorkspace.show("Provider warning", { variant: "warning" });
+    });
+    expect(result.current.toast?.content).toBe("Workspace archived. Undo");
+
+    rerender({ workspaceKey: "host:two" });
+    expect(result.current.toast?.content).toBe("Workspace archived. Undo");
+    act(() => result.current.dismiss());
+    expect(result.current.toast).toBeNull();
+
+    rerender({ workspaceKey: "host:one" });
+    expect(result.current.toast?.content).toBe("Provider warning");
+  });
+
   it("dismisses the toast that show returned the dismiss for", () => {
     const { result } = renderHook(() => useToastHost());
 

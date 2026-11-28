@@ -958,6 +958,16 @@ export const zhCN: TranslationResources = {
         previousFinished: "上次 Git 操作已完成。开始其他操作前请检查结果。",
         refreshing: "正在刷新 Git 状态。请稍后再重试。",
       },
+      mergeConflict: {
+        fromBranch:
+          "在终端中完成或中止尚未结束的合并。要重新合并，请将 {{baseRef}} 合并到当前分支。如果 origin/{{baseRef}} 包含更多新提交，请改用它。如果只存在一个引用，请使用该引用。最后解决冲突。",
+        intoBase:
+          "检查 {{baseRef}} 和当前工作区的工作树。如果合并尚未结束，请先完成或中止合并。否则，请将 {{baseRef}} 合并到当前分支，解决冲突后重试。",
+        fromBase:
+          "在终端中检查当前工作树。如果合并尚未结束，请完成或中止合并。否则，请在终端中将 {{baseRef}} 合并到当前分支并解决冲突。",
+        title: "合并因冲突中断",
+        openChanges: "打开更改",
+      },
       actions: {
         moreOptions: "更多选项",
         moreActions: "更多操作",

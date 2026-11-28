@@ -4,6 +4,7 @@ import { queryClient as appQueryClient } from "@/data/query-client";
 import { useSessionStore } from "@/stores/session-store";
 import {
   __resetCheckoutGitActionsStoreForTests,
+  CheckoutMergeConflictError,
   useCheckoutGitActionsStore,
 } from "@/git/actions-store";
 
@@ -50,6 +51,80 @@ describe("checkout-git-actions-store", () => {
     __resetCheckoutGitActionsStoreForTests();
     appQueryClient.clear();
     useSessionStore.setState((state) => ({ ...state, sessions: {} }));
+  });
+
+  it.each([
+    ["mergeBranch", "merge-branch"],
+    ["mergeFromBase", "merge-from-base"],
+  ] as const)(
+    "%s keeps a conflict in the originating workspace until the merge succeeds",
+    async (method, actionId) => {
+      const message = "Merge conflict on src/app.ts";
+      const merge = vi.fn().mockResolvedValueOnce({ error: { code: "MERGE_CONFLICT", message } });
+      merge.mockResolvedValue({ error: null });
+      const client = {
+        checkoutMerge: merge,
+        checkoutMergeFromBase: merge,
+        checkoutPush: vi.fn(async () => ({ error: null })),
+      };
+      useSessionStore.setState((state) => ({
+        sessions: { [serverId]: { client } as unknown as (typeof state.sessions)[string] },
+      }));
+      const workspaceKey = `${serverId}:feature`;
+      const input = { serverId, cwd, baseRef: "main", workspaceKey };
+      const store = useCheckoutGitActionsStore.getState();
+      const getConflicts = () => useCheckoutGitActionsStore.getState().mergeConflictByWorkspace;
+
+      const conflict = { actionId, baseRef: "main", viewed: false };
+      await expect(store[method](input)).rejects.toThrow(CheckoutMergeConflictError);
+      expect(getConflicts()).toEqual({ [workspaceKey]: conflict });
+      await store.push(input);
+      await store[method]({ ...input, workspaceKey: `${serverId}:other` });
+      expect(getConflicts()).toEqual({ [workspaceKey]: conflict });
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await store[method](input);
+      expect(getConflicts()).toEqual({});
+    },
+  );
+
+  it("shows a recovered merge conflict for the selected target without resubmitting", async () => {
+    const timeout = new DaemonConnectionError("timed out", "DAEMON_REQUEST_TIMEOUT", {
+      outcome: "unknown",
+    });
+    const client = {
+      prepareCheckoutOperation: vi.fn().mockResolvedValue("prepared:merge"),
+      checkoutMerge: vi.fn().mockRejectedValue(timeout),
+      waitForCheckoutOperation: vi.fn().mockResolvedValue({
+        state: "failed",
+        error: { code: "MERGE_CONFLICT", message: "Conflicting changes" },
+      }),
+    };
+    useSessionStore.setState((state) => ({
+      sessions: {
+        [serverId]: {
+          client,
+          serverInfo: {
+            features: { checkoutOperationStatus: true, checkoutOperationPreparation: true },
+          },
+        } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const workspaceKey = `${serverId}:feature`;
+    await expect(
+      useCheckoutGitActionsStore.getState().mergeBranch({
+        serverId,
+        cwd,
+        workspaceKey,
+        targetBranch: "release",
+      }),
+    ).rejects.toThrow(CheckoutMergeConflictError);
+
+    expect(client.checkoutMerge).toHaveBeenCalledOnce();
+    expect(client.waitForCheckoutOperation).toHaveBeenCalledWith(cwd, "prepared:merge");
+    expect(useCheckoutGitActionsStore.getState().mergeConflictByWorkspace).toEqual({
+      [workspaceKey]: { actionId: "merge-branch", baseRef: "refs/heads/release", viewed: false },
+    });
   });
 
   it("shares pending state per checkout and de-dupes in-flight calls", async () => {

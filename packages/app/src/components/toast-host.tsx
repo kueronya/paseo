@@ -20,8 +20,10 @@ import { CONTROL_HEIGHTS, mapLayout } from "@/components/ui/control-geometry";
 import { useTranslation } from "react-i18next";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
-import { AlertTriangle, CheckCircle2, Info } from "lucide-react-native";
+import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react-native";
 import { getOverlayRoot, OVERLAY_Z } from "@/lib/overlay-root";
+import { paneContentToolbarIconSize, ToolbarButton } from "@/components/ui/pane-content-toolbar";
+import { mutedIconColorMapping } from "@/components/ui/icon-color";
 import {
   HEADER_INNER_HEIGHT,
   HEADER_INNER_HEIGHT_MOBILE,
@@ -42,7 +44,7 @@ export interface ToastShowOptions {
   durationMs?: number | null;
   nativeAndroid?: boolean;
   testID?: string;
-  /** Runs once when this toast leaves the screen: timed out, dismissed, or replaced. */
+  /** Runs once when this toast times out, is dismissed, or is replaced in its scope. */
   onDismiss?: () => void;
 }
 
@@ -63,7 +65,7 @@ export type DismissToast = () => void;
 
 /**
  * Dismisses the toast with this ID, and does nothing once another toast replaced it. Without an
- * ID, it dismisses whichever toast is shown.
+ * ID, it dismisses the unscoped toast.
  */
 export type DismissToastById = (id?: number) => void;
 
@@ -76,6 +78,13 @@ export interface ToastApi {
 type ToastViewportPlacement = "app-shell" | "panel" | "sidebar";
 
 const DEFAULT_DURATION_MS = 2200;
+const TOAST_DURATION_MS: Record<ToastVariant, number | null> = {
+  default: DEFAULT_DURATION_MS,
+  info: DEFAULT_DURATION_MS,
+  success: DEFAULT_DURATION_MS,
+  warning: 8000,
+  error: null,
+};
 const noopDismiss: DismissToast = () => {};
 const TOAST_MAX_WIDTH = 480;
 /** How long a toast takes to fade in or out. */
@@ -91,39 +100,53 @@ const toastExiting = FadeOut.duration(TOAST_FADE_MS);
 const ThemedCheckCircle = withUnistyles(CheckCircle2);
 const ThemedInfo = withUnistyles(Info);
 const ThemedWarning = withUnistyles(AlertTriangle);
+const ThemedX = withUnistyles(X, mutedIconColorMapping);
 const foregroundIcon = (theme: Theme) => ({ color: theme.colors.foreground });
 const infoIcon = (theme: Theme) => ({ color: theme.colors.palette.blue[300] });
 const successIcon = (theme: Theme) => ({ color: theme.colors.primary });
 const warningIcon = (theme: Theme) => ({ color: theme.colors.palette.amber[500] });
 const errorIcon = (theme: Theme) => ({ color: theme.colors.destructive });
 
-export function useToastHost(): {
+export function useToastHost(workspaceKey: string | null = null): {
   api: ToastApi;
+  createWorkspaceApi: (key: string) => ToastApi;
   toast: ToastState | null;
   dismiss: DismissToastById;
 } {
   const { t } = useTranslation();
-  const [toast, setToastState] = useState<ToastState | null>(null);
-  const toastRef = useRef<ToastState | null>(null);
+  const [toasts, setToasts] = useState(() => new Map<string | null, ToastState>());
+  const toastsRef = useRef(toasts);
   const idRef = useRef(0);
 
-  const setToast = useCallback((next: ToastState | null) => {
-    const previous = toastRef.current;
-    if (previous === next) return;
-    toastRef.current = next;
-    setToastState(next);
+  const setToast = useCallback((key: string | null, next: ToastState | null) => {
+    const previous = toastsRef.current.get(key);
+    if (!previous && !next) return;
+    const updated = new Map(toastsRef.current);
+    if (next) updated.set(key, next);
+    else updated.delete(key);
+    toastsRef.current = updated;
+    setToasts(updated);
     previous?.onDismiss?.();
   }, []);
 
   const dismiss = useCallback<DismissToastById>(
     (id) => {
-      if (id === undefined || toastRef.current?.id === id) setToast(null);
+      if (id === undefined) {
+        setToast(null, null);
+        return;
+      }
+      for (const [key, toast] of toastsRef.current) {
+        if (toast.id === id) {
+          setToast(key, null);
+          return;
+        }
+      }
     },
     [setToast],
   );
 
   const show = useCallback(
-    (content: ReactNode, options?: ToastShowOptions): DismissToast => {
+    (key: string | null, content: ReactNode, options?: ToastShowOptions): DismissToast => {
       const nativeMessage = typeof content === "string" ? content.trim() : null;
       if (!content || nativeMessage === "") {
         return noopDismiss;
@@ -131,10 +154,10 @@ export function useToastHost(): {
 
       const variant = options?.variant ?? "default";
       const durationMs =
-        options?.durationMs === undefined ? DEFAULT_DURATION_MS : options.durationMs;
+        options?.durationMs === undefined ? TOAST_DURATION_MS[variant] : options.durationMs;
       const nativeAndroid = options?.nativeAndroid ?? false;
 
-      if (Platform.OS === "android" && nativeAndroid && nativeMessage) {
+      if (key === null && Platform.OS === "android" && nativeAndroid && nativeMessage) {
         const duration =
           durationMs !== null && durationMs <= 2500 ? ToastAndroid.SHORT : ToastAndroid.LONG;
         ToastAndroid.showWithGravity(nativeMessage, duration, ToastAndroid.TOP);
@@ -143,7 +166,7 @@ export function useToastHost(): {
 
       idRef.current += 1;
       const id = idRef.current;
-      setToast({
+      setToast(key, {
         id,
         content,
         nativeMessage,
@@ -159,43 +182,42 @@ export function useToastHost(): {
     [dismiss, setToast],
   );
 
-  const api = useMemo<ToastApi>(
-    () => ({
-      show,
-      copied: (label?: string) =>
-        show(label ? t("common.states.copiedLabel", { label }) : t("common.states.copied"), {
+  const createApi = useCallback(
+    (key: string | null): ToastApi => ({
+      show: (content, options) => show(key, content, options),
+      copied: (label) =>
+        show(key, label ? t("common.states.copiedLabel", { label }) : t("common.states.copied"), {
           variant: "success",
           icon: <ThemedCheckCircle size={18} uniProps={foregroundIcon} />,
         }),
-      error: (message: string) => show(message, { variant: "error", durationMs: 3200 }),
+      error: (message) => show(key, message, { variant: "error" }),
     }),
     [show, t],
   );
+  const api = useMemo(() => createApi(null), [createApi]);
 
-  return { api, toast, dismiss };
+  // An app-level toast may offer Undo after leaving or archiving a workspace. Keep its visible
+  // window intact when a workspace toast is waiting behind it.
+  const toast = toasts.get(null) ?? toasts.get(workspaceKey) ?? null;
+  return { api, createWorkspaceApi: createApi, toast, dismiss };
 }
 
-export function ToastViewport({
-  toast,
-  persistentToast = null,
-  onDismiss,
-  placement = "app-shell",
-  onBottomCoverageChange,
-}: {
-  toast: ToastState | null;
-  /** Sidebar placement: persistent bar (such as select mode) that stays visible below transient toasts. */
-  persistentToast?: ToastState | null;
-  /** Called with the ID of the toast that timed out. */
-  onDismiss: (id: number) => void;
-  placement?: ToastViewportPlacement;
-  /** Sidebar placement: reports the distance from the region's bottom edge to the toast's top. */
-  onBottomCoverageChange?: (coverage: number) => void;
-}) {
-  const insets = useSafeAreaInsets();
-  const isMobile = useIsCompactFormFactor();
+type ToastInteraction = "hovered" | "dismissFocused";
+
+function isDismissibleToast(variant: ToastVariant | undefined): boolean {
+  return variant === "error" || variant === "warning";
+}
+
+function useToastDismissTimer(
+  toastId: number | undefined,
+  durationMs: number | null,
+  dismissible: boolean,
+  onDismiss: (id: number) => void,
+) {
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dismissDeadlineRef = useRef<number | null>(null);
   const remainingDurationRef = useRef(0);
+  const interactionRef = useRef({ hovered: false, dismissFocused: false });
 
   const clearTimer = useCallback(() => {
     if (timeoutRef.current) {
@@ -205,15 +227,13 @@ export function ToastViewport({
   }, []);
 
   const scheduleDismiss = useCallback(
-    (id: number, durationMs: number | null) => {
+    (id: number) => {
       clearTimer();
-      if (durationMs === null) {
-        remainingDurationRef.current = 0;
+      if (interactionRef.current.hovered || interactionRef.current.dismissFocused) {
         dismissDeadlineRef.current = null;
         return;
       }
-      const nextDurationMs = Math.max(0, durationMs);
-      remainingDurationRef.current = nextDurationMs;
+      const nextDurationMs = remainingDurationRef.current;
       dismissDeadlineRef.current = Date.now() + nextDurationMs;
       // A replacing toast is in the host before this viewport renders it and reschedules, so the
       // timer names its own toast rather than dismissing whichever one is current.
@@ -224,29 +244,61 @@ export function ToastViewport({
     [onDismiss, clearTimer],
   );
 
-  const pauseDismiss = useCallback(() => {
-    if (dismissDeadlineRef.current !== null) {
-      remainingDurationRef.current = Math.max(0, dismissDeadlineRef.current - Date.now());
-    }
-    dismissDeadlineRef.current = null;
-    clearTimer();
-  }, [clearTimer]);
-
-  const resumeDismiss = useCallback(() => {
-    if (!toast || toast.durationMs === null) {
-      return;
-    }
-    scheduleDismiss(toast.id, remainingDurationRef.current || toast.durationMs);
-  }, [scheduleDismiss, toast]);
-
-  const toastId = toast?.id;
-  const durationMs = toast?.durationMs ?? null;
   useEffect(() => {
-    if (toastId === undefined) return;
-    scheduleDismiss(toastId, durationMs);
-    return clearTimer;
-  }, [clearTimer, durationMs, scheduleDismiss, toastId]);
+    // Removing a focused button from the DOM doesn't fire blur.
+    if (!dismissible) interactionRef.current.dismissFocused = false;
+    if (toastId === undefined) interactionRef.current.hovered = false;
+    if (toastId === undefined || durationMs === null) return;
 
+    remainingDurationRef.current = Math.max(0, durationMs);
+    scheduleDismiss(toastId);
+    return () => {
+      clearTimer();
+      dismissDeadlineRef.current = null;
+    };
+  }, [clearTimer, dismissible, durationMs, scheduleDismiss, toastId]);
+
+  return useCallback(
+    (interaction: ToastInteraction, active: boolean) => {
+      if (interactionRef.current[interaction] === active) return;
+      interactionRef.current[interaction] = active;
+      if (toastId === undefined || durationMs === null) return;
+
+      if (dismissDeadlineRef.current !== null) {
+        remainingDurationRef.current = Math.max(0, dismissDeadlineRef.current - Date.now());
+      }
+      scheduleDismiss(toastId);
+    },
+    [durationMs, scheduleDismiss, toastId],
+  );
+}
+
+export function ToastViewport({
+  toast,
+  persistentToast = null,
+  onDismiss,
+  placement = "app-shell",
+  onBottomCoverageChange,
+}: {
+  toast: ToastState | null;
+  /** Sidebar bar that stays visible below transient toasts. */
+  persistentToast?: ToastState | null;
+  /** Called with the ID of the toast being dismissed. */
+  onDismiss: (id: number) => void;
+  placement?: ToastViewportPlacement;
+  /** Sidebar placement: reports the distance from the region's bottom edge to the toast's top. */
+  onBottomCoverageChange?: (coverage: number) => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const isMobile = useIsCompactFormFactor();
+  const dismissible = isDismissibleToast(toast?.variant);
+  const dismissToast = dismissible ? onDismiss : undefined;
+  const setInteraction = useToastDismissTimer(
+    toast?.id,
+    toast?.durationMs ?? null,
+    dismissible,
+    onDismiss,
+  );
   const handleSidebarLayout = useCallback(
     (event: LayoutChangeEvent) => {
       const height = event.nativeEvent.layout.height;
@@ -273,14 +325,11 @@ export function ToastViewport({
       >
         <SidebarToastSlot
           toast={toast}
-          onPointerEnter={pauseDismiss}
-          onPointerLeave={resumeDismiss}
+          compact={isMobile}
+          onDismiss={dismissToast}
+          setInteraction={setInteraction}
         />
-        <SidebarToastSlot
-          toast={persistentToast}
-          onPointerEnter={noopDismiss}
-          onPointerLeave={noopDismiss}
-        />
+        <SidebarToastSlot toast={persistentToast} compact={isMobile} setInteraction={noopDismiss} />
       </View>
     );
   }
@@ -303,7 +352,12 @@ export function ToastViewport({
           testID={toast.testID ?? "app-toast"}
           accessibilityRole="alert"
         >
-          <ToastCard toast={toast} onPointerEnter={pauseDismiss} onPointerLeave={resumeDismiss} />
+          <ToastCard
+            toast={toast}
+            compact={isMobile}
+            onDismiss={dismissToast}
+            setInteraction={setInteraction}
+          />
         </View>
       </View>
     </Animated.View>
@@ -318,12 +372,14 @@ export function ToastViewport({
 
 function SidebarToastSlot({
   toast,
-  onPointerEnter,
-  onPointerLeave,
+  compact,
+  onDismiss,
+  setInteraction,
 }: {
   toast: ToastState | null;
-  onPointerEnter: () => void;
-  onPointerLeave: () => void;
+  compact: boolean;
+  onDismiss?: (id: number) => void;
+  setInteraction: (interaction: ToastInteraction, active: boolean) => void;
 }) {
   if (!toast) return null;
   return (
@@ -339,7 +395,12 @@ function SidebarToastSlot({
         testID={toast.testID ?? "app-toast"}
         accessibilityRole="alert"
       >
-        <ToastCard toast={toast} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} />
+        <ToastCard
+          toast={toast}
+          compact={compact}
+          onDismiss={onDismiss}
+          setInteraction={setInteraction}
+        />
       </View>
     </Animated.View>
   );
@@ -347,13 +408,25 @@ function SidebarToastSlot({
 
 function ToastCard({
   toast,
-  onPointerEnter,
-  onPointerLeave,
+  compact,
+  onDismiss,
+  setInteraction,
 }: {
   toast: ToastState;
-  onPointerEnter: () => void;
-  onPointerLeave: () => void;
+  compact: boolean;
+  onDismiss?: (id: number) => void;
+  setInteraction: (interaction: ToastInteraction, active: boolean) => void;
 }) {
+  const { t } = useTranslation();
+  const handleDismiss = useCallback(() => onDismiss?.(toast.id), [onDismiss, toast.id]);
+  const handleMouseEnter = useCallback(() => setInteraction("hovered", true), [setInteraction]);
+  const handleMouseLeave = useCallback(() => setInteraction("hovered", false), [setInteraction]);
+  const handleFocus = useCallback(() => setInteraction("dismissFocused", true), [setInteraction]);
+  const handleBlur = useCallback(() => setInteraction("dismissFocused", false), [setInteraction]);
+  const hoverProps = isWeb
+    ? { onMouseEnter: handleMouseEnter, onMouseLeave: handleMouseLeave }
+    : {};
+
   let defaultIcon: ReactNode = null;
   if (toast.variant === "info") {
     defaultIcon = <ThemedInfo size={18} uniProps={infoIcon} />;
@@ -368,8 +441,7 @@ function ToastCard({
 
   return (
     <View
-      onPointerEnter={onPointerEnter}
-      onPointerLeave={onPointerLeave}
+      {...hoverProps}
       style={[
         styles.toast,
         toast.layout === "action" ? styles.toastAction : null,
@@ -388,6 +460,18 @@ function ToastCard({
           {toast.content}
         </View>
       )}
+      {onDismiss ? (
+        <ToolbarButton
+          compact={compact}
+          label={t("common.actions.dismiss")}
+          onPress={handleDismiss}
+          onFocus={isWeb ? handleFocus : undefined}
+          onBlur={isWeb ? handleBlur : undefined}
+          testID="app-toast-dismiss"
+        >
+          <ThemedX size={paneContentToolbarIconSize(compact)} />
+        </ToolbarButton>
+      ) : null}
     </View>
   );
 }

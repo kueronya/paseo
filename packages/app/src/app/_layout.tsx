@@ -10,6 +10,7 @@ import {
 import { AddHostProvider, AddHostFlowHost } from "@/hosts/add-host";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 import { useIsExplorerSidebarOpen } from "@/workspace-tabs/explorer-sidebar";
 import { ComposerEditingSessionsProvider } from "@/composer/editing-session";
 import { SheetHostScope } from "@/components/ui/isolated-bottom-sheet-modal";
@@ -1013,8 +1014,10 @@ function RuntimeProviders({ children }: { children: ReactNode }) {
 // BottomSheetModalProvider is the exception: Gorhom modals consume portal
 // context and need one shared provider for sibling sheets to stack.
 function RootOverlayProviders({ children }: { children: ReactNode }) {
+  const workspace = parseHostWorkspaceRouteFromPathname(usePathname());
+  const workspaceKey = workspace ? buildWorkspaceTabPersistenceKey(workspace) : null;
   return (
-    <ToastProvider>
+    <ToastProvider workspaceKey={workspaceKey}>
       <PortalProvider>
         <BottomSheetModalProvider>
           {children}

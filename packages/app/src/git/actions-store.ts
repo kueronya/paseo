@@ -32,6 +32,27 @@ export type CheckoutGitAsyncActionId =
 
 type CheckoutKey = string;
 type StatusMap = Partial<Record<CheckoutGitAsyncActionId, CheckoutGitActionStatus>>;
+type CheckoutMergeActionId = "merge-branch" | "merge-from-base";
+
+interface CheckoutMergeInput {
+  serverId: string;
+  cwd: string;
+  workspaceKey?: string | null;
+}
+
+export interface CheckoutMergeConflict {
+  actionId: CheckoutMergeActionId;
+  baseRef: string;
+  viewed: boolean;
+}
+
+export class CheckoutMergeConflictError extends Error {}
+
+function gitWriteError(error: { message: string; code?: string }): Error {
+  return error.code === "MERGE_CONFLICT"
+    ? new CheckoutMergeConflictError(error.message)
+    : new Error(error.message);
+}
 
 function checkoutKey(serverId: string, cwd: string): CheckoutKey {
   return `${serverId}::${cwd}`;
@@ -95,7 +116,7 @@ async function runGitWrite(
   submit: (
     client: ReturnType<typeof resolveClient>,
     operationId?: string,
-  ) => Promise<{ error?: { message: string } | null }>,
+  ) => Promise<{ error?: { message: string; code?: string } | null }>,
 ): Promise<GitActionResult> {
   const checkout = JSON.stringify([serverId, cwd]);
   if (activeWrites.has(checkout)) throw new Error(i18n.t("workspace.git.recovery.busy"));
@@ -135,7 +156,7 @@ async function runGitWrite(
               }),
             }
           : { variant: "info", message: i18n.t("workspace.git.recovery.previousFinished") };
-      if (outcome.error) throw new Error(outcome.error.message);
+      if (outcome.error) throw gitWriteError(outcome.error);
     };
     if (previous) return await resolveReceipt(previous, true);
 
@@ -156,7 +177,7 @@ async function runGitWrite(
       throw error;
     }
     if (key) await AsyncStorage.removeItem(key);
-    if (result.error) throw new Error(result.error.message);
+    if (result.error) throw gitWriteError(result.error);
   } finally {
     activeWrites.delete(checkout);
   }
@@ -171,6 +192,9 @@ function inFlightKey(key: CheckoutKey, actionId: CheckoutGitAsyncActionId): stri
 
 interface CheckoutGitActionsStoreState {
   statusByCheckout: Record<CheckoutKey, StatusMap>;
+  mergeConflictByWorkspace: Partial<Record<string, CheckoutMergeConflict>>;
+  viewMergeConflict: (workspaceKey: string, conflict: CheckoutMergeConflict) => void;
+  dismissMergeConflict: (workspaceKey: string, conflict: CheckoutMergeConflict) => void;
 
   getStatus: (params: {
     serverId: string;
@@ -195,17 +219,10 @@ interface CheckoutGitActionsStoreState {
     method: CheckoutPrMergeMethod;
   }) => Promise<void>;
   disablePrAutoMerge: (params: { serverId: string; cwd: string }) => Promise<void>;
-  mergeBranch: (params: {
-    serverId: string;
-    cwd: string;
-    baseRef?: string;
-    targetBranch?: string;
-  }) => Promise<GitActionResult>;
-  mergeFromBase: (params: {
-    serverId: string;
-    cwd: string;
-    baseRef: string;
-  }) => Promise<GitActionResult>;
+  mergeBranch: (
+    params: CheckoutMergeInput & { baseRef?: string; targetBranch?: string },
+  ) => Promise<GitActionResult>;
+  mergeFromBase: (params: CheckoutMergeInput & { baseRef: string }) => Promise<GitActionResult>;
   discardChanges: (params: { serverId: string; cwd: string; paths: string[] }) => Promise<void>;
 }
 
@@ -283,8 +300,64 @@ async function runCheckoutAction({
   return promise;
 }
 
+async function runCheckoutMerge({
+  workspaceKey,
+  baseRef,
+  ...action
+}: Parameters<typeof runCheckoutAction>[0] & {
+  actionId: CheckoutMergeActionId;
+  workspaceKey?: string | null;
+  baseRef?: string;
+}): Promise<GitActionResult> {
+  const { actionId } = action;
+  let notice: GitActionResult;
+  try {
+    notice = await runCheckoutAction(action);
+  } catch (error) {
+    if (workspaceKey && baseRef && error instanceof CheckoutMergeConflictError) {
+      useCheckoutGitActionsStore.setState((state) => ({
+        mergeConflictByWorkspace: {
+          ...state.mergeConflictByWorkspace,
+          [workspaceKey]: { actionId, baseRef, viewed: false },
+        },
+      }));
+    }
+    throw error;
+  }
+
+  if (!workspaceKey || notice) return notice;
+  const store = useCheckoutGitActionsStore.getState();
+  const conflict = store.mergeConflictByWorkspace[workspaceKey];
+  if (conflict?.actionId === actionId && conflict.baseRef === baseRef) {
+    store.dismissMergeConflict(workspaceKey, conflict);
+  }
+}
+
 export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()((set, get) => ({
   statusByCheckout: {},
+  mergeConflictByWorkspace: {},
+
+  viewMergeConflict: (workspaceKey, conflict) => {
+    set((state) => {
+      if (conflict.viewed || state.mergeConflictByWorkspace[workspaceKey] !== conflict)
+        return state;
+      return {
+        mergeConflictByWorkspace: {
+          ...state.mergeConflictByWorkspace,
+          [workspaceKey]: { ...conflict, viewed: true },
+        },
+      };
+    });
+  },
+
+  dismissMergeConflict: (workspaceKey, conflict) => {
+    set((state) => {
+      if (state.mergeConflictByWorkspace[workspaceKey] !== conflict) return state;
+      const mergeConflictByWorkspace = { ...state.mergeConflictByWorkspace };
+      delete mergeConflictByWorkspace[workspaceKey];
+      return { mergeConflictByWorkspace };
+    });
+  },
 
   getStatus: ({ serverId, cwd, actionId }) => {
     const key = checkoutKey(serverId, cwd);
@@ -441,10 +514,12 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
     });
   },
 
-  mergeBranch: async ({ serverId, cwd, baseRef, targetBranch }) => {
-    return runCheckoutAction({
+  mergeBranch: ({ serverId, cwd, baseRef, targetBranch, workspaceKey }) => {
+    return runCheckoutMerge({
       serverId,
       cwd,
+      workspaceKey,
+      baseRef: targetBranch ? `refs/heads/${targetBranch}` : baseRef,
       actionId: "merge-branch",
       intent: JSON.stringify([baseRef, targetBranch]),
       run: () =>
@@ -460,10 +535,12 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
     });
   },
 
-  mergeFromBase: async ({ serverId, cwd, baseRef }) => {
-    return runCheckoutAction({
+  mergeFromBase: ({ serverId, cwd, baseRef, workspaceKey }) => {
+    return runCheckoutMerge({
       serverId,
       cwd,
+      workspaceKey,
+      baseRef,
       actionId: "merge-from-base",
       intent: baseRef,
       run: () =>
@@ -498,6 +575,5 @@ export function __resetCheckoutGitActionsStoreForTests() {
   successTimers.clear();
   inFlight.clear();
   activeWrites.clear();
-
-  useCheckoutGitActionsStore.setState({ statusByCheckout: {} });
+  useCheckoutGitActionsStore.setState({ statusByCheckout: {}, mergeConflictByWorkspace: {} });
 }

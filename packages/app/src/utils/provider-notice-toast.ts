@@ -14,6 +14,5 @@ export function showProviderNoticeToast(
   }
   toast.show(notice.message, {
     variant: notice.type,
-    durationMs: notice.type === "warning" ? 5000 : undefined,
   });
 }

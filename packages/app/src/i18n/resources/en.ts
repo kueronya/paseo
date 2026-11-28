@@ -962,6 +962,16 @@ export const en = {
         refreshing:
           "Git status is refreshing. Wait for the updated checkout before repeating this action.",
       },
+      mergeConflict: {
+        fromBranch:
+          "Finish or abort any merge still in progress in the terminal. For a fresh merge, merge {{baseRef}} into this branch or use origin/{{baseRef}} if it has more new commits. If only one ref exists, use it. Resolve the conflicts.",
+        intoBase:
+          "Check the working trees for {{baseRef}} and this workspace. If a merge is still in progress, finish or abort it. Otherwise merge {{baseRef}} into this branch, resolve the conflicts, and retry.",
+        fromBase:
+          "Check this working tree in a terminal. If a merge is still in progress, finish or abort it. Otherwise merge {{baseRef}} into this branch in the terminal and resolve the conflicts.",
+        title: "Merge blocked by conflicts",
+        openChanges: "Open Changes",
+      },
       actions: {
         moreOptions: "More options",
         moreActions: "More actions",

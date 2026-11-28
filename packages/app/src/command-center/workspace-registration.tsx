@@ -31,11 +31,14 @@ import { GIT_ACTION_ICONS } from "@/git/action-icons";
 import { useGitActionRunner, useGitActions } from "@/git/use-actions";
 import { useKeyboardShortcutOverrides } from "@/hooks/use-keyboard-shortcut-overrides";
 import { useWorkspaceClipboardActions } from "@/hooks/use-workspace-clipboard-actions";
-import { useToast } from "@/contexts/toast-context";
+import { useToast, WorkspaceToastScope } from "@/contexts/toast-context";
 import { type ShortcutOverrides } from "@/keyboard/keyboard-shortcuts";
 import { useKeyboardActionDispatcher } from "@/keyboard/keyboard-action-dispatcher-context";
 import { useHostFeature } from "@/runtime/host-features";
-import { useActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
+import {
+  useActiveWorkspaceSelection,
+  type ActiveWorkspaceSelection,
+} from "@/stores/navigation-active-workspace-store";
 import { useWorkspaceDirectory, useWorkspaceFields } from "@/stores/session-store-hooks";
 import {
   collectAllTabs,
@@ -162,14 +165,17 @@ function useWorkspaceLabelCatalog(
   return { labelCatalog, toggleLabel };
 }
 
-export function useWorkspaceCommandCenterActions(): void {
+function WorkspaceActionRegistration({
+  selection,
+  workspaceKey,
+}: {
+  selection: ActiveWorkspaceSelection | null;
+  workspaceKey: string | null;
+}) {
   const keyboardActionDispatcher = useKeyboardActionDispatcher();
   const { t } = useTranslation();
-  const selection = useActiveWorkspaceSelection();
   const serverId = selection?.serverId ?? null;
   const workspaceId = selection?.workspaceId ?? null;
-  const workspaceKey =
-    serverId && workspaceId ? buildWorkspaceTabPersistenceKey({ serverId, workspaceId }) : null;
   const layout = useWorkspaceLayoutStore((state) =>
     workspaceKey ? (state.layoutByWorkspace[workspaceKey] ?? null) : null,
   );
@@ -205,6 +211,7 @@ export function useWorkspaceCommandCenterActions(): void {
   const { overrides } = useKeyboardShortcutOverrides();
   const { gitActions, isGit, archiveWorkspace } = useGitActions({
     serverId: serverId ?? "",
+    workspaceId,
     cwd: cwd ?? "",
     icons: GIT_ACTION_ICONS,
   });
@@ -336,9 +343,15 @@ export function useWorkspaceCommandCenterActions(): void {
     enabled: Boolean(serverId && cwd),
     actions,
   });
+  return null;
 }
 
 export function CommandCenterWorkspaceActions() {
-  useWorkspaceCommandCenterActions();
-  return null;
+  const selection = useActiveWorkspaceSelection();
+  const workspaceKey = selection ? buildWorkspaceTabPersistenceKey(selection) : null;
+  return (
+    <WorkspaceToastScope workspaceKey={workspaceKey}>
+      <WorkspaceActionRegistration selection={selection} workspaceKey={workspaceKey} />
+    </WorkspaceToastScope>
+  );
 }

@@ -977,6 +977,16 @@ export const fr: TranslationResources = {
         refreshing:
           "L’état Git est en cours d’actualisation. Patientez avant de relancer cette opération.",
       },
+      mergeConflict: {
+        fromBranch:
+          "Terminez ou annulez dans le terminal toute fusion encore en cours. Pour une nouvelle fusion, fusionnez {{baseRef}} dans cette branche ou utilisez origin/{{baseRef}} si cette référence contient plus de nouveaux commits. Si une seule référence existe, utilisez-la. Résolvez les conflits.",
+        intoBase:
+          "Vérifiez les arbres de travail de {{baseRef}} et de cet espace de travail. Si une fusion est en cours, terminez-la ou annulez-la. Sinon, fusionnez {{baseRef}} dans cette branche, résolvez les conflits et réessayez.",
+        fromBase:
+          "Vérifiez cet arbre de travail dans un terminal. Si une fusion est en cours, terminez-la ou annulez-la. Sinon, fusionnez {{baseRef}} dans cette branche depuis le terminal et résolvez les conflits.",
+        title: "Fusion bloquée par des conflits",
+        openChanges: "Ouvrir les modifications",
+      },
       actions: {
         moreOptions: "Plus d’options",
         moreActions: "Plus d’actions",
