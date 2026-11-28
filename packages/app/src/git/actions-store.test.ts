@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { DaemonConnectionError, type DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { queryClient as appQueryClient } from "@/data/query-client";
 import { useSessionStore } from "@/stores/session-store";
 import {
@@ -7,11 +7,19 @@ import {
   useCheckoutGitActionsStore,
 } from "@/git/actions-store";
 
+const confirmHistory = vi.hoisted(() => vi.fn());
+vi.mock("@/utils/confirm-dialog", () => ({ confirmDialog: confirmHistory }));
+const storedReceipts = vi.hoisted(() => new Map<string, string>());
 vi.mock("@react-native-async-storage/async-storage", () => ({
   default: {
-    getItem: vi.fn(async () => null),
-    setItem: vi.fn(async () => undefined),
-    removeItem: vi.fn(async () => undefined),
+    getAllKeys: async () => [...storedReceipts.keys()],
+    getItem: async (key: string) => storedReceipts.get(key) ?? null,
+    setItem: async (key: string, value: string) => {
+      storedReceipts.set(key, value);
+    },
+    removeItem: async (key: string) => {
+      storedReceipts.delete(key);
+    },
   },
 }));
 
@@ -31,6 +39,7 @@ describe("checkout-git-actions-store", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    storedReceipts.clear();
     __resetCheckoutGitActionsStoreForTests();
     appQueryClient.clear();
     useSessionStore.setState((state) => ({ ...state, sessions: {} }));
@@ -64,13 +73,159 @@ describe("checkout-git-actions-store", () => {
 
     expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("pending");
 
+    const refresh = createDeferred<void>();
+    const invalidate = vi
+      .spyOn(appQueryClient, "invalidateQueries")
+      .mockReturnValue(refresh.promise);
     deferred.resolve({});
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("success");
+    } finally {
+      refresh.resolve();
+      invalidate.mockRestore();
+    }
     await Promise.all([first, second]);
 
     expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("success");
 
-    vi.advanceTimersByTime(1000);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("idle");
+  });
+
+  it("recovers a timed-out commit after reconnect without submitting another write", async () => {
+    const timeout = new DaemonConnectionError("timed out", "DAEMON_REQUEST_TIMEOUT", {
+      outcome: "unknown",
+    });
+    const client = {
+      prepareCheckoutOperation: vi.fn().mockResolvedValue("prepared:operation"),
+      checkoutCommit: vi.fn().mockRejectedValue(timeout),
+      waitForCheckoutOperation: vi
+        .fn()
+        .mockRejectedValueOnce(new DaemonConnectionError("offline"))
+        .mockResolvedValue({ error: null }),
+    };
+    useSessionStore.setState((state) => ({
+      ...state,
+      sessions: {
+        ...state.sessions,
+        [serverId]: {
+          client,
+          serverInfo: {
+            features: { checkoutOperationStatus: true, checkoutOperationPreparation: true },
+          },
+        } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const store = useCheckoutGitActionsStore.getState();
+    await expect(store.commit({ serverId, cwd })).rejects.toThrow("offline");
+    __resetCheckoutGitActionsStoreForTests(); // Reload loses all in-memory state.
+    expect(await store.commit({ serverId, cwd })).toMatchObject({ variant: "info" });
+    const id = client.checkoutCommit.mock.calls[0][1].operationId;
+    expect(typeof id).toBe("string");
+    expect(client.waitForCheckoutOperation.mock.calls).toEqual([
+      [cwd, id],
+      [cwd, id],
+    ]);
+    expect(client.checkoutCommit).toHaveBeenCalledTimes(1);
+    expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("idle");
+  });
+
+  it("immediately retries a write that failed before transmission", async () => {
+    const client = {
+      prepareCheckoutOperation: vi.fn().mockResolvedValue("prepared:test"),
+      checkoutCommit: vi
+        .fn()
+        .mockRejectedValueOnce(new DaemonConnectionError("offline"))
+        .mockResolvedValue({ error: null }),
+      waitForCheckoutOperation: vi.fn(),
+    };
+    useSessionStore.setState((state) => ({
+      sessions: {
+        ...state.sessions,
+        [serverId]: {
+          client,
+          serverInfo: {
+            features: { checkoutOperationStatus: true, checkoutOperationPreparation: true },
+          },
+        } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const store = useCheckoutGitActionsStore.getState();
+    await expect(store.commit({ serverId, cwd })).rejects.toThrow("offline");
+    expect(storedReceipts.size).toBe(0);
+    await store.commit({ serverId, cwd });
+    expect(client.checkoutCommit).toHaveBeenCalledTimes(2);
+    expect(client.waitForCheckoutOperation).not.toHaveBeenCalled();
+  });
+
+  it("clears an unavailable receipt only after history is checked, without issuing a write", async () => {
+    const receipt = "@paseo/git-write/" + JSON.stringify([serverId, cwd]) + "/prepared:unavailable";
+    storedReceipts.set(receipt, "pending");
+    confirmHistory.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const client = {
+      checkoutCommit: vi.fn(),
+      waitForCheckoutOperation: vi.fn().mockResolvedValue({
+        state: "unknown",
+        error: { message: "unavailable" },
+      }),
+    };
+    useSessionStore.setState((state) => ({
+      sessions: {
+        ...state.sessions,
+        [serverId]: { client } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const store = useCheckoutGitActionsStore.getState();
+    await store.commit({ serverId, cwd });
+    expect(storedReceipts.has(receipt)).toBe(true);
+    await store.commit({ serverId, cwd });
+    expect(storedReceipts.has(receipt)).toBe(false);
+    expect(client.checkoutCommit).not.toHaveBeenCalled();
+  });
+
+  it("reports the previous write's failure separately when a different action is selected", async () => {
+    storedReceipts.set(
+      "@paseo/git-write/" + JSON.stringify([serverId, cwd]) + "/prepared:prior",
+      "pending",
+    );
+    const client = {
+      checkoutMerge: vi.fn(),
+      waitForCheckoutOperation: vi.fn().mockResolvedValue({
+        state: "failed",
+        error: { message: "commit hook rejected" },
+      }),
+    };
+    useSessionStore.setState((state) => ({
+      sessions: {
+        ...state.sessions,
+        [serverId]: { client } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const store = useCheckoutGitActionsStore.getState();
+    expect(await store.mergeBranch({ serverId, cwd, targetBranch: "main" })).toMatchObject({
+      variant: "error",
+      message: expect.stringContaining("commit hook rejected"),
+    });
+    expect(client.checkoutMerge).not.toHaveBeenCalled();
+    expect(store.getStatus({ serverId, cwd, actionId: "merge-branch" })).toBe("idle");
+  });
+
+  it("does not report an earlier merge as success for a different target", async () => {
+    const first = createDeferred<{ error: null }>();
+    const client = { checkoutMerge: vi.fn(() => first.promise) };
+    useSessionStore.setState((state) => ({
+      sessions: {
+        ...state.sessions,
+        [serverId]: { client } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const store = useCheckoutGitActionsStore.getState();
+    const merging = store.mergeBranch({ serverId, cwd, targetBranch: "main" });
+    await expect(store.mergeBranch({ serverId, cwd, targetBranch: "release" })).rejects.toThrow();
+    first.resolve({ error: null });
+    await merging;
+    expect(client.checkoutMerge).toHaveBeenCalledTimes(1);
   });
 
   it("runs pull then push sequentially for pull-and-push", async () => {

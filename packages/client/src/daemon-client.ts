@@ -2194,6 +2194,7 @@ export class DaemonClient {
     messageType: string,
     message: unknown,
     submitted?: () => void,
+    canStart?: () => boolean,
   ): Promise<void> {
     const isOpen =
       this.config.trace?.isEnabled() === true &&
@@ -2203,25 +2204,36 @@ export class DaemonClient {
         ...describeRequestIdentity(message),
       });
     try {
-      return this.sendTransportFrame(JSON.stringify(message), submitted);
+      return this.sendTransportFrame(JSON.stringify(message), submitted, canStart);
     } finally {
       this.endTraceSection(isOpen);
     }
   }
 
-  private sendSessionPayload(payload: SessionInboundMessage): Promise<void> {
+  private sendSessionPayload(
+    payload: SessionInboundMessage,
+    tracking?: { submitted(): void; canStart(): boolean },
+  ): Promise<void> {
     const wire = this.legacyProviderOptions()?.prepare(payload) ?? payload;
-    return this.sendJsonMessage("session", payload.type, { type: "session", message: wire }, () => {
-      if (!("requestId" in payload) || typeof payload.requestId !== "string") return;
-      for (const waiter of this.waiters) {
-        if (waiter.requestId === payload.requestId) waiter.submitted = true;
-      }
-    });
+    return this.sendJsonMessage(
+      "session",
+      payload.type,
+      { type: "session", message: wire },
+      () => {
+        tracking?.submitted();
+        if (!("requestId" in payload) || typeof payload.requestId !== "string") return;
+        for (const waiter of this.waiters) {
+          if (waiter.requestId === payload.requestId) waiter.submitted = true;
+        }
+      },
+      tracking?.canStart,
+    );
   }
 
   private sendTransportFrame(
     frame: string | Uint8Array | ArrayBuffer,
     submitted?: () => void,
+    canStart?: () => boolean,
   ): Promise<void> {
     if (!this.transport) {
       throw this.unavailableError();
@@ -2234,9 +2246,8 @@ export class DaemonClient {
       sizeUnit: typeof frame === "string" ? "utf16-code-units" : "bytes",
     });
     try {
-      submitted?.();
       const payload = typeof frame === "string" ? frame : asUint8Array(frame)!;
-      return this.chunkedTransport!.send(payload);
+      return this.chunkedTransport!.send(payload, { onSubmitted: submitted, canStart });
     } finally {
       this.endTraceSection(isOpen);
     }
@@ -2408,18 +2419,58 @@ export class DaemonClient {
 
     // The response deadline still applies while the transport waits for drain.
     void promise.catch(() => undefined);
+    const trackedGitWrite =
+      "operationId" in params.message &&
+      Boolean(params.message.operationId) &&
+      (params.message.type === "checkout_commit_request" ||
+        params.message.type === "checkout_merge_request" ||
+        params.message.type === "checkout_merge_from_base_request");
+    let submitted = false;
+    let waiting = true;
+    const sendTrackedWrite = () => {
+      if (!this.isConnected || !this.transport) throw this.unavailableError();
+      if (
+        "operationId" in params.message &&
+        typeof params.message.operationId === "string" &&
+        params.message.operationId.startsWith("prepared:") &&
+        !this.lastServerInfoMessage?.features?.checkoutOperationPreparation
+      ) {
+        throw new Error(
+          "The host changed before the Git action was sent. Retry on the original host.",
+        );
+      }
+      return this.sendSessionPayload(wire.message, {
+        canStart: () => waiting,
+        submitted: () => {
+          submitted = true;
+        },
+      });
+    };
     try {
-      const sent = params.transmit
-        ? params.transmit()
-        : this.sendSessionMessageOrThrow(wire.message);
+      const send =
+        params.transmit ??
+        (trackedGitWrite ? sendTrackedWrite : () => this.sendSessionMessageOrThrow(wire.message));
+      const sent = send();
       const result = await Promise.race([promise, sent.then(() => promise)]);
       if (result.kind === "error") throw result.error;
       return result.value;
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       cancel(err);
+      if (submitted && !(err instanceof DaemonRpcError)) {
+        throw new DaemonConnectionError(
+          err.message,
+          err instanceof DaemonConnectionError ? err.code : "DAEMON_CONNECTION_LOST",
+          {
+            outcome: "unknown",
+            serverId: this.destinationServerId,
+            cause: err,
+          },
+        );
+      }
       throw err;
     } finally {
+      waiting = false;
       await wire.finish();
     }
   }
@@ -5296,9 +5347,54 @@ export class DaemonClient {
     );
   }
 
+  async prepareCheckoutOperation(cwd: string): Promise<string> {
+    const result =
+      await this.sendNamespacedCorrelatedSessionRequest<"checkout.operation.prepare.response">({
+        message: { type: "checkout.operation.prepare.request", cwd },
+      });
+    return result.operationId;
+  }
+
+  async waitForCheckoutOperation(
+    cwd: string,
+    operationId: string,
+  ): Promise<{ state: "unknown" | "succeeded" | "failed"; error: { message: string } | null }> {
+    const deadline = Date.now() + 15_000;
+    do {
+      if (!this.isConnected) throw this.unavailableError();
+      if (!this.lastServerInfoMessage?.features?.checkoutOperationStatus) {
+        throw new Error("Reconnect to the original host to check this Git action.");
+      }
+      const outcome =
+        await this.sendNamespacedCorrelatedSessionRequest<"checkout.operation.get.response">({
+          message: {
+            type: "checkout.operation.get.request",
+            cwd,
+            operationId,
+            retireIfUnstarted: true,
+          },
+          timeout: Math.max(1, deadline - Date.now()),
+        });
+      if (outcome.state === "unknown") {
+        if (outcome.error && !outcome.canDiscard) throw new Error(outcome.error.message);
+        return {
+          state: "unknown",
+          error: {
+            message: "The host no longer has the result. Check branch history before retrying.",
+          },
+        };
+      }
+      if (outcome.state !== "pending") return { state: outcome.state, error: outcome.error };
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, Math.min(1500, Math.max(0, deadline - Date.now()))),
+      );
+    } while (Date.now() < deadline);
+    throw new Error("The Git action is still running. Retry to check its result.");
+  }
+
   async checkoutCommit(
     cwd: string,
-    input: { message?: string; addAll?: boolean },
+    input: { operationId?: string; message?: string; addAll?: boolean },
     requestId?: string,
   ): Promise<CheckoutCommitPayload> {
     return this.sendCorrelatedSessionRequest({
@@ -5306,6 +5402,7 @@ export class DaemonClient {
       message: {
         type: "checkout_commit_request",
         cwd,
+        operationId: input.operationId,
         message: input.message,
         addAll: input.addAll,
       },
@@ -5316,6 +5413,7 @@ export class DaemonClient {
   async checkoutMerge(
     cwd: string,
     input: {
+      operationId?: string;
       baseRef?: string;
       targetBranch?: string;
       strategy?: "merge" | "squash";
@@ -5328,6 +5426,7 @@ export class DaemonClient {
       message: {
         type: "checkout_merge_request",
         cwd,
+        operationId: input.operationId,
         baseRef: input.baseRef,
         targetBranch: input.targetBranch,
         strategy: input.strategy,
@@ -5339,7 +5438,7 @@ export class DaemonClient {
 
   async checkoutMergeFromBase(
     cwd: string,
-    input: { baseRef?: string; requireCleanTarget?: boolean },
+    input: { operationId?: string; baseRef?: string; requireCleanTarget?: boolean },
     requestId?: string,
   ): Promise<CheckoutMergeFromBasePayload> {
     return this.sendCorrelatedSessionRequest({
@@ -5347,6 +5446,7 @@ export class DaemonClient {
       message: {
         type: "checkout_merge_from_base_request",
         cwd,
+        operationId: input.operationId,
         baseRef: input.baseRef,
         requireCleanTarget: input.requireCleanTarget,
       },

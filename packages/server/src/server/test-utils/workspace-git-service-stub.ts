@@ -49,6 +49,7 @@ export function createNoopWorkspaceGitService(
       mainRepoRoot: null,
     }),
     getSnapshot: async (cwd: string) => createNoGitWorkspaceRuntimeSnapshot(cwd),
+    getCommitMessageContext: async () => "",
     getCheckoutDiff: async (): Promise<CheckoutDiffResult> => ({ diff: "" }),
     validateBranchRef: async () => ({ kind: "not-found" }),
     hasLocalBranch: async () => false,

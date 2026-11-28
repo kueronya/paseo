@@ -951,6 +951,19 @@ export const ko: TranslationResources = {
       hideFolderTree: "폴더 트리 숨기기",
     },
     git: {
+      recovery: {
+        busy: "이 작업 사본에서 다른 Git 작업을 진행 중입니다.",
+        title: "브랜치 기록 확인",
+        verifyHistory:
+          "여기서는 이전 Git 작업의 결과를 확인할 수 없습니다. 작업 기록을 지우기 전에 브랜치 기록을 확인하세요.",
+        acknowledge: "기록을 확인했습니다",
+        cleared: "기록을 지웠습니다. 새 Git 작업을 시작할 수 있습니다.",
+        unconfirmed: "이전 Git 작업의 결과를 확인해야 합니다.",
+        previousFailed: "이전 Git 작업에 실패했습니다: {{error}}",
+        previousFinished:
+          "이전 Git 작업이 끝났습니다. 다른 작업을 시작하기 전에 결과를 확인하세요.",
+        refreshing: "Git 상태를 갱신 중입니다. 갱신이 끝난 뒤 다시 시도하세요.",
+      },
       actions: {
         moreOptions: "옵션 더 보기",
         moreActions: "작업 더 보기",

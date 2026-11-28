@@ -42,7 +42,7 @@ import {
 import type { CheckoutReadSession } from "./checkout-read-session.js";
 import { areEquivalentPaths, normalizePathForComparison } from "./path.js";
 import { parseGitRevParsePath, resolveGitRevParsePath } from "./git-rev-parse-path.js";
-import { runGitCommand, type RunGitCommand } from "./run-git-command.js";
+import { runGitCommand, runGitCommandBytes, type RunGitCommand } from "./run-git-command.js";
 import { readGitFileContents, readGitFileContentAtRef } from "./git-file-contents.js";
 import { unquoteGitPath } from "./git-quoted-path.js";
 import {
@@ -4085,6 +4085,79 @@ async function readCheckoutDiff(
     return { diff: diffText, structured: structured.files };
   }
   return { diff: diffText };
+}
+
+// An intent-to-add index lets one diff include new files without staging them
+// in the real checkout while the model runs. Bound stdout at the child pipe.
+export async function getCommitMessageContext(cwd: string, addAll: boolean): Promise<string> {
+  const root = await requireGitWorktreeRoot(cwd);
+  const snapshot = addAll ? await snapshotComparisonIndex(root) : null;
+  try {
+    const envOverlay = snapshot
+      ? { ...READ_ONLY_GIT_ENV, GIT_INDEX_FILE: snapshot.indexFile }
+      : READ_ONLY_GIT_ENV;
+    let comparison = ["--cached"];
+    if (snapshot) {
+      await runGitCommand(
+        ["-c", `core.hooksPath=${dirname(snapshot.indexFile)}`, "add", "--intent-to-add", "-A"],
+        { cwd: root, envOverlay, timeout: 120_000 },
+      );
+      const head = await runGitCommand(["rev-parse", "--verify", "--quiet", "HEAD"], {
+        cwd: root,
+        envOverlay,
+        acceptExitCodes: [0, 1],
+      });
+      const base =
+        head.exitCode === 0
+          ? head.stdout.trim()
+          : (
+              await runGitCommand(["hash-object", "-t", "tree", "--stdin"], {
+                cwd: root,
+                input: "",
+                envOverlay,
+              })
+            ).stdout.trim();
+      comparison = [base];
+    }
+    const args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
+    const read = async (format: string, maxOutputBytes: number, paths: string[] = []) => {
+      const { stdout, truncated } = await runGitCommandBytes(
+        [...args, format, ...comparison, "--", ...paths],
+        {
+          cwd: root,
+          envOverlay,
+          maxOutputBytes,
+        },
+      );
+      // A byte budget can end mid-codepoint. Drop the incomplete trailing sequence.
+      const text = new TextDecoder().decode(stdout, { stream: truncated });
+      return truncated ? text + "\n… (truncated)" : text;
+    };
+    const names = await read("--name-status", 12_000);
+    if (!names) return "(No diff available)";
+    // Keep generated dependency inventories in the file list. Prefer source hunks,
+    // but keep the patch when a dependency lock is the entire change.
+    const lockfiles = [
+      "package-lock.json",
+      "pnpm-lock.yaml",
+      "yarn.lock",
+      "bun.lock",
+      "Cargo.lock",
+      "poetry.lock",
+      "uv.lock",
+      "composer.lock",
+      "Gemfile.lock",
+    ];
+    const sourcePatch = await read(
+      "--patch",
+      108_000,
+      lockfiles.map((name) => ":(exclude,glob)**/" + name),
+    );
+    const patch = sourcePatch || (await read("--patch", 108_000));
+    return "Files changed:\n" + names.trimEnd() + "\n\n" + patch;
+  } finally {
+    await snapshot?.cleanup();
+  }
 }
 
 export async function commitChanges(

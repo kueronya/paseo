@@ -955,6 +955,19 @@ export const ptBR: TranslationResources = {
       hideFolderTree: "Ocultar árvore de pastas",
     },
     git: {
+      recovery: {
+        busy: "Outra operação do Git está em andamento.",
+        title: "Verifique o histórico da branch",
+        verifyHistory:
+          "O resultado da operação anterior do Git não está disponível aqui. Verifique o histórico da branch antes de limpar o registro.",
+        acknowledge: "Verifiquei o histórico",
+        cleared: "Registro limpo. Você pode iniciar outra operação do Git.",
+        unconfirmed: "Ainda é preciso verificar a operação anterior.",
+        previousFailed: "A operação anterior do Git falhou: {{error}}",
+        previousFinished:
+          "A operação anterior terminou. Verifique o resultado antes de iniciar outra.",
+        refreshing: "O Git está atualizando o status. Aguarde antes de repetir a operação.",
+      },
       actions: {
         moreOptions: "Mais opções",
         moreActions: "Mais ações",

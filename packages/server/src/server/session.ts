@@ -1,3 +1,4 @@
+import type { CheckoutOperations } from "./session/checkout/checkout-operations.js";
 import { DiffSession } from "./diff/index.js";
 import { type WorkspaceRuntimeStore } from "./workspace-runtime-store/index.js";
 import type { AgentMessageBehavior, AgentMessageDelivery } from "./agent/agent-messages/index.js";
@@ -534,6 +535,7 @@ export interface SessionOptions {
   messageReceipts: Pick<MessageReceipts, "send">;
   agentMessages: AgentMessageDelivery;
   promptQueue?: PromptQueue;
+  checkoutOperations?: CheckoutOperations;
   creationService: Pick<CreationService, "create" | "subscribe">;
   projectRegistry: ProjectRegistry;
   workspaceRegistry: WorkspaceRegistry;
@@ -1124,6 +1126,9 @@ export class Session {
     });
     this.diffSession = new DiffSession(checkoutDiffManager.streams, this.sessionLogger);
     this.checkoutSession = new CheckoutSession({
+      operations: options.checkoutOperations,
+      operationOwner: JSON.stringify([options.sourceId, options.clientId]),
+      operationSource: () => this.getHostSourceId(),
       host: {
         emit: (msg) => this.emit(msg),
         emitWorkspaceUpdateForCwd: (cwd) => this.emitWorkspaceUpdateForCwd(cwd),
@@ -3553,6 +3558,12 @@ export class Session {
         return this.checkoutSession.handleCheckoutSwitchBranchRequest(msg);
       case "checkout.rename_branch.request":
         return this.checkoutSession.handleCheckoutRenameBranchRequest(msg);
+      case "checkout.operation.prepare.request":
+        this.checkoutSession.handleOperationPrepare(msg);
+        return Promise.resolve();
+      case "checkout.operation.get.request":
+        this.checkoutSession.handleOperationStatus(msg);
+        return Promise.resolve();
       case "checkout_commit_request":
         return this.checkoutSession.handleCheckoutCommitRequest(msg);
       case "checkout_merge_request":

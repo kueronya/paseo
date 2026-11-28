@@ -956,6 +956,19 @@ export const ja: TranslationResources = {
       hideFolderTree: "フォルダツリーを非表示",
     },
     git: {
+      recovery: {
+        busy: "別の Git 操作が進行中です。",
+        title: "ブランチの履歴を確認",
+        verifyHistory:
+          "ここでは前回の Git 操作の結果を確認できません。記録を消去する前にブランチの履歴を確認してください。",
+        acknowledge: "履歴を確認しました",
+        cleared: "記録を消去しました。新しい Git 操作を開始できます。",
+        unconfirmed: "前回の Git 操作の確認が必要です。",
+        previousFailed: "前回の Git 操作に失敗しました：{{error}}",
+        previousFinished:
+          "前回の Git 操作が完了しました。別の操作を始める前に結果を確認してください。",
+        refreshing: "Git の状態を更新中です。更新が終わってから再試行してください。",
+      },
       actions: {
         moreOptions: "その他のオプション",
         moreActions: "その他のアクション",

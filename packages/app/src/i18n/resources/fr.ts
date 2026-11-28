@@ -963,6 +963,20 @@ export const fr: TranslationResources = {
       hideFolderTree: "Masquer l’arborescence des dossiers",
     },
     git: {
+      recovery: {
+        busy: "Une autre opération Git est en cours.",
+        title: "Vérifier l’historique de la branche",
+        verifyHistory:
+          "Le résultat de l’opération Git précédente est indisponible ici. Vérifiez l’historique de la branche avant d’effacer cet enregistrement.",
+        acknowledge: "J’ai vérifié l’historique",
+        cleared: "Enregistrement effacé. Vous pouvez lancer une nouvelle opération Git.",
+        unconfirmed: "L’opération précédente reste à vérifier.",
+        previousFailed: "L’opération Git précédente a échoué : {{error}}",
+        previousFinished:
+          "L’opération précédente est terminée. Vérifiez le résultat avant d’en lancer une autre.",
+        refreshing:
+          "L’état Git est en cours d’actualisation. Patientez avant de relancer cette opération.",
+      },
       actions: {
         moreOptions: "Plus d’options",
         moreActions: "Plus d’actions",

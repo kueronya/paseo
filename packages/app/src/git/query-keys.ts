@@ -56,22 +56,23 @@ export function checkoutCommitFileDiffQueryKey(
 export async function invalidateCheckoutGitQueriesForClient(
   queryClient: QueryClient,
   identity: CheckoutQueryIdentity,
+  waitFor: "all" | "git" = "all",
 ) {
-  await Promise.all([
+  const git = Promise.all([
     queryClient.invalidateQueries({
       queryKey: checkoutStatusQueryKey(identity.serverId, identity.cwd),
     }),
     queryClient.invalidateQueries({
       queryKey: checkoutMergeStatusQueryKey(identity.serverId, identity.cwd),
     }),
-    queryClient.invalidateQueries({
-      predicate: checkoutQueryPredicate("checkoutDiff", identity),
-    }),
-    queryClient.invalidateQueries({
-      predicate: checkoutQueryPredicate("checkoutPrStatus", identity),
-    }),
+    queryClient.invalidateQueries({ predicate: checkoutQueryPredicate("checkoutDiff", identity) }),
     queryClient.invalidateQueries({
       queryKey: checkoutCommitsQueryKey(identity.serverId, identity.cwd),
+    }),
+  ]);
+  const forge = Promise.all([
+    queryClient.invalidateQueries({
+      predicate: checkoutQueryPredicate("checkoutPrStatus", identity),
     }),
     queryClient.invalidateQueries({
       predicate: checkoutQueryPredicate(prPaneTimelineQueryKind, identity),
@@ -80,6 +81,12 @@ export async function invalidateCheckoutGitQueriesForClient(
       predicate: checkoutQueryPredicate(prPanePipelineQueryKind, identity),
     }),
   ]);
+  if (waitFor === "git") {
+    void forge.catch(() => undefined);
+    await git;
+  } else {
+    await Promise.all([git, forge]);
+  }
 }
 
 // checkoutDiff is excluded: diff queries are subscription-fed (queryFn: skipToken) and

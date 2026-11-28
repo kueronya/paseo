@@ -81,7 +81,13 @@ export function createGitMutationService(deps: {
       workspaceGitService.invalidateForge(cwd);
     }
     try {
-      await workspaceGitService.getSnapshot(cwd, { force: true, reason });
+      await workspaceGitService.getSnapshot(cwd, {
+        force: true,
+        reason,
+        ...(["commit-changes", "merge-to-base", "merge-from-base"].includes(reason)
+          ? { afterInFlight: true }
+          : {}),
+      });
     } catch (error) {
       logger.warn(
         { err: error, cwd, reason },

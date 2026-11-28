@@ -17,6 +17,7 @@ import {
   type CheckoutDiffResult,
   configuredUpstreamRef,
   getCheckoutDiff,
+  getCommitMessageContext,
   getCheckoutRefDerivedState,
   getCheckoutSnapshotFacts,
   getCheckoutShortstat,
@@ -259,6 +260,7 @@ export interface WorkspaceGitService {
     options?: WorkspaceGitSnapshotOptions,
   ): Promise<WorkspaceGitRuntimeSnapshot>;
   resolveForge(cwd: string): Promise<ForgeResolution | null>;
+  getCommitMessageContext(cwd: string, addAll: boolean): Promise<string>;
   getCheckoutDiff(
     cwd: string,
     options: CheckoutDiffCompare,
@@ -515,6 +517,7 @@ interface WorkspaceGitTarget {
   forgeWebLookupEntry: ForgeWebEntry | null;
   /** The remote the forge snapshot was last refreshed for; null until the first forge refresh. */
   forgeRefreshedForRemote: { remoteUrl: string | null } | null;
+  postMutationRefresh?: Promise<WorkspaceGitRuntimeSnapshot>;
   latestSnapshot: WorkspaceGitRuntimeSnapshot | null;
   latestSnapshotLoadedAtMs: number | null;
   latestFacts: CheckoutSnapshotFacts | null;
@@ -898,11 +901,17 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     if (request.force) {
       this.resumeRepoFetchIfPausedOrErrored(target);
     }
-    if (!request.force && target.latestSnapshot) {
-      return target.latestSnapshot;
-    }
+    if (!request.force && target.postMutationRefresh) return target.postMutationRefresh;
+    if (!request.force && target.latestSnapshot) return target.latestSnapshot;
 
-    return this.requestWorkspaceSnapshot(target, request);
+    const snapshot = this.requestWorkspaceSnapshot(target, request);
+    if (!options?.force || !options.afterInFlight) return snapshot;
+    target.postMutationRefresh = snapshot;
+    try {
+      return await snapshot;
+    } finally {
+      if (target.postMutationRefresh === snapshot) delete target.postMutationRefresh;
+    }
   }
 
   async getCheckout(
@@ -955,6 +964,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     cwd = resolve(cwd);
     return this.workspaceTargets.get(cwd)?.latestSnapshot ?? null;
   }
+
+  readonly getCommitMessageContext = getCommitMessageContext;
 
   async getCheckoutDiff(
     cwd: string,

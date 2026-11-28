@@ -291,6 +291,8 @@ Every physical send path enforces an 8 MiB outbound high-water mark, including J
 
 Client session RPC waits default to 60s so slow relay or mobile networks do not turn a live but delayed daemon response into a false operation failure. Keep connect timeouts, app-level grace windows, explicit diagnostic latency probes, liveness ping timers, and genuinely long-running RPCs separate from this default.
 
+Commit and local Merge persist a daemon-issued operation ID on the client before sending the write. A transport failure before submission can be retried immediately. After submission, retry checks the receipt, including after an app reload. Recovery can retire an unused ID so a delayed request cannot start Git. The authenticated host source owns the prepared receipt, so a routed client can recover it under a new transport client ID. If the host can no longer provide the result, check branch history before clearing the receipt. Another host identity can clear a finished receipt locally. Only its original source can inspect the outcome or retire an unused permit. A successful write is acknowledged before refresh. Subsequent status reads join the post-write refresh.
+
 New session RPCs use dotted names with `.request` and `.response` suffixes, such as `checkout.forge.set_auto_merge.request` and `checkout.forge.set_auto_merge.response`. See [rpc-namespacing.md](rpc-namespacing.md) for the convention and migration rules for older flat RPC names.
 
 **Notable session message types:**

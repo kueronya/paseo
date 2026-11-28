@@ -319,6 +319,7 @@ interface SessionForTestOptions {
   checkoutDiffManager?: { scheduleRefreshForCwd: ReturnType<typeof vi.fn> };
   workspaceGitService?: {
     getCheckout?: ReturnType<typeof vi.fn>;
+    getCommitMessageContext?: ReturnType<typeof vi.fn>;
     getCheckoutDiff?: ReturnType<typeof vi.fn>;
     getSnapshot?: ReturnType<typeof vi.fn>;
     suggestBranchesForCwd?: ReturnType<typeof vi.fn>;
@@ -370,6 +371,7 @@ function createSessionForTest(options: SessionForTestOptions = {}): Session {
   };
   const workspaceGitService = {
     getCheckout: vi.fn(),
+    getCommitMessageContext: vi.fn(),
     getCheckoutDiff: vi.fn(),
     getSnapshot: vi.fn(),
     suggestBranchesForCwd: vi.fn(),
@@ -2651,7 +2653,7 @@ describe("session provider refresh cwd routing", () => {
 
 describe("session checkout merge handling", () => {
   test.each([undefined, "next"])(
-    "uses workspace git service snapshot for merge preflight with target %s",
+    "merges into target %s using the requested base and refreshes both worktrees",
     async (targetBranch) => {
       const messages: unknown[] = [];
       const github = { invalidate: vi.fn() };
@@ -2685,7 +2687,9 @@ describe("session checkout merge handling", () => {
         requestId: "request-1",
       });
 
-      expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/request-worktree");
+      expect(workspaceGitService.getSnapshot).not.toHaveBeenCalledWith("/tmp/request-worktree", {
+        includeForge: false,
+      });
       expect(checkoutGitMocks.getCheckoutStatus).not.toHaveBeenCalled();
       expect(checkoutGitMocks.mergeToBase).toHaveBeenCalledWith(
         "/tmp/request-worktree",
@@ -2699,6 +2703,7 @@ describe("session checkout merge handling", () => {
       );
       expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/base-worktree", {
         force: true,
+        afterInFlight: true,
         reason: "merge-to-base",
       });
       expect(github.invalidate).toHaveBeenCalledTimes(1);
@@ -2718,7 +2723,7 @@ describe("session checkout merge handling", () => {
     },
   );
 
-  test("uses snapshot dirty state for merge-from-base clean target preflight", async () => {
+  test("reports a live dirty-tree rejection from merge-from-base", async () => {
     const messages: unknown[] = [];
     const workspaceGitService = {
       getSnapshot: vi.fn().mockResolvedValue(
@@ -2731,6 +2736,9 @@ describe("session checkout merge handling", () => {
     };
     const session = createSessionForTest({ workspaceGitService, messages });
 
+    checkoutGitMocks.mergeFromBase.mockRejectedValueOnce(
+      new Error("Working directory has uncommitted changes."),
+    );
     await session.handleMessage({
       type: "checkout_merge_from_base_request",
       cwd: "/tmp/request-worktree",
@@ -2739,7 +2747,7 @@ describe("session checkout merge handling", () => {
       requestId: "request-merge-from-base",
     });
 
-    expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/request-worktree");
+    expect(workspaceGitService.getSnapshot).not.toHaveBeenCalled();
     expect(messages).toContainEqual({
       type: "checkout_merge_from_base_response",
       payload: {
@@ -2787,6 +2795,7 @@ describe("session checkout merge handling", () => {
     );
     expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/request-worktree", {
       force: true,
+      afterInFlight: true,
       reason: "merge-from-base",
     });
     expect(github.invalidate).toHaveBeenCalledWith({ cwd: "/tmp/request-worktree" });
@@ -2842,20 +2851,11 @@ diff --git a/file.txt b/file.txt
     }
 
     const workspaceGitService = {
-      getCheckoutDiff: vi.fn().mockResolvedValue({
-        diff: "diff --git a/file.txt b/file.txt\n+hello\n",
-        structured: [
-          {
-            path: "file.txt",
-            additions: 1,
-            deletions: 0,
-            isNew: false,
-            isDeleted: false,
-            hunks: [],
-            status: "ok",
-          },
-        ],
-      }),
+      getCommitMessageContext: vi
+        .fn()
+        .mockResolvedValue(
+          "Files changed:\nM\tfile.txt\t(+1 -0)\n\ndiff --git a/file.txt b/file.txt\n+hello\n",
+        ),
       getSnapshot: vi.fn().mockResolvedValue({}),
       resolveRepoRoot: vi.fn().mockResolvedValue(repoRoot),
     };
@@ -2877,6 +2877,40 @@ diff --git a/file.txt b/file.txt
       agentResponseMocks.generateStructuredAgentResponseWithFallback.mock.calls[0]?.[0].prompt,
     );
   }
+
+  test("acknowledges a tracked commit while its refresh is still pending", async () => {
+    const messages: unknown[] = [];
+    let finish!: () => void;
+    const refresh = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const session = createSessionForTest({
+      workspaceGitService: { getSnapshot: vi.fn(() => refresh) },
+      messages,
+    });
+    checkoutGitMocks.commitChanges.mockResolvedValue(undefined);
+    try {
+      await session.handleMessage({
+        type: "checkout_commit_request",
+        cwd: "/repo",
+        message: "Ship",
+        requestId: "submit",
+        operationId: "git-write",
+      });
+      await session.handleMessage({
+        type: "checkout.operation.get.request",
+        cwd: "/repo",
+        requestId: "read",
+        operationId: "git-write",
+      });
+      expect(messages).toContainEqual({
+        type: "checkout.operation.get.response",
+        payload: { requestId: "read", state: "succeeded", error: null },
+      });
+    } finally {
+      finish();
+    }
+  });
 
   test("forces a workspace git snapshot refresh after committing", async () => {
     const messages: unknown[] = [];
@@ -2901,6 +2935,7 @@ diff --git a/file.txt b/file.txt
     expect(workspaceGitService.getSnapshot).toHaveBeenCalledTimes(1);
     expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/request-worktree", {
       force: true,
+      afterInFlight: true,
       reason: "commit-changes",
     });
     expect(checkoutDiffManager.scheduleRefreshForCwd).toHaveBeenCalledWith("/tmp/request-worktree");
@@ -2918,20 +2953,11 @@ diff --git a/file.txt b/file.txt
   test("generates commit messages from checkout diffs read through the workspace git service", async () => {
     const messages: unknown[] = [];
     const workspaceGitService = {
-      getCheckoutDiff: vi.fn().mockResolvedValue({
-        diff: "diff --git a/file.txt b/file.txt\n+hello\n",
-        structured: [
-          {
-            path: "file.txt",
-            additions: 1,
-            deletions: 0,
-            isNew: false,
-            isDeleted: false,
-            hunks: [],
-            status: "ok",
-          },
-        ],
-      }),
+      getCommitMessageContext: vi
+        .fn()
+        .mockResolvedValue(
+          "Files changed:\nM\tfile.txt\t(+1 -0)\n\ndiff --git a/file.txt b/file.txt\n+hello\n",
+        ),
       getSnapshot: vi.fn().mockResolvedValue({}),
     };
     agentResponseMocks.generateStructuredAgentResponseWithFallback.mockResolvedValue({
@@ -2948,11 +2974,11 @@ diff --git a/file.txt b/file.txt
       requestId: "request-generated-commit",
     });
 
-    expect(workspaceGitService.getCheckoutDiff).toHaveBeenCalledTimes(1);
-    expect(workspaceGitService.getCheckoutDiff).toHaveBeenCalledWith("/tmp/request-worktree", {
-      mode: "uncommitted",
-      includeStructured: true,
-    });
+    expect(workspaceGitService.getCommitMessageContext).toHaveBeenCalledTimes(1);
+    expect(workspaceGitService.getCommitMessageContext).toHaveBeenCalledWith(
+      "/tmp/request-worktree",
+      true,
+    );
     expect(agentResponseMocks.generateStructuredAgentResponseWithFallback).toHaveBeenCalledWith(
       expect.objectContaining({
         persistSession: false,
@@ -3032,10 +3058,11 @@ diff --git a/file.txt b/file.txt
   test("keeps the commit fallback when structured generation fails", async () => {
     const messages: unknown[] = [];
     const workspaceGitService = {
-      getCheckoutDiff: vi.fn().mockResolvedValue({
-        diff: "diff --git a/file.txt b/file.txt\n+hello\n",
-        structured: [],
-      }),
+      getCommitMessageContext: vi
+        .fn()
+        .mockResolvedValue(
+          "Files changed:\nM\tfile.txt\t(+1 -0)\n\ndiff --git a/file.txt b/file.txt\n+hello\n",
+        ),
       getSnapshot: vi.fn().mockResolvedValue({}),
       resolveRepoRoot: vi.fn().mockResolvedValue(makeRoot()),
     };

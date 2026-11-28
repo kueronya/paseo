@@ -960,6 +960,19 @@ export const es: TranslationResources = {
       hideFolderTree: "Ocultar árbol de carpetas",
     },
     git: {
+      recovery: {
+        busy: "Hay otra acción de Git en curso.",
+        title: "Revisa el historial de la rama",
+        verifyHistory:
+          "El resultado de la acción de Git anterior no está disponible aquí. Revisa el historial de la rama antes de borrar el registro.",
+        acknowledge: "Ya revisé el historial",
+        cleared: "Registro borrado. Puedes iniciar otra acción de Git.",
+        unconfirmed: "Aún debes comprobar la acción anterior.",
+        previousFailed: "La acción de Git anterior falló: {{error}}",
+        previousFinished:
+          "La acción anterior terminó. Comprueba el resultado antes de iniciar otra.",
+        refreshing: "Git está actualizando el estado. Espera antes de repetir la acción.",
+      },
       actions: {
         moreOptions: "Más opciones",
         moreActions: "Más acciones",

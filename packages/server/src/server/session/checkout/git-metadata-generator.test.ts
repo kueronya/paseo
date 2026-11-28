@@ -12,11 +12,19 @@ import {
   type StructuredTextGenerationRequest,
 } from "./git-metadata-generator.js";
 
-type DiffSource = Pick<WorkspaceGitService, "getCheckoutDiff" | "resolveRepoRoot">;
+type DiffSource = Pick<
+  WorkspaceGitService,
+  "getCheckoutDiff" | "getCommitMessageContext" | "resolveRepoRoot"
+>;
 
 function createDiffSource(result: CheckoutDiffResult) {
   const diffCalls: Array<{ cwd: string; options: CheckoutDiffCompare }> = [];
+  const commitCalls: Array<{ cwd: string; addAll: boolean }> = [];
   const diffSource: DiffSource = {
+    getCommitMessageContext: async (cwd, addAll) => {
+      commitCalls.push({ cwd, addAll });
+      return "Files changed:\nM\tsrc/foo.ts\n\n" + result.diff;
+    },
     getCheckoutDiff: async (cwd, options) => {
       diffCalls.push({ cwd, options });
       return result;
@@ -25,7 +33,7 @@ function createDiffSource(result: CheckoutDiffResult) {
     // means no override applies, so the default style is used.
     resolveRepoRoot: async () => "/tmp/git-metadata-generator-test-missing-root",
   };
-  return { diffSource, diffCalls };
+  return { diffSource, diffCalls, commitCalls };
 }
 
 function createGeneration(handler: (request: StructuredTextGenerationRequest<unknown>) => unknown) {
@@ -68,7 +76,7 @@ const DIFF_WITH_ONE_FILE: CheckoutDiffResult = {
 
 describe("createGitMetadataGenerator", () => {
   it("generateCommitMessage returns the generated message from an uncommitted-diff prompt", async () => {
-    const { diffSource, diffCalls } = createDiffSource(DIFF_WITH_ONE_FILE);
+    const { diffSource, diffCalls, commitCalls } = createDiffSource(DIFF_WITH_ONE_FILE);
     const { generation, generateCalls } = createGeneration(() => ({
       message: "Fix the flaky retry test",
     }));
@@ -81,16 +89,15 @@ describe("createGitMetadataGenerator", () => {
     const message = await generator.generateCommitMessage("/repo");
 
     expect(message).toBe("Fix the flaky retry test");
-    expect(diffCalls).toEqual([
-      { cwd: "/repo", options: { mode: "uncommitted", includeStructured: true } },
-    ]);
+    expect(diffCalls).toEqual([]);
+    expect(commitCalls).toEqual([{ cwd: "/repo", addAll: true }]);
     expect(generateCalls[0]).toMatchObject({
       cwd: "/repo",
       schemaName: "CommitMessage",
       agentTitle: "Commit generator",
     });
     expect(generateCalls[0].prompt).toContain("Write a concise git commit message");
-    expect(generateCalls[0].prompt).toContain("M\tsrc/foo.ts\t(+3 -1)");
+    expect(generateCalls[0].prompt).toContain("M\tsrc/foo.ts");
     expect(generateCalls[0].prompt).toContain("diff --git a/src/foo.ts");
   });
 
