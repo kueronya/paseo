@@ -843,6 +843,16 @@ export const es: TranslationResources = {
       hideFolderTree: "Ocultar árbol de carpetas",
     },
     git: {
+      mergeConflict: {
+        fromBranch:
+          "Completa o cancela en la terminal cualquier fusión que siga en curso. Para iniciar una nueva, fusiona {{baseRef}} en esta rama o usa origin/{{baseRef}} si tiene más commits nuevos. Si solo existe una referencia, úsala. Resuelve los conflictos.",
+        intoBase:
+          "Revisa los árboles de trabajo de {{baseRef}} y de este espacio de trabajo. Si hay una fusión en curso, complétala o cancélala. Si no, fusiona {{baseRef}} en esta rama, resuelve los conflictos y vuelve a intentarlo.",
+        fromBase:
+          "Revisa este árbol de trabajo en una terminal. Si hay una fusión en curso, complétala o cancélala. Si no, fusiona {{baseRef}} en esta rama desde la terminal y resuelve los conflictos.",
+        title: "Conflictos impiden la fusión",
+        openChanges: "Abrir Cambios",
+      },
       actions: {
         moreOptions: "Más opciones",
         moreActions: "Más acciones",

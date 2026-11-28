@@ -211,6 +211,7 @@ function WorkspaceActionRegistration({
   const { overrides } = useKeyboardShortcutOverrides();
   const { gitActions, isGit, archiveWorkspace } = useGitActions({
     serverId: serverId ?? "",
+    workspaceId,
     cwd: cwd ?? "",
     icons: GIT_ACTION_ICONS,
   });

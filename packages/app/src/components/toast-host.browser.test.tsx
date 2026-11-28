@@ -2,11 +2,18 @@ import React, { act, useCallback, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { I18nextProvider } from "react-i18next";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { ToastViewport, useToastHost, type ToastApi } from "@/components/toast-host";
 import { ToastProvider, useToast, WorkspaceToastScope } from "@/contexts/toast-context";
 import { i18n } from "@/i18n/i18next";
+import { queryClient } from "@/data/query-client";
+import { useCheckoutGitActionsStore } from "@/git/actions-store";
+import { MergeConflictAlert, useMergeConflictToast } from "@/git/merge-conflict-feedback";
+import { getOverlayRoot } from "@/lib/overlay-root";
+import { useSessionStore } from "@/stores/session-store";
+import { collectAllTabs, useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -21,12 +28,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function mountToastHost(placement: "sidebar" | "app-shell" = "sidebar"): ToastApi {
+function mountToastHost(
+  placement: "sidebar" | "app-shell" = "sidebar",
+  children?: ReactNode,
+): ToastApi {
   let api: ToastApi | null = null;
   function Host() {
     const host = useToastHost();
     api = host.api;
-    return <ToastViewport toast={host.toast} onDismiss={host.dismiss} placement={placement} />;
+    return (
+      <>
+        {children}
+        <ToastViewport toast={host.toast} onDismiss={host.dismiss} placement={placement} />
+      </>
+    );
   }
   mount(<Host />);
   if (!api) throw new Error("The toast host did not render");
@@ -35,7 +50,7 @@ function mountToastHost(placement: "sidebar" | "app-shell" = "sidebar"): ToastAp
 
 function mount(children: ReactNode) {
   container = document.createElement("div");
-  document.body.appendChild(container);
+  getOverlayRoot().before(container);
   root = createRoot(container);
   act(() =>
     root?.render(
@@ -50,7 +65,117 @@ function shownMessage(): string | null {
   return document.querySelector('[data-testid="app-toast-message"]')?.textContent ?? null;
 }
 
+function mountMergeWorkspace({
+  method,
+  changesAlreadyOpen,
+  baseRef = "dev",
+}: {
+  method: "mergeBranch" | "mergeFromBase";
+  changesAlreadyOpen: boolean;
+  baseRef?: string;
+}) {
+  const serverId = "merge-conflict-host";
+  const workspaceId = `merge-conflict-${method}`;
+  const workspaceKey = `${serverId}:${workspaceId}`;
+  const failMerge = async () => ({
+    error: { code: "MERGE_CONFLICT", message: "Merge conflict" },
+  });
+  const client = {
+    checkoutMerge: failMerge,
+    checkoutMergeFromBase: failMerge,
+  };
+  const sessions = useSessionStore.getState().sessions;
+  useSessionStore.setState({
+    sessions: { ...sessions, [serverId]: { client } as unknown as (typeof sessions)[string] },
+  });
+  function Workspace() {
+    const reportConflict = useMergeConflictToast(workspaceKey);
+    const startMerge = useCallback(() => {
+      const runMerge = useCheckoutGitActionsStore.getState()[method];
+      void runMerge({ serverId, cwd: "/repo/feature", baseRef, workspaceKey }).catch(
+        reportConflict,
+      );
+    }, [reportConflict]);
+    const layout = useWorkspaceLayoutStore((state) => state.layoutByWorkspace[workspaceKey]);
+    const changesOpen =
+      changesAlreadyOpen ||
+      Boolean(
+        layout && collectAllTabs(layout.root).some((tab) => tab.target.kind === "working_diff"),
+      );
+    return (
+      <>
+        <button type="button" onClick={startMerge}>
+          Merge locally
+        </button>
+        <section hidden={!changesOpen}>
+          <MergeConflictAlert serverId={serverId} workspaceId={workspaceId} active={changesOpen} />
+        </section>
+      </>
+    );
+  }
+  mount(
+    <QueryClientProvider client={queryClient}>
+      <ToastProvider workspaceKey={workspaceKey}>
+        <WorkspaceToastScope workspaceKey={workspaceKey}>
+          <Workspace />
+        </WorkspaceToastScope>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  return () => {
+    useSessionStore.setState({ sessions });
+    useWorkspaceLayoutStore.getState().purgeWorkspace(workspaceKey);
+  };
+}
+
 describe("ToastViewport", () => {
+  it("keeps the merge-conflict toast while Changes is hidden and shows recovery when opened", async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers();
+    onTestFinished(
+      mountMergeWorkspace({
+        method: "mergeBranch",
+        changesAlreadyOpen: false,
+        baseRef: "refs/remotes/origin/dev",
+      }),
+    );
+    await act(() => page.getByRole("button", { name: "Merge locally" }).click());
+    const toast = page.getByTestId("app-toast");
+    const alert = page.getByTestId("changes-merge-conflict");
+    await expect.element(alert).toBeInTheDocument();
+    await expect.element(alert).not.toBeVisible();
+    await expect.element(toast.getByText("Merge blocked by conflicts")).toBeVisible();
+    act(() => vi.advanceTimersByTime(30_000));
+    await act(() => toast.getByRole("button", { name: "Open Changes" }).click());
+    await expect
+      .element(alert.getByText(/Check the working trees for dev and this workspace/))
+      .toBeVisible();
+    await expect.element(toast).not.toBeInTheDocument();
+    await act(() => alert.getByRole("button", { name: "Dismiss" }).click());
+    await expect.element(alert).not.toBeInTheDocument();
+  });
+
+  it.for([
+    { baseRef: "dev", recovery: /use origin\/dev if it has more new commits/ },
+    {
+      baseRef: "refs/remotes/upstream/dev",
+      recovery: /merge refs\/remotes\/upstream\/dev into this branch/,
+    },
+  ])(
+    "shows update recovery for $baseRef in an already open Changes pane",
+    async ({ baseRef, recovery }, { onTestFinished }) => {
+      onTestFinished(
+        mountMergeWorkspace({ method: "mergeFromBase", changesAlreadyOpen: true, baseRef }),
+      );
+      await act(() => page.getByRole("button", { name: "Merge locally" }).click());
+      const alert = page.getByTestId("changes-merge-conflict");
+      await expect.element(alert.getByText(recovery)).toBeVisible();
+      await expect.element(page.getByTestId("app-toast")).not.toBeInTheDocument();
+      await act(() => alert.getByRole("button", { name: "Dismiss" }).click());
+    },
+  );
+
   it("shows a delayed error only in the workspace where the action started", async () => {
     const merge = Promise.withResolvers<string>();
     function MergeAction() {
@@ -97,13 +222,14 @@ describe("ToastViewport", () => {
 
   it("keeps a Git error visible until the user dismisses it with the keyboard", async () => {
     vi.useFakeTimers();
-    const toast = mountToastHost("app-shell");
+    const toast = mountToastHost("app-shell", <button type="button">Keyboard start</button>);
     const message = "Merge conflict while merging feature into dev";
     act(() => toast.error(message));
     act(() => vi.advanceTimersByTime(30_000));
 
     await expect.element(page.getByText(message)).toBeVisible();
     const dismiss = page.getByRole("button", { name: "Dismiss", exact: true });
+    await act(() => page.getByRole("button", { name: "Keyboard start" }).click());
     await act(() => userEvent.keyboard("{Tab}"));
     expect(document.activeElement).toBe(dismiss.element());
     await act(() => userEvent.keyboard("{Enter}"));

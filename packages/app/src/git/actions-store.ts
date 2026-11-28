@@ -29,6 +29,22 @@ export type CheckoutGitAsyncActionId =
 
 type CheckoutKey = string;
 type StatusMap = Partial<Record<CheckoutGitAsyncActionId, CheckoutGitActionStatus>>;
+type CheckoutMergeActionId = "merge-branch" | "merge-from-base";
+
+interface CheckoutMergeInput {
+  serverId: string;
+  cwd: string;
+  baseRef: string;
+  workspaceKey: string | null;
+}
+
+export interface CheckoutMergeConflict {
+  actionId: CheckoutMergeActionId;
+  baseRef: string;
+  viewed: boolean;
+}
+
+export class CheckoutMergeConflictError extends Error {}
 
 function checkoutKey(serverId: string, cwd: string): CheckoutKey {
   return `${serverId}::${cwd}`;
@@ -95,6 +111,9 @@ function inFlightKey(key: CheckoutKey, actionId: CheckoutGitAsyncActionId): stri
 
 interface CheckoutGitActionsStoreState {
   statusByCheckout: Record<CheckoutKey, StatusMap>;
+  mergeConflictByWorkspace: Partial<Record<string, CheckoutMergeConflict>>;
+  viewMergeConflict: (workspaceKey: string, conflict: CheckoutMergeConflict) => void;
+  dismissMergeConflict: (workspaceKey: string, conflict: CheckoutMergeConflict) => void;
 
   getStatus: (params: {
     serverId: string;
@@ -119,8 +138,8 @@ interface CheckoutGitActionsStoreState {
     method: CheckoutPrMergeMethod;
   }) => Promise<void>;
   disablePrAutoMerge: (params: { serverId: string; cwd: string }) => Promise<void>;
-  mergeBranch: (params: { serverId: string; cwd: string; baseRef: string }) => Promise<void>;
-  mergeFromBase: (params: { serverId: string; cwd: string; baseRef: string }) => Promise<void>;
+  mergeBranch: (params: CheckoutMergeInput) => Promise<void>;
+  mergeFromBase: (params: CheckoutMergeInput) => Promise<void>;
   discardChanges: (params: { serverId: string; cwd: string; paths: string[] }) => Promise<void>;
 }
 
@@ -174,8 +193,75 @@ async function runCheckoutAction({
   await promise;
 }
 
+async function runCheckoutMerge(
+  { serverId, cwd, baseRef, workspaceKey }: CheckoutMergeInput,
+  actionId: CheckoutMergeActionId,
+): Promise<void> {
+  try {
+    await runCheckoutAction({
+      serverId,
+      cwd,
+      actionId,
+      run: async () => {
+        const client = resolveClient(serverId);
+        const payload =
+          actionId === "merge-branch"
+            ? await client.checkoutMerge(cwd, {
+                baseRef,
+                strategy: "merge",
+                requireCleanTarget: true,
+              })
+            : await client.checkoutMergeFromBase(cwd, { baseRef, requireCleanTarget: true });
+        const error = payload.error;
+        if (error?.code === "MERGE_CONFLICT") throw new CheckoutMergeConflictError(error.message);
+        if (error) throw new Error(error.message);
+      },
+    });
+  } catch (error) {
+    if (workspaceKey && error instanceof CheckoutMergeConflictError) {
+      useCheckoutGitActionsStore.setState((state) => ({
+        mergeConflictByWorkspace: {
+          ...state.mergeConflictByWorkspace,
+          [workspaceKey]: { actionId, baseRef, viewed: false },
+        },
+      }));
+    }
+    throw error;
+  }
+
+  if (!workspaceKey) return;
+  const store = useCheckoutGitActionsStore.getState();
+  const conflict = store.mergeConflictByWorkspace[workspaceKey];
+  if (conflict?.actionId === actionId && conflict.baseRef === baseRef) {
+    store.dismissMergeConflict(workspaceKey, conflict);
+  }
+}
+
 export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()((set, get) => ({
   statusByCheckout: {},
+  mergeConflictByWorkspace: {},
+
+  viewMergeConflict: (workspaceKey, conflict) => {
+    set((state) => {
+      if (conflict.viewed || state.mergeConflictByWorkspace[workspaceKey] !== conflict)
+        return state;
+      return {
+        mergeConflictByWorkspace: {
+          ...state.mergeConflictByWorkspace,
+          [workspaceKey]: { ...conflict, viewed: true },
+        },
+      };
+    });
+  },
+
+  dismissMergeConflict: (workspaceKey, conflict) => {
+    set((state) => {
+      if (state.mergeConflictByWorkspace[workspaceKey] !== conflict) return state;
+      const mergeConflictByWorkspace = { ...state.mergeConflictByWorkspace };
+      delete mergeConflictByWorkspace[workspaceKey];
+      return { mergeConflictByWorkspace };
+    });
+  },
 
   getStatus: ({ serverId, cwd, actionId }) => {
     const key = checkoutKey(serverId, cwd);
@@ -335,42 +421,9 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
     });
   },
 
-  mergeBranch: async ({ serverId, cwd, baseRef }) => {
-    await runCheckoutAction({
-      serverId,
-      cwd,
-      actionId: "merge-branch",
-      run: async () => {
-        const client = resolveClient(serverId);
-        const payload = await client.checkoutMerge(cwd, {
-          baseRef,
-          strategy: "merge",
-          requireCleanTarget: true,
-        });
-        if (payload.error) {
-          throw new Error(payload.error.message);
-        }
-      },
-    });
-  },
+  mergeBranch: (params) => runCheckoutMerge(params, "merge-branch"),
 
-  mergeFromBase: async ({ serverId, cwd, baseRef }) => {
-    await runCheckoutAction({
-      serverId,
-      cwd,
-      actionId: "merge-from-base",
-      run: async () => {
-        const client = resolveClient(serverId);
-        const payload = await client.checkoutMergeFromBase(cwd, {
-          baseRef,
-          requireCleanTarget: true,
-        });
-        if (payload.error) {
-          throw new Error(payload.error.message);
-        }
-      },
-    });
-  },
+  mergeFromBase: (params) => runCheckoutMerge(params, "merge-from-base"),
 
   discardChanges: async ({ serverId, cwd, paths }) => {
     await runCheckoutAction({
@@ -396,5 +449,5 @@ export function __resetCheckoutGitActionsStoreForTests() {
   }
   successTimers.clear();
   inFlight.clear();
-  useCheckoutGitActionsStore.setState({ statusByCheckout: {} });
+  useCheckoutGitActionsStore.setState({ statusByCheckout: {}, mergeConflictByWorkspace: {} });
 }

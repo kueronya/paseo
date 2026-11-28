@@ -835,6 +835,16 @@ export const ko: TranslationResources = {
       hideFolderTree: "폴더 트리 숨기기",
     },
     git: {
+      mergeConflict: {
+        fromBranch:
+          "진행 중인 병합이 있으면 터미널에서 완료하거나 중단하세요. 새로 병합하려면 {{baseRef}}를 이 브랜치에 병합하세요. origin/{{baseRef}}에 새 커밋이 더 많다면 그 참조를 사용하세요. 참조가 하나만 있다면 해당 참조를 사용하고 충돌을 해결하세요.",
+        intoBase:
+          "{{baseRef}}와 이 워크스페이스의 작업 트리를 확인하세요. 진행 중인 병합이 있으면 완료하거나 중단하세요. 진행 중인 병합이 없다면 {{baseRef}}를 이 브랜치로 병합하고 충돌을 해결한 뒤 다시 시도하세요.",
+        fromBase:
+          "터미널에서 이 작업 트리를 확인하세요. 진행 중인 병합이 있으면 완료하거나 중단하세요. 진행 중인 병합이 없다면 터미널에서 {{baseRef}}를 이 브랜치로 병합하고 충돌을 해결하세요.",
+        title: "충돌로 병합이 중단됨",
+        openChanges: "변경사항 열기",
+      },
       actions: {
         moreOptions: "옵션 더 보기",
         moreActions: "작업 더 보기",

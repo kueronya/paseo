@@ -33,6 +33,8 @@ import { type WorktreeArchiveWarningLabels } from "@/git/worktree-archive-warnin
 import { useWorkspaceArchive } from "@/workspace/use-workspace-archive";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
 import { readValidatedString } from "@/storage/validated-storage";
+import { useMergeConflictToast } from "@/git/merge-conflict-feedback";
+import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
 
 export type { GitActionId, GitAction, GitActions } from "@/git/policy";
 
@@ -193,6 +195,7 @@ function deriveGitActionsState(args: DeriveGitActionsStateArgs): DerivedGitActio
 
 interface UseGitActionsInput {
   serverId: string;
+  workspaceId?: string | null;
   cwd: string;
   icons: {
     commit: ReactElement;
@@ -317,9 +320,19 @@ function useWorkspaceScreenArchiveController({
   };
 }
 
-export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): UseGitActionsResult {
+export function useGitActions({
+  serverId,
+  workspaceId,
+  cwd,
+  icons,
+}: UseGitActionsInput): UseGitActionsResult {
   const { t } = useTranslation();
   const toast = useToast();
+  const workspaceKey = buildWorkspaceTabPersistenceKey({
+    serverId,
+    workspaceId: workspaceId ?? "",
+  });
+  const showMergeConflict = useMergeConflictToast(workspaceKey);
   const activeWorkspaceSelection = useActiveWorkspaceSelection();
   const [postShipArchiveSuggested, setPostShipArchiveSuggested] = useState(false);
   const [shipDefault, setShipDefault] = useState<"merge" | "pr">("pr");
@@ -601,14 +614,15 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
       return;
     }
     void persistShipDefault("merge");
-    void runMergeBranch({ serverId, cwd, baseRef })
+    void runMergeBranch({ serverId, cwd, baseRef, workspaceKey })
       .then(() => {
         setPostShipArchiveSuggested(true);
         toastActionSuccess(t("workspace.git.actions.mergeBranch.success"));
         return;
       })
       .catch((err) => {
-        toastActionError(err, t("workspace.git.actions.toasts.failedMerge"));
+        if (!showMergeConflict(err))
+          toastActionError(err, t("workspace.git.actions.toasts.failedMerge"));
       });
   }, [
     baseRef,
@@ -616,10 +630,12 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
     persistShipDefault,
     runMergeBranch,
     serverId,
+    showMergeConflict,
     t,
     toast,
     toastActionError,
     toastActionSuccess,
+    workspaceKey,
   ]);
 
   const handleMergeFromBase = useCallback(() => {
@@ -627,15 +643,27 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
       toast.error(t("workspace.git.actions.toasts.baseRefUnavailable"));
       return;
     }
-    void runMergeFromBase({ serverId, cwd, baseRef })
+    void runMergeFromBase({ serverId, cwd, baseRef, workspaceKey })
       .then(() => {
         toastActionSuccess(t("workspace.git.actions.mergeFromBase.success"));
         return;
       })
       .catch((err) => {
-        toastActionError(err, t("workspace.git.actions.toasts.failedMergeFromBase"));
+        if (!showMergeConflict(err))
+          toastActionError(err, t("workspace.git.actions.toasts.failedMergeFromBase"));
       });
-  }, [baseRef, cwd, runMergeFromBase, serverId, t, toast, toastActionError, toastActionSuccess]);
+  }, [
+    baseRef,
+    cwd,
+    runMergeFromBase,
+    serverId,
+    showMergeConflict,
+    t,
+    toast,
+    toastActionError,
+    toastActionSuccess,
+    workspaceKey,
+  ]);
 
   const archiveController = useWorkspaceScreenArchiveController({
     serverId,

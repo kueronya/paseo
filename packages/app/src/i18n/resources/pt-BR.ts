@@ -839,6 +839,16 @@ export const ptBR: TranslationResources = {
       hideFolderTree: "Ocultar árvore de pastas",
     },
     git: {
+      mergeConflict: {
+        fromBranch:
+          "Conclua ou aborte no terminal qualquer mesclagem que ainda esteja em andamento. Para começar outra, mescle {{baseRef}} neste branch ou use origin/{{baseRef}} se tiver mais commits novos. Se houver apenas uma referência, use-a. Resolva os conflitos.",
+        intoBase:
+          "Verifique as árvores de trabalho de {{baseRef}} e deste espaço de trabalho. Se houver uma mesclagem em andamento, conclua ou aborte a operação. Caso contrário, mescle {{baseRef}} neste branch, resolva os conflitos e tente novamente.",
+        fromBase:
+          "Verifique esta árvore de trabalho no terminal. Se houver uma mesclagem em andamento, conclua ou aborte a operação. Caso contrário, mescle {{baseRef}} neste branch pelo terminal e resolva os conflitos.",
+        title: "Conflitos impediram a mesclagem",
+        openChanges: "Abrir Alterações",
+      },
       actions: {
         moreOptions: "Mais opções",
         moreActions: "Mais ações",
