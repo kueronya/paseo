@@ -126,6 +126,7 @@ export interface CheckoutDiffSubscriber {
 export interface CheckoutSessionOptions {
   operations?: CheckoutOperations;
   operationOwner?: string;
+  operationSource?: () => string;
   host: CheckoutSessionHost;
   gitMutation: Pick<GitMutationService, "checkoutExistingBranch" | "notifyGitMutation">;
   workspaceGitService: WorkspaceGitService;
@@ -152,6 +153,7 @@ export class CheckoutSession {
 
   private readonly operations: CheckoutOperations;
   private readonly operationOwner: string;
+  private readonly operationSource: () => string;
   private readonly host: CheckoutSessionHost;
   private readonly gitMutation: Pick<
     GitMutationService,
@@ -169,6 +171,7 @@ export class CheckoutSession {
   constructor(options: CheckoutSessionOptions) {
     this.operations = options.operations ?? new CheckoutOperations();
     this.operationOwner = options.operationOwner ?? "";
+    this.operationSource = options.operationSource ?? (() => this.operationOwner);
     this.host = options.host;
     this.gitMutation = options.gitMutation;
     this.workspaceGitService = options.workspaceGitService;
@@ -800,13 +803,35 @@ export class CheckoutSession {
     }
   }
 
+  private operationScope(cwd: string, id?: string): string {
+    // Prepared IDs are unguessable. A routed client changes its transport clientId
+    // on reload, while the authenticated, route-qualified source stays stable.
+    return JSON.stringify([
+      id?.startsWith("prepared:") ? this.operationSource() : this.operationOwner,
+      cwd,
+    ]);
+  }
+
+  handleOperationPrepare(
+    msg: Extract<SessionInboundMessage, { type: "checkout.operation.prepare.request" }>,
+  ): void {
+    const operationId = this.operations.prepare(JSON.stringify([this.operationSource(), msg.cwd]));
+    this.host.emit({
+      type: "checkout.operation.prepare.response",
+      payload: { requestId: msg.requestId, operationId },
+    });
+  }
+
   handleOperationStatus(
     msg: Extract<SessionInboundMessage, { type: "checkout.operation.get.request" }>,
   ): void {
-    const key = JSON.stringify([this.operationOwner, msg.cwd, msg.operationId]);
+    const scope = this.operationScope(msg.cwd, msg.operationId);
     this.host.emit({
       type: "checkout.operation.get.response",
-      payload: { requestId: msg.requestId, ...this.operations.status(key) },
+      payload: {
+        requestId: msg.requestId,
+        ...this.operations.status(scope, msg.operationId, msg.retireIfUnstarted === true),
+      },
     });
   }
 
@@ -820,8 +845,8 @@ export class CheckoutSession {
   ): Promise<void> {
     const { requestId, operationId, ...intent } = msg;
     const { cwd } = intent;
-    const key = operationId ? JSON.stringify([this.operationOwner, cwd, operationId]) : undefined;
-    const result = await this.operations.run(key, intent, mutate);
+    const scope = this.operationScope(cwd, operationId);
+    const result = await this.operations.run(scope, operationId, intent, mutate);
     this.host.emit({
       type,
       payload: { cwd, requestId, success: result.state === "succeeded", error: result.error },

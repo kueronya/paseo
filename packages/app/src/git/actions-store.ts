@@ -1,3 +1,5 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { confirmDialog } from "@/utils/confirm-dialog";
 import { DaemonConnectionError } from "@getpaseo/client/internal/daemon-client";
 import type { CheckoutPrMergeMethod } from "@getpaseo/protocol/messages";
 import { create } from "zustand";
@@ -83,49 +85,85 @@ function setStatus(
   });
 }
 
-function invalidateCheckoutGitQueries(serverId: string, cwd: string) {
-  return invalidateCheckoutGitQueriesForClient(appQueryClient, { serverId, cwd });
-}
-
-// Keep the original receipt across transport failures, including replacement of
-// the client object. A second tap for the same intent can only look up that write.
-const unresolvedWrites = new Map<string, string>();
+// One entry per ID lets two desktop windows retire their own receipts independently.
+type GitActionResult = void | { message: string; variant: "info" | "error" };
+const activeWrites = new Set<string>();
 
 async function runGitWrite(
   serverId: string,
   cwd: string,
-  intent: readonly (string | undefined)[],
   submit: (
     client: ReturnType<typeof resolveClient>,
     operationId?: string,
   ) => Promise<{ error?: { message: string } | null }>,
-): Promise<void> {
-  const key = JSON.stringify([serverId, cwd, ...intent]);
-  const client = resolveClient(serverId);
-  let operationId = unresolvedWrites.get(key);
-  const recoverable =
-    useSessionStore.getState().sessions[serverId]?.serverInfo?.features?.checkoutOperationStatus ===
-    true;
-  let result;
-  if (operationId) {
-    result = await client.waitForCheckoutOperation(cwd, operationId);
-    unresolvedWrites.delete(key);
-  } else {
-    operationId = recoverable ? crypto.randomUUID() : undefined;
+): Promise<GitActionResult> {
+  const checkout = JSON.stringify([serverId, cwd]);
+  if (activeWrites.has(checkout)) throw new Error(i18n.t("workspace.git.recovery.busy"));
+  activeWrites.add(checkout);
+  const prefix = "@paseo/git-write/" + checkout + "/";
+  try {
+    const client = resolveClient(serverId);
+    const keys = await AsyncStorage.getAllKeys();
+    const previous = keys.find((key) => key.startsWith(prefix));
+    const resolveReceipt = async (key: string, priorTap: boolean): Promise<GitActionResult> => {
+      const outcome = await resolveClient(serverId).waitForCheckoutOperation(
+        cwd,
+        key.slice(prefix.length),
+      );
+      if (outcome.state === "unknown") {
+        const checked = await confirmDialog({
+          title: i18n.t("workspace.git.recovery.title"),
+          message: i18n.t("workspace.git.recovery.verifyHistory"),
+          confirmLabel: i18n.t("workspace.git.recovery.acknowledge"),
+          cancelLabel: i18n.t("common.actions.cancel"),
+        });
+        if (checked) await AsyncStorage.removeItem(key);
+        return {
+          variant: "info",
+          message: checked
+            ? i18n.t("workspace.git.recovery.cleared")
+            : i18n.t("workspace.git.recovery.unconfirmed"),
+        };
+      }
+      await AsyncStorage.removeItem(key);
+      if (priorTap)
+        return outcome.error
+          ? {
+              variant: "error",
+              message: i18n.t("workspace.git.recovery.previousFailed", {
+                error: outcome.error.message,
+              }),
+            }
+          : { variant: "info", message: i18n.t("workspace.git.recovery.previousFinished") };
+      if (outcome.error) throw new Error(outcome.error.message);
+    };
+    if (previous) return await resolveReceipt(previous, true);
+
+    const features = useSessionStore.getState().sessions[serverId]?.serverInfo?.features;
+    const id = features?.checkoutOperationPreparation
+      ? await client.prepareCheckoutOperation(cwd)
+      : undefined;
+    const key = id ? prefix + id : undefined;
+    if (key) await AsyncStorage.setItem(key, "pending");
+    let result;
     try {
-      result = await submit(client, operationId);
+      result = await submit(client, id);
     } catch (error) {
-      if (!operationId || !(error instanceof DaemonConnectionError)) throw error;
-      unresolvedWrites.set(key, operationId);
-      result = await client.waitForCheckoutOperation(cwd, operationId);
-      unresolvedWrites.delete(key);
+      if (key && error instanceof DaemonConnectionError && error.outcome === "unknown") {
+        return await resolveReceipt(key, false);
+      }
+      if (key) await AsyncStorage.removeItem(key);
+      throw error;
     }
+    if (key) await AsyncStorage.removeItem(key);
+    if (result.error) throw new Error(result.error.message);
+  } finally {
+    activeWrites.delete(checkout);
   }
-  if (result.error) throw new Error(result.error.message);
 }
 
 const successTimers = new Map<string, ReturnType<typeof setTimeout>>();
-const inFlight = new Map<string, Promise<unknown>>();
+const inFlight = new Map<string, { promise: Promise<GitActionResult>; intent?: string }>();
 
 function inFlightKey(key: CheckoutKey, actionId: CheckoutGitAsyncActionId): string {
   return `${key}::${actionId}`;
@@ -140,7 +178,7 @@ interface CheckoutGitActionsStoreState {
     actionId: CheckoutGitAsyncActionId;
   }) => CheckoutGitActionStatus;
 
-  commit: (params: { serverId: string; cwd: string }) => Promise<void>;
+  commit: (params: { serverId: string; cwd: string }) => Promise<GitActionResult>;
   pull: (params: { serverId: string; cwd: string }) => Promise<void>;
   push: (params: { serverId: string; cwd: string }) => Promise<void>;
   pullAndPush: (params: { serverId: string; cwd: string }) => Promise<void>;
@@ -162,8 +200,12 @@ interface CheckoutGitActionsStoreState {
     cwd: string;
     baseRef?: string;
     targetBranch?: string;
-  }) => Promise<void>;
-  mergeFromBase: (params: { serverId: string; cwd: string; baseRef: string }) => Promise<void>;
+  }) => Promise<GitActionResult>;
+  mergeFromBase: (params: {
+    serverId: string;
+    cwd: string;
+    baseRef: string;
+  }) => Promise<GitActionResult>;
   discardChanges: (params: { serverId: string; cwd: string; paths: string[] }) => Promise<void>;
 }
 
@@ -171,20 +213,30 @@ async function runCheckoutAction({
   serverId,
   cwd,
   actionId,
+  intent,
   run,
 }: {
   serverId: string;
   cwd: string;
   actionId: CheckoutGitAsyncActionId;
-  run: () => Promise<void>;
-}): Promise<void> {
+  intent?: string;
+  run: () => Promise<GitActionResult>;
+}): Promise<GitActionResult> {
   const key = checkoutKey(serverId, cwd);
   const inflightId = inFlightKey(key, actionId);
 
+  const tracked =
+    actionId === "commit" || actionId === "merge-branch" || actionId === "merge-from-base";
+  if (
+    tracked &&
+    useCheckoutGitActionsStore.getState().getStatus({ serverId, cwd, actionId }) === "success"
+  ) {
+    throw new Error(i18n.t("workspace.git.recovery.refreshing"));
+  }
   const existing = inFlight.get(inflightId);
   if (existing) {
-    await existing;
-    return;
+    if (existing.intent !== intent) throw new Error(i18n.t("workspace.git.recovery.busy"));
+    return existing.promise;
   }
 
   const prevTimer = successTimers.get(inflightId);
@@ -197,20 +249,28 @@ async function runCheckoutAction({
 
   const promise = (async () => {
     try {
-      await run();
-      const refreshed = invalidateCheckoutGitQueries(serverId, cwd);
-      if (actionId === "commit" || actionId === "merge-branch" || actionId === "merge-from-base") {
-        // The daemon confirmed the write. Queries publish their own refresh errors.
+      const notice = await run();
+      const refreshed = invalidateCheckoutGitQueriesForClient(
+        appQueryClient,
+        { serverId, cwd },
+        tracked ? "git" : "all",
+      );
+      if (notice) {
         void refreshed.catch(() => undefined);
-      } else {
-        await refreshed;
-      }
-      setStatus(key, actionId, "success");
-      const timer = setTimeout(() => {
         setStatus(key, actionId, "idle");
-        successTimers.delete(inflightId);
-      }, SUCCESS_DISPLAY_MS);
-      successTimers.set(inflightId, timer);
+        return notice;
+      }
+      if (!tracked) await refreshed;
+      setStatus(key, actionId, "success");
+      const clearSuccess = () => {
+        const timer = setTimeout(() => {
+          setStatus(key, actionId, "idle");
+          successTimers.delete(inflightId);
+        }, SUCCESS_DISPLAY_MS);
+        successTimers.set(inflightId, timer);
+      };
+      if (tracked) void refreshed.then(clearSuccess, clearSuccess);
+      else clearSuccess();
     } catch (error) {
       setStatus(key, actionId, "idle");
       throw error;
@@ -219,8 +279,8 @@ async function runCheckoutAction({
     }
   })();
 
-  inFlight.set(inflightId, promise);
-  await promise;
+  inFlight.set(inflightId, { promise, intent });
+  return promise;
 }
 
 export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()((set, get) => ({
@@ -232,12 +292,12 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
   },
 
   commit: async ({ serverId, cwd }) => {
-    await runCheckoutAction({
+    return runCheckoutAction({
       serverId,
       cwd,
       actionId: "commit",
       run: () =>
-        runGitWrite(serverId, cwd, ["commit"], (client, id) =>
+        runGitWrite(serverId, cwd, (client, id) =>
           client.checkoutCommit(cwd, { addAll: true, operationId: id }),
         ),
     });
@@ -382,12 +442,13 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
   },
 
   mergeBranch: async ({ serverId, cwd, baseRef, targetBranch }) => {
-    await runCheckoutAction({
+    return runCheckoutAction({
       serverId,
       cwd,
       actionId: "merge-branch",
+      intent: JSON.stringify([baseRef, targetBranch]),
       run: () =>
-        runGitWrite(serverId, cwd, ["merge-branch", baseRef, targetBranch], (client, id) =>
+        runGitWrite(serverId, cwd, (client, id) =>
           client.checkoutMerge(cwd, {
             baseRef,
             targetBranch,
@@ -400,12 +461,13 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
   },
 
   mergeFromBase: async ({ serverId, cwd, baseRef }) => {
-    await runCheckoutAction({
+    return runCheckoutAction({
       serverId,
       cwd,
       actionId: "merge-from-base",
+      intent: baseRef,
       run: () =>
-        runGitWrite(serverId, cwd, ["merge-from-base", baseRef], (client, id) =>
+        runGitWrite(serverId, cwd, (client, id) =>
           client.checkoutMergeFromBase(cwd, { baseRef, requireCleanTarget: true, operationId: id }),
         ),
     });
@@ -435,6 +497,7 @@ export function __resetCheckoutGitActionsStoreForTests() {
   }
   successTimers.clear();
   inFlight.clear();
-  unresolvedWrites.clear();
+  activeWrites.clear();
+
   useCheckoutGitActionsStore.setState({ statusByCheckout: {} });
 }

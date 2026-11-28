@@ -2582,8 +2582,20 @@ const CheckoutDiffCompareSchema = z.object({
   ignoreWhitespace: z.boolean().optional(),
 });
 
+export const CheckoutOperationPrepareRequestSchema = z.object({
+  type: z.literal("checkout.operation.prepare.request"),
+  cwd: z.string(),
+  requestId: z.string(),
+});
+
+export const CheckoutOperationPrepareResponseSchema = z.object({
+  type: z.literal("checkout.operation.prepare.response"),
+  payload: z.object({ requestId: z.string(), operationId: z.string() }),
+});
+
 export const CheckoutOperationGetRequestSchema = z.object({
   type: z.literal("checkout.operation.get.request"),
+  retireIfUnstarted: z.boolean().optional(),
   cwd: z.string(),
   operationId: z.string(),
   requestId: z.string(),
@@ -2595,6 +2607,7 @@ export const CheckoutOperationGetResponseSchema = z.object({
     requestId: z.string(),
     state: z.enum(["unknown", "pending", "succeeded", "failed"]),
     error: CheckoutErrorSchema.nullable(),
+    canDiscard: z.boolean().optional(),
   }),
 });
 
@@ -3877,6 +3890,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   DiffSubscribeRequestSchema,
   DiffUnsubscribeRequestSchema,
   CheckoutStatusRequestSchema,
+  CheckoutOperationPrepareRequestSchema,
   CheckoutOperationGetRequestSchema,
   CheckoutMergeStatusRequestSchema,
   CheckoutDiffGetRequestSchema,
@@ -4211,6 +4225,7 @@ export const ServerInfoStatusPayloadSchema = z
         // once the supported daemon floor is >= v0.2.0.
         checkoutForgeSetAutoMerge: z.boolean().optional(),
         checkoutOperationStatus: z.boolean().optional(),
+        checkoutOperationPreparation: z.boolean().optional(),
         // COMPAT(checkoutMergeTarget): added after v0.13.0; remove gate after 2027-04-25.
         checkoutMergeTarget: z.boolean().optional(),
         // COMPAT(checkoutGithubSetAutoMerge): added in v0.1.75 and retained as
@@ -8173,6 +8188,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   CloseItemsResponseSchema,
   DiffSubscribeResponseSchema,
   CheckoutStatusResponseSchema,
+  CheckoutOperationPrepareResponseSchema,
   CheckoutOperationGetResponseSchema,
   CheckoutMergeStatusResponseSchema,
   CheckoutStatusUpdateSchema,

@@ -948,6 +948,20 @@ export const en = {
       hideFolderTree: "Hide folder tree",
     },
     git: {
+      recovery: {
+        busy: "Another Git action is in progress in this checkout.",
+        title: "Check branch history",
+        verifyHistory:
+          "The result of the previous Git action is unavailable here. Check the branch history before clearing this receipt.",
+        acknowledge: "I checked history",
+        cleared: "Receipt cleared. You can now start a new Git action.",
+        unconfirmed: "The previous Git action still needs to be checked.",
+        previousFailed: "The previous Git action failed: {{error}}",
+        previousFinished:
+          "The previous Git action completed. Check the result before starting a different action.",
+        refreshing:
+          "Git status is refreshing. Wait for the updated checkout before repeating this action.",
+      },
       actions: {
         moreOptions: "More options",
         moreActions: "More actions",

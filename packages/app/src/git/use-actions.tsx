@@ -93,6 +93,10 @@ function isActionDisabled(actionsDisabled: boolean, status: CheckoutGitActionSta
   return actionsDisabled || status === "pending";
 }
 
+function isGitWriteDisabled(actionsDisabled: boolean, status: CheckoutGitActionStatus): boolean {
+  return actionsDisabled || status !== "idle";
+}
+
 function resolveBranchLabel(input: {
   currentBranch: string | null | undefined;
   notGit: boolean;
@@ -504,14 +508,18 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
   // Handlers
   const handleCommit = useCallback(() => {
     void runCommit({ serverId, cwd })
-      .then(() => {
+      .then((notice) => {
+        if (notice) {
+          toast.show(notice.message, { variant: notice.variant });
+          return;
+        }
         toastActionSuccess(t("workspace.git.actions.commit.success"));
         return;
       })
       .catch((err) => {
         toastActionError(err, t("workspace.git.actions.toasts.failedCommit"));
       });
-  }, [cwd, runCommit, serverId, t, toastActionError, toastActionSuccess]);
+  }, [cwd, runCommit, serverId, t, toast, toastActionError, toastActionSuccess]);
 
   const handlePull = useCallback(() => {
     void runPull({ serverId, cwd })
@@ -626,7 +634,11 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
     setMergeFailure(null);
     const destination = mergeTargetAvailable ? { targetBranch: mergeTargetBranch } : { baseRef };
     void runMergeBranch({ serverId, cwd, ...destination })
-      .then(() => {
+      .then((notice) => {
+        if (notice) {
+          toast.show(notice.message, { variant: notice.variant });
+          return;
+        }
         setPostShipArchiveSuggested(mergeTargetBranch === formatBaseRefLabel(baseRef, ""));
         toastActionSuccess(
           t("workspace.git.actions.mergeBranch.successInto", { branch: mergeTargetBranch }),
@@ -658,7 +670,11 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
       return;
     }
     void runMergeFromBase({ serverId, cwd, baseRef })
-      .then(() => {
+      .then((notice) => {
+        if (notice) {
+          toast.show(notice.message, { variant: notice.variant });
+          return;
+        }
         toastActionSuccess(t("workspace.git.actions.mergeFromBase.success"));
         return;
       })
@@ -748,7 +764,7 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
       mergeTarget,
       runtime: {
         commit: {
-          disabled: isActionDisabled(actionsDisabled, commitStatus),
+          disabled: isGitWriteDisabled(actionsDisabled, commitStatus),
           status: commitStatus,
           icon: icons.commit,
           handler: handleCommit,
@@ -820,7 +836,7 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
           handler: handleDisablePrAutoMerge,
         },
         "merge-branch": {
-          disabled: isActionDisabled(actionsDisabled, mergeStatus),
+          disabled: isGitWriteDisabled(actionsDisabled, mergeStatus),
           status: mergeStatus,
           icon: icons.merge,
           handler: handleMergeBranch,
@@ -832,7 +848,7 @@ export function useGitActions({ serverId, cwd, icons }: UseGitActionsInput): Use
               : undefined,
         },
         "merge-from-base": {
-          disabled: isActionDisabled(actionsDisabled, mergeFromBaseStatus),
+          disabled: isGitWriteDisabled(actionsDisabled, mergeFromBaseStatus),
           status: mergeFromBaseStatus,
           icon: icons.mergeFromBase,
           handler: handleMergeFromBase,

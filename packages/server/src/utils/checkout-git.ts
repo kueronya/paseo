@@ -42,7 +42,7 @@ import {
 import type { CheckoutReadSession } from "./checkout-read-session.js";
 import { areEquivalentPaths, normalizePathForComparison } from "./path.js";
 import { parseGitRevParsePath, resolveGitRevParsePath } from "./git-rev-parse-path.js";
-import { runGitCommand, type RunGitCommand } from "./run-git-command.js";
+import { runGitCommand, runGitCommandBytes, type RunGitCommand } from "./run-git-command.js";
 import { readGitFileContents, readGitFileContentAtRef } from "./git-file-contents.js";
 import { unquoteGitPath } from "./git-quoted-path.js";
 import {
@@ -4120,17 +4120,41 @@ export async function getCommitMessageContext(cwd: string, addAll: boolean): Pro
       comparison = [base];
     }
     const args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
-    const read = async (format: string, maxOutputBytes: number) => {
-      const { stdout, truncated } = await runGitCommand([...args, format, ...comparison, "--"], {
-        cwd: root,
-        envOverlay,
-        maxOutputBytes,
-      });
-      return truncated ? `${stdout}\n… (truncated)` : stdout;
+    const read = async (format: string, maxOutputBytes: number, paths: string[] = []) => {
+      const { stdout, truncated } = await runGitCommandBytes(
+        [...args, format, ...comparison, "--", ...paths],
+        {
+          cwd: root,
+          envOverlay,
+          maxOutputBytes,
+        },
+      );
+      // A byte budget can end mid-codepoint. Drop the incomplete trailing sequence.
+      const text = new TextDecoder().decode(stdout, { stream: truncated });
+      return truncated ? text + "\n… (truncated)" : text;
     };
     const names = await read("--name-status", 12_000);
-    const patch = await read("--patch", 108_000);
-    return `Files changed:\n${names.trimEnd()}\n\n${patch}`;
+    if (!names) return "(No diff available)";
+    // Keep generated dependency inventories in the file list. Prefer source hunks,
+    // but keep the patch when a dependency lock is the entire change.
+    const lockfiles = [
+      "package-lock.json",
+      "pnpm-lock.yaml",
+      "yarn.lock",
+      "bun.lock",
+      "Cargo.lock",
+      "poetry.lock",
+      "uv.lock",
+      "composer.lock",
+      "Gemfile.lock",
+    ];
+    const sourcePatch = await read(
+      "--patch",
+      108_000,
+      lockfiles.map((name) => ":(exclude,glob)**/" + name),
+    );
+    const patch = sourcePatch || (await read("--patch", 108_000));
+    return "Files changed:\n" + names.trimEnd() + "\n\n" + patch;
   } finally {
     await snapshot?.cleanup();
   }

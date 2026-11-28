@@ -12,6 +12,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "os";
 import path from "path";
 import { createDaemonTestContext, type DaemonTestContext } from "../test-utils/index.js";
+import { DaemonClient } from "../test-utils/daemon-client.js";
 import { withTimeout } from "../../utils/promise-timeout.js";
 import { deriveWorktreeProjectHash } from "../../utils/worktree.js";
 import { isPlatform } from "../../test-utils/platform.js";
@@ -134,23 +135,35 @@ test("merges into a local base branch without another worktree", async () => {
     git(["commit", "--allow-empty", "-m", "base"]);
     git(["checkout", "-b", "feature"]);
     writeFileSync(path.join(cwd, "feature.txt"), "feature payload\n");
-    const commit = { message: "feature", addAll: true, operationId: "commit-feature" };
+    const commit = {
+      message: "feature",
+      addAll: true,
+      operationId: await ctx.client.prepareCheckoutOperation(cwd),
+    };
     expect(await ctx.client.checkoutCommit(cwd, commit)).toMatchObject({ success: true });
     writeFileSync(path.join(cwd, "later.txt"), "must stay uncommitted");
     expect(await ctx.client.checkoutCommit(cwd, commit)).toMatchObject({ success: true });
     expect(git(["status", "--porcelain"]).trim()).toBe("?? later.txt");
-    expect(await ctx.client.waitForCheckoutOperation(cwd, commit.operationId)).toMatchObject({
-      error: null,
-    });
+    const replacement = new DaemonClient({ url: `ws://127.0.0.1:${ctx.daemon.port}/ws` });
+    try {
+      await replacement.connect();
+      expect(await replacement.waitForCheckoutOperation(cwd, commit.operationId)).toMatchObject({
+        state: "succeeded",
+        error: null,
+      });
+    } finally {
+      await replacement.close();
+    }
     rmSync(path.join(cwd, "later.txt"));
     const featureCommit = git(["rev-parse", "HEAD"]).trim();
 
+    const mergeId = await ctx.client.prepareCheckoutOperation(cwd);
     const merged = await ctx.client.checkoutMerge(cwd, {
       baseRef: "main",
-      operationId: "merge-feature",
+      operationId: mergeId,
     });
     expect(merged).toMatchObject({ success: true, error: null });
-    expect(await ctx.client.waitForCheckoutOperation(cwd, "merge-feature")).toMatchObject({
+    expect(await ctx.client.waitForCheckoutOperation(cwd, mergeId)).toMatchObject({
       error: null,
     });
     expect(git(["rev-parse", "main"]).trim()).toBe(featureCommit);

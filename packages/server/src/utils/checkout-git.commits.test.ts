@@ -102,6 +102,18 @@ describe("commit message input", () => {
     expect(execFileSync("git", ["ls-files"], { cwd, encoding: "utf8" })).toBe("");
   });
 
+  it("retains source hunks next to a large lockfile and handles empty and lockfile-only changes", async () => {
+    const { repoDir } = initRepoOnMain();
+    expect(await getCommitMessageContext(repoDir, true)).toBe("(No diff available)");
+    writeFileSync(join(repoDir, "package-lock.json"), "x".repeat(135_000));
+    expect(await getCommitMessageContext(repoDir, true)).toContain("(truncated)");
+    writeFileSync(join(repoDir, "source.ts"), "export const changed = true;");
+    const context = await getCommitMessageContext(repoDir, true);
+    expect(context).toContain("package-lock.json");
+    expect(context).toContain("+export const changed = true;");
+    expect(context).not.toContain("xxxx");
+  });
+
   it("uses only the staged version when requested and bounds large worktree patches", async () => {
     const { repoDir } = initRepoOnMain();
     const readme = join(repoDir, "README.md");

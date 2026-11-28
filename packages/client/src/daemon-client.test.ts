@@ -5903,6 +5903,114 @@ test("requests directory suggestions via RPC", async () => {
   });
 });
 
+test("marks only transmitted Git writes uncertain when a client is replaced", async () => {
+  const mock = createMockTransport();
+  const client = new DaemonClient({
+    url: "ws://test",
+    clientId: "checkout-send",
+    reconnect: { enabled: false },
+    logger: createMockLogger(),
+    transportFactory: () => mock.transport,
+  });
+  clients.push(client);
+  const input = { operationId: "tracked", message: "Commit" };
+  const offline = await client.checkoutCommit("/repo", input).catch((error: Error) => error);
+  expect(offline).toMatchObject({ code: "DAEMON_CONNECTION_LOST", outcome: undefined });
+  expect(mock.sent).toHaveLength(0);
+  const ready = client.connect();
+  mock.triggerOpen({ features: { checkoutOperationStatus: true } });
+  await ready;
+  const submitted = client.checkoutCommit("/repo", input).catch((error: Error) => error);
+  expect(parseSentFrame(mock.sent[0]).type).toBe("checkout_commit_request");
+  await client.close();
+  expect(await submitted).toMatchObject({ code: "DAEMON_CONNECTION_LOST", outcome: "unknown" });
+});
+
+test("a Git write queued behind transport drain cannot run after its pre-send timeout", async () => {
+  vi.useFakeTimers();
+  try {
+    const mock = createMockTransport();
+    const client = new DaemonClient({
+      url: "ws://test",
+      clientId: "git-drain",
+      reconnect: { enabled: false },
+      transportFactory: () => mock.transport,
+    });
+    clients.push(client);
+    const ready = client.connect();
+    mock.triggerOpen();
+    await ready;
+    let drain!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      drain = resolve;
+    });
+    const send = mock.transport.send;
+    mock.transport.send = (data) => {
+      send(data);
+      if (typeof data === "string" && data.includes("get_daemon_config_request")) return barrier;
+    };
+    void client.getDaemonConfig("block-drain").catch(() => undefined);
+    const pending = client
+      .checkoutCommit("/repo", { operationId: "tracked" })
+      .catch((e: Error) => e);
+    // The relay is alive; a prior outbound frame is waiting for drain.
+    const heartbeat = setInterval(
+      () => mock.triggerMessage(JSON.stringify({ type: "pong" })),
+      1000,
+    );
+    await vi.advanceTimersByTimeAsync(60_001);
+    clearInterval(heartbeat);
+    const failure = await pending;
+    expect(failure).toMatchObject({ code: "DAEMON_REQUEST_TIMEOUT", outcome: undefined });
+    drain();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(
+      mock.sent.some(
+        (frame) => typeof frame === "string" && frame.includes("checkout_commit_request"),
+      ),
+    ).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a still-running Git receipt releases the UI after its lookup budget", async () => {
+  vi.useFakeTimers();
+  try {
+    const mock = createMockTransport();
+    const client = new DaemonClient({
+      url: "ws://test",
+      clientId: "git-poll",
+      reconnect: { enabled: false },
+      transportFactory: () => mock.transport,
+    });
+    clients.push(client);
+    const ready = client.connect();
+    mock.triggerOpen({ features: { checkoutOperationStatus: true } });
+    await ready;
+    const send = mock.transport.send;
+    mock.transport.send = (data) => {
+      send(data);
+      if (typeof data !== "string") return;
+      const request = JSON.parse(data).message;
+      if (request?.type === "checkout.operation.get.request")
+        mock.triggerMessage(
+          wrapSessionMessage({
+            type: "checkout.operation.get.response",
+            payload: { requestId: request.requestId, state: "pending", error: null },
+          }),
+        );
+    };
+    const result = client.waitForCheckoutOperation("/repo", "op").catch((error: Error) => error);
+    await vi.advanceTimersByTimeAsync(15_001);
+    expect(await result).toMatchObject({
+      message: "The Git action is still running. Retry to check its result.",
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("requests checkout merge from base via RPC", async () => {
   const logger = createMockLogger();
   const mock = createMockTransport();

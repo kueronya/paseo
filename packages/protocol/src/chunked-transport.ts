@@ -42,7 +42,15 @@ export class ChunkedTransport {
     return this.pending !== undefined;
   }
 
-  send(frame: Frame, options: { waitForDrain?: boolean; byteLength?: number } = {}): Promise<void> {
+  send(
+    frame: Frame,
+    options: {
+      waitForDrain?: boolean;
+      byteLength?: number;
+      canStart?: () => boolean;
+      onSubmitted?: () => void;
+    } = {},
+  ): Promise<void> {
     const byteLength = options.byteLength ?? frameByteLength(frame);
     if (byteLength > MAX_WEBSOCKET_MESSAGE_BYTES) throw new Error("Logical message too large");
     const chunk =
@@ -51,6 +59,8 @@ export class ChunkedTransport {
     let started = false;
     const write = () => {
       if (this.closed) throw new Error("Transport closed");
+      if (options.canStart && !options.canStart())
+        throw new Error("Request ended before transmission");
       started = true;
       this.activeBytes += byteLength;
       // A synchronous rejection did not admit a frame. Only accepted writes can
@@ -61,6 +71,7 @@ export class ChunkedTransport {
             typeof frame === "string",
           )
         : this.io.send(frame, options.waitForDrain === true);
+      options.onSubmitted?.();
       if (!result) return;
       return result.catch((error) => {
         this.fail(error);

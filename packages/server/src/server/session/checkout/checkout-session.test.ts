@@ -111,6 +111,7 @@ interface RecordedGeneratorCalls {
 function makeCheckoutSession(options?: {
   operations?: CheckoutOperations;
   operationOwner?: string;
+  operationSource?: () => string;
   paseoHome?: string;
   git?: Partial<WorkspaceGitService>;
   diff?: CheckoutDiffSubscriber;
@@ -172,6 +173,7 @@ function makeCheckoutSession(options?: {
   const checkout = new CheckoutSession({
     operations: options?.operations,
     operationOwner: options?.operationOwner,
+    operationSource: options?.operationSource,
     host,
     gitMutation,
     workspaceGitService: createNoopWorkspaceGitService(options?.git),
@@ -836,6 +838,78 @@ describe("CheckoutSession", () => {
           },
         },
       ]);
+    });
+  });
+
+  it("retires an unstarted Git write only for its original owner and rejects a late arrival", async () => {
+    const operations = new CheckoutOperations();
+    const scope = "owner",
+      id = operations.prepare(scope);
+    expect(operations.status("another owner", id, true)).toMatchObject({
+      state: "unknown",
+      canDiscard: false,
+      error: { code: "NOT_ALLOWED" },
+    });
+    expect(operations.status(scope, id, false).state).toBe("pending");
+    expect(operations.status(scope, id, true).state).toBe("failed");
+    let writes = 0;
+    const run = () => {
+      writes++;
+      return Promise.resolve();
+    };
+    expect((await operations.run(scope, id, { cwd: "/repo" }, run)).state).toBe("failed");
+    expect((await new CheckoutOperations().run(scope, id, { cwd: "/repo" }, run)).state).toBe(
+      "failed",
+    );
+    expect(writes).toBe(0);
+  });
+
+  it("recovers a routed source's prepared operation after its transport client ID changes", async () => {
+    const operations = new CheckoutOperations();
+    const source = () => "route:principal:host:producer";
+    const first = makeCheckoutSession({
+      operations,
+      operationOwner: "client-one",
+      operationSource: source,
+    });
+    first.checkout.handleOperationPrepare({
+      type: "checkout.operation.prepare.request",
+      cwd: "/repo",
+      requestId: "prepare",
+    });
+    const prepared = first.emitted.find((m) => m.type === "checkout.operation.prepare.response");
+    if (!prepared || prepared.type !== "checkout.operation.prepare.response")
+      throw new Error("Missing prepared operation");
+    const operationId = prepared.payload.operationId;
+    await first.checkout.handleCheckoutCommitRequest({
+      type: "checkout_commit_request",
+      cwd: "/repo",
+      requestId: "write",
+      operationId,
+    });
+    const lookup = {
+      type: "checkout.operation.get.request",
+      cwd: "/repo",
+      requestId: "get",
+      operationId,
+    } as const;
+    const foreign = makeCheckoutSession({
+      operations,
+      operationOwner: "client-one",
+      operationSource: () => "route:principal:host:other",
+    });
+    foreign.checkout.handleOperationStatus(lookup);
+    expect(foreign.emitted.at(-1)).toMatchObject({
+      payload: { state: "unknown", canDiscard: true, error: { code: "NOT_ALLOWED" } },
+    });
+    const replacement = makeCheckoutSession({
+      operations,
+      operationOwner: "client-two",
+      operationSource: source,
+    });
+    replacement.checkout.handleOperationStatus(lookup);
+    expect(replacement.emitted.at(-1)).toMatchObject({
+      payload: { state: "failed", error: { message: "Commit message is required" } },
     });
   });
 

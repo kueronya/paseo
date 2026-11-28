@@ -951,6 +951,18 @@ export const ar: TranslationResources = {
       hideFolderTree: "إخفاء شجرة المجلدات",
     },
     git: {
+      recovery: {
+        busy: "تجري عملية Git أخرى في نسخة العمل.",
+        title: "تحقّق من سجل الفرع",
+        verifyHistory:
+          "نتيجة عملية Git السابقة غير متاحة هنا. تحقّق من سجل الفرع قبل مسح سجل العملية.",
+        acknowledge: "تحققت من السجل",
+        cleared: "تم مسح السجل. يمكنك بدء عملية Git جديدة.",
+        unconfirmed: "لا تزال العملية السابقة بحاجة إلى التحقق.",
+        previousFailed: "فشلت عملية Git السابقة: {{error}}",
+        previousFinished: "اكتملت العملية السابقة. تحقّق من نتيجتها قبل بدء عملية أخرى.",
+        refreshing: "يجري تحديث حالة Git. انتظر اكتمال التحديث قبل تكرار العملية.",
+      },
       actions: {
         moreOptions: "المزيد من الخيارات",
         moreActions: "المزيد من الإجراءات",

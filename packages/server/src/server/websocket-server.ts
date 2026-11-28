@@ -2235,6 +2235,7 @@ export class VoiceAssistantWebSocketServer {
         // daemon floor is >= v0.2.0.
         checkoutForgeSetAutoMerge: true,
         checkoutOperationStatus: true,
+        checkoutOperationPreparation: true,
         checkoutMergeTarget: true,
         // COMPAT(checkoutGithubSetAutoMerge): added in v0.1.75 and retained as
         // the fallback for checkoutForgeSetAutoMerge. Stop advertising it after

@@ -855,24 +855,27 @@ describe("WorkspaceGitServiceImpl", () => {
     const service = createService({
       getCheckoutStatus: (cwd: string) => {
         reads += 1;
-        return reads === 1
+        return reads === 2
           ? gate.promise
           : Promise.resolve(createCheckoutStatus(cwd, { currentBranch: "new-base" }));
       },
     });
+    await service.getSnapshot(REPO_CWD);
     const first = service.getSnapshot(REPO_CWD, {
       force: true,
       includeForge: false,
       reason: "before-mutation",
     });
-    await vi.waitFor(() => expect(reads).toBe(1));
+    await vi.waitFor(() => expect(reads).toBe(2));
     const after = service.getSnapshot(REPO_CWD, {
       force: true,
       includeForge: false,
       reason: "after-mutation",
       afterInFlight: true,
     });
+    const readAfterAck = service.getSnapshot(REPO_CWD);
     gate.resolve(createCheckoutStatus(REPO_CWD, { currentBranch: "old-base" }));
+    expect((await readAfterAck).git.currentBranch).toBe("new-base");
     await first;
     expect((await after).git.currentBranch).toBe("new-base");
     service.dispose();

@@ -1128,6 +1128,7 @@ export class Session {
     this.checkoutSession = new CheckoutSession({
       operations: options.checkoutOperations,
       operationOwner: JSON.stringify([options.sourceId, options.clientId]),
+      operationSource: () => this.getHostSourceId(),
       host: {
         emit: (msg) => this.emit(msg),
         emitWorkspaceUpdateForCwd: (cwd) => this.emitWorkspaceUpdateForCwd(cwd),
@@ -3557,6 +3558,9 @@ export class Session {
         return this.checkoutSession.handleCheckoutSwitchBranchRequest(msg);
       case "checkout.rename_branch.request":
         return this.checkoutSession.handleCheckoutRenameBranchRequest(msg);
+      case "checkout.operation.prepare.request":
+        this.checkoutSession.handleOperationPrepare(msg);
+        return Promise.resolve();
       case "checkout.operation.get.request":
         this.checkoutSession.handleOperationStatus(msg);
         return Promise.resolve();

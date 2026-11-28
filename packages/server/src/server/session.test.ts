@@ -2703,6 +2703,7 @@ describe("session checkout merge handling", () => {
       );
       expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/base-worktree", {
         force: true,
+        afterInFlight: true,
         reason: "merge-to-base",
       });
       expect(github.invalidate).toHaveBeenCalledTimes(1);
@@ -2794,6 +2795,7 @@ describe("session checkout merge handling", () => {
     );
     expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/request-worktree", {
       force: true,
+      afterInFlight: true,
       reason: "merge-from-base",
     });
     expect(github.invalidate).toHaveBeenCalledWith({ cwd: "/tmp/request-worktree" });
@@ -2933,6 +2935,7 @@ diff --git a/file.txt b/file.txt
     expect(workspaceGitService.getSnapshot).toHaveBeenCalledTimes(1);
     expect(workspaceGitService.getSnapshot).toHaveBeenCalledWith("/tmp/request-worktree", {
       force: true,
+      afterInFlight: true,
       reason: "commit-changes",
     });
     expect(checkoutDiffManager.scheduleRefreshForCwd).toHaveBeenCalledWith("/tmp/request-worktree");

@@ -947,6 +947,17 @@ export const zhCN: TranslationResources = {
       hideFolderTree: "隐藏文件夹树",
     },
     git: {
+      recovery: {
+        busy: "此工作区有其他 Git 操作正在进行。",
+        title: "检查分支历史",
+        verifyHistory: "此处无法查看上次 Git 操作的结果。清除记录前，请检查分支历史。",
+        acknowledge: "我已检查历史",
+        cleared: "记录已清除，可以开始新的 Git 操作。",
+        unconfirmed: "仍需检查上次 Git 操作的结果。",
+        previousFailed: "上次 Git 操作失败：{{error}}",
+        previousFinished: "上次 Git 操作已完成。开始其他操作前请检查结果。",
+        refreshing: "正在刷新 Git 状态。请稍后再重试。",
+      },
       actions: {
         moreOptions: "更多选项",
         moreActions: "更多操作",
