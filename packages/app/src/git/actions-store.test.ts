@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
+import { DaemonConnectionError, type DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { queryClient as appQueryClient } from "@/data/query-client";
 import { useSessionStore } from "@/stores/session-store";
 import {
@@ -64,13 +64,56 @@ describe("checkout-git-actions-store", () => {
 
     expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("pending");
 
+    const refresh = createDeferred<void>();
+    const invalidate = vi
+      .spyOn(appQueryClient, "invalidateQueries")
+      .mockReturnValue(refresh.promise);
     deferred.resolve({});
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("success");
+    } finally {
+      refresh.resolve();
+      invalidate.mockRestore();
+    }
     await Promise.all([first, second]);
 
     expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("success");
 
     vi.advanceTimersByTime(1000);
     expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("idle");
+  });
+
+  it("recovers a timed-out commit after reconnect without submitting another write", async () => {
+    const timeout = new DaemonConnectionError("timed out", "DAEMON_REQUEST_TIMEOUT");
+    const client = {
+      checkoutCommit: vi.fn().mockRejectedValue(timeout),
+      waitForCheckoutOperation: vi
+        .fn()
+        .mockRejectedValueOnce(new DaemonConnectionError("offline"))
+        .mockResolvedValue({ error: null }),
+    };
+    useSessionStore.setState((state) => ({
+      ...state,
+      sessions: {
+        ...state.sessions,
+        [serverId]: {
+          client,
+          serverInfo: { features: { checkoutOperationStatus: true } },
+        } as unknown as (typeof state.sessions)[string],
+      },
+    }));
+    const store = useCheckoutGitActionsStore.getState();
+    await expect(store.commit({ serverId, cwd })).rejects.toThrow("offline");
+    await store.commit({ serverId, cwd });
+    const id = client.checkoutCommit.mock.calls[0][1].operationId;
+    expect(typeof id).toBe("string");
+    expect(client.waitForCheckoutOperation.mock.calls).toEqual([
+      [cwd, id],
+      [cwd, id],
+    ]);
+    expect(client.checkoutCommit).toHaveBeenCalledTimes(1);
+    expect(store.getStatus({ serverId, cwd, actionId: "commit" })).toBe("success");
   });
 
   it("runs pull then push sequentially for pull-and-push", async () => {

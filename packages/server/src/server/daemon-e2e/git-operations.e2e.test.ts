@@ -134,12 +134,25 @@ test("merges into a local base branch without another worktree", async () => {
     git(["commit", "--allow-empty", "-m", "base"]);
     git(["checkout", "-b", "feature"]);
     writeFileSync(path.join(cwd, "feature.txt"), "feature payload\n");
-    git(["add", "feature.txt"]);
-    git(["commit", "-m", "feature"]);
+    const commit = { message: "feature", addAll: true, operationId: "commit-feature" };
+    expect(await ctx.client.checkoutCommit(cwd, commit)).toMatchObject({ success: true });
+    writeFileSync(path.join(cwd, "later.txt"), "must stay uncommitted");
+    expect(await ctx.client.checkoutCommit(cwd, commit)).toMatchObject({ success: true });
+    expect(git(["status", "--porcelain"]).trim()).toBe("?? later.txt");
+    expect(await ctx.client.waitForCheckoutOperation(cwd, commit.operationId)).toMatchObject({
+      error: null,
+    });
+    rmSync(path.join(cwd, "later.txt"));
     const featureCommit = git(["rev-parse", "HEAD"]).trim();
 
-    const merged = await ctx.client.checkoutMerge(cwd, { baseRef: "main" });
+    const merged = await ctx.client.checkoutMerge(cwd, {
+      baseRef: "main",
+      operationId: "merge-feature",
+    });
     expect(merged).toMatchObject({ success: true, error: null });
+    expect(await ctx.client.waitForCheckoutOperation(cwd, "merge-feature")).toMatchObject({
+      error: null,
+    });
     expect(git(["rev-parse", "main"]).trim()).toBe(featureCommit);
     expect(git(["symbolic-ref", "--short", "HEAD"]).trim()).toBe("feature");
   } finally {

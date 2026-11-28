@@ -1,3 +1,4 @@
+import { CheckoutOperations } from "./checkout-operations.js";
 import type pino from "pino";
 import type { SessionDelivery } from "../owned-subscriptions/index.js";
 import { isAbsolute } from "node:path";
@@ -123,6 +124,8 @@ export interface CheckoutDiffSubscriber {
 }
 
 export interface CheckoutSessionOptions {
+  operations?: CheckoutOperations;
+  operationOwner?: string;
   host: CheckoutSessionHost;
   gitMutation: Pick<GitMutationService, "checkoutExistingBranch" | "notifyGitMutation">;
   workspaceGitService: WorkspaceGitService;
@@ -147,6 +150,8 @@ export interface CheckoutSessionOptions {
 export class CheckoutSession {
   private static readonly PASEO_STASH_PREFIX = "paseo-auto-stash:";
 
+  private readonly operations: CheckoutOperations;
+  private readonly operationOwner: string;
   private readonly host: CheckoutSessionHost;
   private readonly gitMutation: Pick<
     GitMutationService,
@@ -162,6 +167,8 @@ export class CheckoutSession {
   private readonly statusUpdateFingerprints = new Map<string, string>();
 
   constructor(options: CheckoutSessionOptions) {
+    this.operations = options.operations ?? new CheckoutOperations();
+    this.operationOwner = options.operationOwner ?? "";
     this.host = options.host;
     this.gitMutation = options.gitMutation;
     this.workspaceGitService = options.workspaceGitService;
@@ -793,74 +800,119 @@ export class CheckoutSession {
     }
   }
 
+  handleOperationStatus(
+    msg: Extract<SessionInboundMessage, { type: "checkout.operation.get.request" }>,
+  ): void {
+    const key = JSON.stringify([this.operationOwner, msg.cwd, msg.operationId]);
+    this.host.emit({
+      type: "checkout.operation.get.response",
+      payload: { requestId: msg.requestId, ...this.operations.status(key) },
+    });
+  }
+
+  private async runCheckoutOperation(
+    msg: { cwd: string; requestId: string; operationId?: string },
+    type:
+      | "checkout_commit_response"
+      | "checkout_merge_response"
+      | "checkout_merge_from_base_response",
+    mutate: () => Promise<void>,
+  ): Promise<void> {
+    const { requestId, operationId, ...intent } = msg;
+    const { cwd } = intent;
+    const key = operationId ? JSON.stringify([this.operationOwner, cwd, operationId]) : undefined;
+    const result = await this.operations.run(key, intent, mutate);
+    this.host.emit({
+      type,
+      payload: { cwd, requestId, success: result.state === "succeeded", error: result.error },
+    });
+  }
+
+  private refreshAfterWrite(
+    msg: { cwd: string; requestId: string; operationId?: string },
+    reason: "commit-changes" | "merge-to-base" | "merge-from-base",
+    mutatedCwd = msg.cwd,
+  ): Promise<void> | void {
+    const { cwd, requestId, operationId } = msg;
+    const refresh = async () => {
+      const start = performance.now();
+      try {
+        await Promise.all([
+          this.gitMutation.notifyGitMutation(
+            mutatedCwd,
+            reason,
+            reason === "commit-changes" ? undefined : { invalidateForge: true },
+          ),
+          ...(mutatedCwd === cwd ? [] : [this.gitMutation.notifyGitMutation(cwd, reason)]),
+          this.scheduleDiffRefresh(cwd),
+        ]);
+        this.logger.info(
+          { requestId, operationId, reason, durationMs: performance.now() - start },
+          "Checkout refresh finished",
+        );
+      } catch (err) {
+        this.logger.warn(
+          { err, requestId, operationId, reason },
+          "Checkout refresh failed after Git write",
+        );
+      }
+    };
+    const refreshed = refresh();
+    // Legacy callers can read the refreshed snapshot immediately after their reply.
+    if (!operationId) return refreshed;
+  }
+
   async handleCheckoutCommitRequest(
     msg: Extract<SessionInboundMessage, { type: "checkout_commit_request" }>,
   ): Promise<void> {
-    const { cwd, requestId } = msg;
-
-    try {
+    const { cwd } = msg;
+    return this.runCheckoutOperation(msg, "checkout_commit_response", async () => {
       let message = msg.message?.trim() ?? "";
       if (!message) {
-        message = await this.gitMetadataGenerator.generateCommitMessage(cwd);
+        message = await this.gitMetadataGenerator.generateCommitMessage(
+          cwd,
+          msg.addAll ?? true,
+          msg.operationId ?? msg.requestId,
+        );
       }
       if (!message) {
         throw new Error("Commit message is required");
       }
 
+      const gitStartedAt = performance.now();
       await commitChanges(cwd, {
         message,
         addAll: msg.addAll ?? true,
       });
-      await this.gitMutation.notifyGitMutation(cwd, "commit-changes");
-      await this.scheduleDiffRefresh(cwd);
-
-      this.host.emit({
-        type: "checkout_commit_response",
-        payload: {
-          cwd,
-          success: true,
-          error: null,
-          requestId,
+      this.logger.info(
+        {
+          requestId: msg.requestId,
+          operationId: msg.operationId,
+          durationMs: performance.now() - gitStartedAt,
         },
-      });
-    } catch (error) {
-      this.host.emit({
-        type: "checkout_commit_response",
-        payload: {
-          cwd,
-          success: false,
-          error: toCheckoutError(error),
-          requestId,
-        },
-      });
-    }
+        "Checkout Git write finished",
+      );
+      await this.refreshAfterWrite(msg, "commit-changes");
+    });
   }
 
   async handleCheckoutMergeRequest(
     msg: Extract<SessionInboundMessage, { type: "checkout_merge_request" }>,
   ): Promise<void> {
-    const { cwd, requestId } = msg;
-
-    try {
-      const snapshot = await this.workspaceGitService.getSnapshot(cwd);
-      if (!snapshot.git.isGit) {
-        throw new Error(`Not a git repository: ${cwd}`);
-      }
-
-      if (msg.requireCleanTarget) {
-        if (snapshot.git.isDirty) {
-          throw new Error("Working directory has uncommitted changes.");
-        }
-      }
-
-      let baseRef = msg.baseRef ?? snapshot.git.baseRef;
+    const { cwd } = msg;
+    return this.runCheckoutOperation(msg, "checkout_merge_response", async () => {
+      let baseRef = msg.baseRef;
       if (!baseRef && msg.targetBranch === undefined) {
-        throw new Error("Base branch is required for merge");
+        const snapshot = await this.workspaceGitService.getSnapshot(cwd, { includeForge: false });
+        if (!snapshot.git.isGit) throw new Error(`Not a git repository: ${cwd}`);
+        baseRef = snapshot.git.baseRef ?? undefined;
+        if (!baseRef) throw new Error("Base branch is required for merge");
       }
       if (baseRef?.startsWith("origin/")) {
         baseRef = baseRef.slice("origin/".length);
       }
 
+      const gitStartedAt = performance.now();
       const mutatedCwd = await mergeToBase(
         cwd,
         {
@@ -871,47 +923,24 @@ export class CheckoutSession {
         },
         { paseoHome: this.paseoHome, worktreesRoot: this.worktreesRoot },
       );
-      await Promise.all([
-        this.gitMutation.notifyGitMutation(mutatedCwd, "merge-to-base", { invalidateForge: true }),
-        ...(mutatedCwd !== cwd ? [this.gitMutation.notifyGitMutation(cwd, "merge-to-base")] : []),
-      ]);
-      await this.scheduleDiffRefresh(cwd);
-
-      this.host.emit({
-        type: "checkout_merge_response",
-        payload: {
-          cwd,
-          success: true,
-          error: null,
-          requestId,
+      this.logger.info(
+        {
+          requestId: msg.requestId,
+          operationId: msg.operationId,
+          durationMs: performance.now() - gitStartedAt,
         },
-      });
-    } catch (error) {
-      this.host.emit({
-        type: "checkout_merge_response",
-        payload: {
-          cwd,
-          success: false,
-          error: toCheckoutError(error),
-          requestId,
-        },
-      });
-    }
+        "Checkout Git write finished",
+      );
+      await this.refreshAfterWrite(msg, "merge-to-base", mutatedCwd);
+    });
   }
 
   async handleCheckoutMergeFromBaseRequest(
     msg: Extract<SessionInboundMessage, { type: "checkout_merge_from_base_request" }>,
   ): Promise<void> {
-    const { cwd, requestId } = msg;
-
-    try {
-      if (msg.requireCleanTarget ?? true) {
-        const snapshot = await this.workspaceGitService.getSnapshot(cwd);
-        if (snapshot.git.isDirty) {
-          throw new Error("Working directory has uncommitted changes.");
-        }
-      }
-
+    const { cwd } = msg;
+    return this.runCheckoutOperation(msg, "checkout_merge_from_base_response", async () => {
+      const gitStartedAt = performance.now();
       await mergeFromBase(
         cwd,
         {
@@ -920,29 +949,16 @@ export class CheckoutSession {
         },
         { paseoHome: this.paseoHome, worktreesRoot: this.worktreesRoot },
       );
-      await this.gitMutation.notifyGitMutation(cwd, "merge-from-base", { invalidateForge: true });
-      await this.scheduleDiffRefresh(cwd);
-
-      this.host.emit({
-        type: "checkout_merge_from_base_response",
-        payload: {
-          cwd,
-          success: true,
-          error: null,
-          requestId,
+      this.logger.info(
+        {
+          requestId: msg.requestId,
+          operationId: msg.operationId,
+          durationMs: performance.now() - gitStartedAt,
         },
-      });
-    } catch (error) {
-      this.host.emit({
-        type: "checkout_merge_from_base_response",
-        payload: {
-          cwd,
-          success: false,
-          error: toCheckoutError(error),
-          requestId,
-        },
-      });
-    }
+        "Checkout Git write finished",
+      );
+      await this.refreshAfterWrite(msg, "merge-from-base");
+    });
   }
 
   async handleCheckoutPullRequest(

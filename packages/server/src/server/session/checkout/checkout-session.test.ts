@@ -1,3 +1,4 @@
+import { CheckoutOperations } from "./checkout-operations.js";
 import { SessionDelivery } from "../owned-subscriptions/index.js";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -108,6 +109,8 @@ interface RecordedGeneratorCalls {
 }
 
 function makeCheckoutSession(options?: {
+  operations?: CheckoutOperations;
+  operationOwner?: string;
   paseoHome?: string;
   git?: Partial<WorkspaceGitService>;
   diff?: CheckoutDiffSubscriber;
@@ -167,6 +170,8 @@ function makeCheckoutSession(options?: {
   };
   const github: ForgeService = { ...createGitHubService(), ...options?.github };
   const checkout = new CheckoutSession({
+    operations: options?.operations,
+    operationOwner: options?.operationOwner,
     host,
     gitMutation,
     workspaceGitService: createNoopWorkspaceGitService(options?.git),
@@ -834,6 +839,49 @@ describe("CheckoutSession", () => {
     });
   });
 
+  it("recovers a running write and its final failure from a new session without calling Git again", async () => {
+    const operations = new CheckoutOperations();
+    let finish!: (message: string) => void;
+    const message = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    const first = makeCheckoutSession({
+      operations,
+      operationOwner: "one",
+      gitMetadataGenerator: { generateCommitMessage: () => message },
+    });
+    const next = makeCheckoutSession({ operations, operationOwner: "one" });
+    const other = makeCheckoutSession({ operations, operationOwner: "other" });
+    const request = {
+      type: "checkout_commit_request",
+      cwd: "/repo",
+      operationId: "op",
+      requestId: "first",
+    } as const;
+    const lookup = {
+      type: "checkout.operation.get.request",
+      cwd: "/repo",
+      operationId: "op",
+      requestId: "read",
+    } as const;
+    const running = first.checkout.handleCheckoutCommitRequest(request);
+    const duplicate = next.checkout.handleCheckoutCommitRequest({
+      ...request,
+      requestId: "second",
+    });
+    next.checkout.handleOperationStatus(lookup);
+    other.checkout.handleOperationStatus(lookup);
+    expect(next.emitted.at(-1)).toMatchObject({ payload: { state: "pending" } });
+    expect(other.emitted.at(-1)).toMatchObject({ payload: { state: "unknown" } });
+    finish("");
+    await Promise.all([running, duplicate]);
+    next.checkout.handleOperationStatus(lookup);
+    expect(next.emitted.at(-1)).toMatchObject({
+      payload: { state: "failed", error: { message: "Commit message is required" } },
+    });
+    expect(next.generatorCalls.generateCommitMessage).toEqual([]);
+  });
+
   describe("merge preflight", () => {
     it("fails when the target is not a git repository", async () => {
       const { checkout, emitted } = makeCheckoutSession({
@@ -843,7 +891,6 @@ describe("CheckoutSession", () => {
       await checkout.handleCheckoutMergeRequest({
         type: "checkout_merge_request",
         cwd: "/repo",
-        baseRef: "main",
         requestId: "m1",
       });
 
@@ -855,32 +902,6 @@ describe("CheckoutSession", () => {
             success: false,
             error: { code: "UNKNOWN", message: "Not a git repository: /repo" },
             requestId: "m1",
-          },
-        },
-      ]);
-    });
-
-    it("fails a clean-required merge when the working tree is dirty", async () => {
-      const { checkout, emitted } = makeCheckoutSession({
-        git: { getSnapshot: async () => createGitSnapshot("/repo", "feature", { isDirty: true }) },
-      });
-
-      await checkout.handleCheckoutMergeRequest({
-        type: "checkout_merge_request",
-        cwd: "/repo",
-        baseRef: "main",
-        requireCleanTarget: true,
-        requestId: "m2",
-      });
-
-      expect(emitted).toEqual([
-        {
-          type: "checkout_merge_response",
-          payload: {
-            cwd: "/repo",
-            success: false,
-            error: { code: "UNKNOWN", message: "Working directory has uncommitted changes." },
-            requestId: "m2",
           },
         },
       ]);

@@ -5,6 +5,7 @@ import { join } from "path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   getCommitFileDiff,
+  getCommitMessageContext,
   listCheckoutCommits,
   getCheckoutStatus,
   getCheckoutDiff,
@@ -91,6 +92,37 @@ function initRepoOnMain(): { repoDir: string; tempDir: string } {
   commitFile(repoDir, "README.md", "base\n", "initial");
   return { repoDir, tempDir };
 }
+
+describe("commit message input", () => {
+  it("includes new text in an unborn repository without staging it", async () => {
+    const cwd = makeTempDir();
+    git(["init"], cwd);
+    writeFileSync(join(cwd, "new.txt"), "first change\n");
+    expect(await getCommitMessageContext(cwd, true)).toContain("+first change");
+    expect(execFileSync("git", ["ls-files"], { cwd, encoding: "utf8" })).toBe("");
+  });
+
+  it("uses only the staged version when requested and bounds large worktree patches", async () => {
+    const { repoDir } = initRepoOnMain();
+    const readme = join(repoDir, "README.md");
+    writeFileSync(readme, "staged change\n");
+    git(["add", "README.md"], repoDir);
+    writeFileSync(readme, "working change\n");
+    writeFileSync(join(repoDir, "large.txt"), "lots of text\n".repeat(40_000));
+    const staged = await getCommitMessageContext(repoDir, false);
+    expect(staged).toContain("+staged change");
+    expect(staged).not.toContain("large.txt");
+    expect(staged).not.toContain("working change");
+    const working = await getCommitMessageContext(repoDir, true);
+    expect(working).toContain("+working change");
+    expect(working).toContain("large.txt");
+    expect(working).toContain("(truncated)");
+    expect(working.length).toBeLessThan(121_000);
+    expect(
+      execFileSync("git", ["show", ":README.md"], { cwd: repoDir, encoding: "utf8" }).trim(),
+    ).toBe("staged change");
+  });
+});
 
 function addBareRemote(repoDir: string, tempDir: string): string {
   const remoteDir = join(tempDir, "remote.git");

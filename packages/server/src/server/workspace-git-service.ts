@@ -17,6 +17,7 @@ import {
   type CheckoutDiffResult,
   configuredUpstreamRef,
   getCheckoutDiff,
+  getCommitMessageContext,
   getCheckoutRefDerivedState,
   getCheckoutSnapshotFacts,
   getCheckoutShortstat,
@@ -259,6 +260,7 @@ export interface WorkspaceGitService {
     options?: WorkspaceGitSnapshotOptions,
   ): Promise<WorkspaceGitRuntimeSnapshot>;
   resolveForge(cwd: string): Promise<ForgeResolution | null>;
+  getCommitMessageContext(cwd: string, addAll: boolean): Promise<string>;
   getCheckoutDiff(
     cwd: string,
     options: CheckoutDiffCompare,
@@ -955,6 +957,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     cwd = resolve(cwd);
     return this.workspaceTargets.get(cwd)?.latestSnapshot ?? null;
   }
+
+  readonly getCommitMessageContext = getCommitMessageContext;
 
   async getCheckoutDiff(
     cwd: string,

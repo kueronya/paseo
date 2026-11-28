@@ -1,3 +1,4 @@
+import { DaemonConnectionError } from "@getpaseo/client/internal/daemon-client";
 import type { CheckoutPrMergeMethod } from "@getpaseo/protocol/messages";
 import { create } from "zustand";
 import { queryClient as appQueryClient } from "@/data/query-client";
@@ -86,6 +87,43 @@ function invalidateCheckoutGitQueries(serverId: string, cwd: string) {
   return invalidateCheckoutGitQueriesForClient(appQueryClient, { serverId, cwd });
 }
 
+// Keep the original receipt across transport failures, including replacement of
+// the client object. A second tap for the same intent can only look up that write.
+const unresolvedWrites = new Map<string, string>();
+
+async function runGitWrite(
+  serverId: string,
+  cwd: string,
+  intent: readonly (string | undefined)[],
+  submit: (
+    client: ReturnType<typeof resolveClient>,
+    operationId?: string,
+  ) => Promise<{ error?: { message: string } | null }>,
+): Promise<void> {
+  const key = JSON.stringify([serverId, cwd, ...intent]);
+  const client = resolveClient(serverId);
+  let operationId = unresolvedWrites.get(key);
+  const recoverable =
+    useSessionStore.getState().sessions[serverId]?.serverInfo?.features?.checkoutOperationStatus ===
+    true;
+  let result;
+  if (operationId) {
+    result = await client.waitForCheckoutOperation(cwd, operationId);
+    unresolvedWrites.delete(key);
+  } else {
+    operationId = recoverable ? crypto.randomUUID() : undefined;
+    try {
+      result = await submit(client, operationId);
+    } catch (error) {
+      if (!operationId || !(error instanceof DaemonConnectionError)) throw error;
+      unresolvedWrites.set(key, operationId);
+      result = await client.waitForCheckoutOperation(cwd, operationId);
+      unresolvedWrites.delete(key);
+    }
+  }
+  if (result.error) throw new Error(result.error.message);
+}
+
 const successTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const inFlight = new Map<string, Promise<unknown>>();
 
@@ -160,7 +198,13 @@ async function runCheckoutAction({
   const promise = (async () => {
     try {
       await run();
-      await invalidateCheckoutGitQueries(serverId, cwd);
+      const refreshed = invalidateCheckoutGitQueries(serverId, cwd);
+      if (actionId === "commit" || actionId === "merge-branch" || actionId === "merge-from-base") {
+        // The daemon confirmed the write. Queries publish their own refresh errors.
+        void refreshed.catch(() => undefined);
+      } else {
+        await refreshed;
+      }
       setStatus(key, actionId, "success");
       const timer = setTimeout(() => {
         setStatus(key, actionId, "idle");
@@ -192,13 +236,10 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
       serverId,
       cwd,
       actionId: "commit",
-      run: async () => {
-        const client = resolveClient(serverId);
-        const payload = await client.checkoutCommit(cwd, { addAll: true });
-        if (payload.error) {
-          throw new Error(payload.error.message);
-        }
-      },
+      run: () =>
+        runGitWrite(serverId, cwd, ["commit"], (client, id) =>
+          client.checkoutCommit(cwd, { addAll: true, operationId: id }),
+        ),
     });
   },
 
@@ -345,18 +386,16 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
       serverId,
       cwd,
       actionId: "merge-branch",
-      run: async () => {
-        const client = resolveClient(serverId);
-        const payload = await client.checkoutMerge(cwd, {
-          baseRef,
-          targetBranch,
-          strategy: "merge",
-          requireCleanTarget: true,
-        });
-        if (payload.error) {
-          throw new Error(payload.error.message);
-        }
-      },
+      run: () =>
+        runGitWrite(serverId, cwd, ["merge-branch", baseRef, targetBranch], (client, id) =>
+          client.checkoutMerge(cwd, {
+            baseRef,
+            targetBranch,
+            strategy: "merge",
+            requireCleanTarget: true,
+            operationId: id,
+          }),
+        ),
     });
   },
 
@@ -365,16 +404,10 @@ export const useCheckoutGitActionsStore = create<CheckoutGitActionsStoreState>()
       serverId,
       cwd,
       actionId: "merge-from-base",
-      run: async () => {
-        const client = resolveClient(serverId);
-        const payload = await client.checkoutMergeFromBase(cwd, {
-          baseRef,
-          requireCleanTarget: true,
-        });
-        if (payload.error) {
-          throw new Error(payload.error.message);
-        }
-      },
+      run: () =>
+        runGitWrite(serverId, cwd, ["merge-from-base", baseRef], (client, id) =>
+          client.checkoutMergeFromBase(cwd, { baseRef, requireCleanTarget: true, operationId: id }),
+        ),
     });
   },
 
@@ -402,5 +435,6 @@ export function __resetCheckoutGitActionsStoreForTests() {
   }
   successTimers.clear();
   inFlight.clear();
+  unresolvedWrites.clear();
   useCheckoutGitActionsStore.setState({ statusByCheckout: {} });
 }

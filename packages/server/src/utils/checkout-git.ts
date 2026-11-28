@@ -4087,6 +4087,55 @@ async function readCheckoutDiff(
   return { diff: diffText };
 }
 
+// An intent-to-add index lets one diff include new files without staging them
+// in the real checkout while the model runs. Bound stdout at the child pipe.
+export async function getCommitMessageContext(cwd: string, addAll: boolean): Promise<string> {
+  const root = await requireGitWorktreeRoot(cwd);
+  const snapshot = addAll ? await snapshotComparisonIndex(root) : null;
+  try {
+    const envOverlay = snapshot
+      ? { ...READ_ONLY_GIT_ENV, GIT_INDEX_FILE: snapshot.indexFile }
+      : READ_ONLY_GIT_ENV;
+    let comparison = ["--cached"];
+    if (snapshot) {
+      await runGitCommand(
+        ["-c", `core.hooksPath=${dirname(snapshot.indexFile)}`, "add", "--intent-to-add", "-A"],
+        { cwd: root, envOverlay, timeout: 120_000 },
+      );
+      const head = await runGitCommand(["rev-parse", "--verify", "--quiet", "HEAD"], {
+        cwd: root,
+        envOverlay,
+        acceptExitCodes: [0, 1],
+      });
+      const base =
+        head.exitCode === 0
+          ? head.stdout.trim()
+          : (
+              await runGitCommand(["hash-object", "-t", "tree", "--stdin"], {
+                cwd: root,
+                input: "",
+                envOverlay,
+              })
+            ).stdout.trim();
+      comparison = [base];
+    }
+    const args = ["diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-color"];
+    const read = async (format: string, maxOutputBytes: number) => {
+      const { stdout, truncated } = await runGitCommand([...args, format, ...comparison, "--"], {
+        cwd: root,
+        envOverlay,
+        maxOutputBytes,
+      });
+      return truncated ? `${stdout}\n… (truncated)` : stdout;
+    };
+    const names = await read("--name-status", 12_000);
+    const patch = await read("--patch", 108_000);
+    return `Files changed:\n${names.trimEnd()}\n\n${patch}`;
+  } finally {
+    await snapshot?.cleanup();
+  }
+}
+
 export async function commitChanges(
   cwd: string,
   options: { message: string; addAll?: boolean },

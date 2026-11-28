@@ -1,3 +1,4 @@
+import { CheckoutOperations } from "./session/checkout/checkout-operations.js";
 import {
   ChunkedTransport,
   ChunkedTransportProtocolError,
@@ -292,6 +293,7 @@ function createFallbackWorkspaceGitService(): WorkspaceGitService {
     getSnapshot: async (cwd: string) => createFallbackWorkspaceGitSnapshot(cwd),
     resolveForge: async () => null,
     getCheckoutDiff: async () => ({ diff: "" }),
+    getCommitMessageContext: async () => "",
     validateBranchRef: async () => ({ kind: "not-found" }),
     hasLocalBranch: async () => false,
     suggestBranchesForCwd: async () => [],
@@ -619,6 +621,7 @@ export class VoiceAssistantWebSocketServer {
   private readonly unsubscribePromptQueueAgents: () => void;
   private readonly unsubscribePromptQueueRemovals: () => void;
   readonly agentMessages: AgentMessageDelivery;
+  private readonly checkoutOperations = new CheckoutOperations();
   private readonly creationService: CreationService;
   private readonly projectRegistry: ProjectRegistry;
   private readonly workspaceRegistry: WorkspaceRegistry;
@@ -1841,6 +1844,7 @@ export class VoiceAssistantWebSocketServer {
       agentMessages: this.agentMessages,
       promptQueue: this.promptQueue,
       creationService: this.creationService,
+      checkoutOperations: this.checkoutOperations,
       projectRegistry: this.projectRegistry,
       workspaceRegistry: this.workspaceRegistry,
       workspaceBaseBranch: this.workspaceBaseBranch,
@@ -2230,6 +2234,7 @@ export class VoiceAssistantWebSocketServer {
         // feature gate and legacy fallback after 2027-01-17 once the supported
         // daemon floor is >= v0.2.0.
         checkoutForgeSetAutoMerge: true,
+        checkoutOperationStatus: true,
         checkoutMergeTarget: true,
         // COMPAT(checkoutGithubSetAutoMerge): added in v0.1.75 and retained as
         // the fallback for checkoutForgeSetAutoMerge. Stop advertising it after

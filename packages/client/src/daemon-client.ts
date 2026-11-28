@@ -5296,9 +5296,40 @@ export class DaemonClient {
     );
   }
 
+  async waitForCheckoutOperation(
+    cwd: string,
+    operationId: string,
+  ): Promise<{ error: { message: string } | null }> {
+    for (;;) {
+      await this.whenConnected();
+      if (this.lastServerInfoMessage?.features?.checkoutOperationStatus !== true) {
+        return {
+          error: {
+            message:
+              "The host cannot confirm the previous Git operation. Check the branch history before retrying.",
+          },
+        };
+      }
+      const outcome =
+        await this.sendNamespacedCorrelatedSessionRequest<"checkout.operation.get.response">({
+          message: { type: "checkout.operation.get.request", cwd, operationId },
+        });
+      if (outcome.state === "unknown") {
+        return {
+          error: {
+            message:
+              "The host has no record of this Git operation. Check the branch history before retrying.",
+          },
+        };
+      }
+      if (outcome.state !== "pending") return outcome;
+      await new Promise<void>((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+
   async checkoutCommit(
     cwd: string,
-    input: { message?: string; addAll?: boolean },
+    input: { operationId?: string; message?: string; addAll?: boolean },
     requestId?: string,
   ): Promise<CheckoutCommitPayload> {
     return this.sendCorrelatedSessionRequest({
@@ -5306,6 +5337,7 @@ export class DaemonClient {
       message: {
         type: "checkout_commit_request",
         cwd,
+        operationId: input.operationId,
         message: input.message,
         addAll: input.addAll,
       },
@@ -5316,6 +5348,7 @@ export class DaemonClient {
   async checkoutMerge(
     cwd: string,
     input: {
+      operationId?: string;
       baseRef?: string;
       targetBranch?: string;
       strategy?: "merge" | "squash";
@@ -5328,6 +5361,7 @@ export class DaemonClient {
       message: {
         type: "checkout_merge_request",
         cwd,
+        operationId: input.operationId,
         baseRef: input.baseRef,
         targetBranch: input.targetBranch,
         strategy: input.strategy,
@@ -5339,7 +5373,7 @@ export class DaemonClient {
 
   async checkoutMergeFromBase(
     cwd: string,
-    input: { baseRef?: string; requireCleanTarget?: boolean },
+    input: { operationId?: string; baseRef?: string; requireCleanTarget?: boolean },
     requestId?: string,
   ): Promise<CheckoutMergeFromBasePayload> {
     return this.sendCorrelatedSessionRequest({
@@ -5347,6 +5381,7 @@ export class DaemonClient {
       message: {
         type: "checkout_merge_from_base_request",
         cwd,
+        operationId: input.operationId,
         baseRef: input.baseRef,
         requireCleanTarget: input.requireCleanTarget,
       },
