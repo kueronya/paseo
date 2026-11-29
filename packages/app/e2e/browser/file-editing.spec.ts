@@ -190,6 +190,7 @@ test.describe("CodeMirror workspace file editing", () => {
       await previewRun.click();
       await expect(page.getByText("Windows could not open the installer.")).toBeVisible();
       await expect(previewRun).toBeEnabled();
+      await page.getByTestId("app-toast-dismiss").click();
 
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
       await page.getByTestId(`workspace-tab-file_${fileName}`).first().click({ button: "right" });

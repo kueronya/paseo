@@ -1715,6 +1715,7 @@ export function ChangesSurface({
       onAddToChat,
       onCopyPath: fileActions.copyPath,
       onCopyRelativePath: fileActions.copyRelativePath,
+      getRunFileAction: fileActions.getRunFileAction,
       onReveal: fileActions.revealTargetName ? fileActions.revealInFileManager : undefined,
       revealTargetName: fileActions.revealTargetName ?? undefined,
       onDownload: fileActions.download,
