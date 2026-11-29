@@ -85,6 +85,8 @@ export interface DesktopEditorOpenTargetInput {
 export interface DesktopEditorBridge {
   listTargets?: (input?: { workspacePath?: string }) => Promise<DesktopEditorTargetDescriptor[]>;
   openTarget?: (input: DesktopEditorOpenTargetInput) => Promise<void>;
+  /** Opens a file with the application the operating system associates with it. */
+  openDefaultApp?: (input: { path: string }) => Promise<void>;
 }
 
 export interface DesktopWebUtilsBridge {
@@ -184,9 +186,45 @@ export interface DesktopBrowserCredentialsBridge {
   assignProject(project: DesktopBrowserProject, id: string): Promise<boolean>;
 }
 
+export type DesktopBrowserProxyTarget =
+  | {
+      type: "directTcp";
+      endpoint: string;
+      useTls?: boolean;
+    }
+  | {
+      type: "remoteSsh";
+      host: string;
+      sshPort?: number;
+      daemonPort?: number;
+    }
+  | {
+      type: "relay";
+      serverId: string;
+      relayEndpoint: string;
+      useTls?: boolean;
+      daemonPublicKeyB64: string;
+      minimumSecurityMode?: "protected";
+    };
+
+export type DesktopBrowserProxyStatus = "idle" | "connecting" | "ready" | "reconnecting" | "error";
+
+export interface DesktopBrowserProxyStatusSnapshot {
+  serverId: string;
+  partition: string;
+  status: DesktopBrowserProxyStatus;
+  error: string | null;
+  socksPort: number | null;
+}
+
+export interface DesktopBrowserProxyTicketRequestEvent {
+  requestId: string;
+  serverId: string;
+}
+
 export interface DesktopBrowserBridge {
   setShortcutPolicy?: (input: BrowserKeyboardPolicy) => Promise<void>;
-  getProfilePartition?: (project: DesktopBrowserProject) => Promise<string>;
+  getProfilePartition?: (project: DesktopBrowserProject, hostRouted?: boolean) => Promise<string>;
   registerAttachedBrowser?: (input: DesktopAttachedBrowserRegistration) => Promise<void>;
   unregisterWorkspaceBrowser?: (browserId: string) => Promise<void>;
   setWorkspaceActiveBrowser?: (input: {
@@ -196,9 +234,26 @@ export interface DesktopBrowserBridge {
   focus?: (browserId: string) => Promise<boolean>;
   openDevTools?: (browserId: string) => Promise<unknown>;
   clearProfile?: (project: DesktopBrowserProject) => Promise<void>;
+  ensureHostProxy?: (input: {
+    serverId: string;
+    target: DesktopBrowserProxyTarget;
+    forceReconnect?: boolean;
+  }) => Promise<DesktopBrowserProxyStatusSnapshot>;
+  updateHostProxyTarget?: (input: {
+    serverId: string;
+    target: DesktopBrowserProxyTarget;
+  }) => Promise<void>;
+  getHostProxyStatus?: (serverId: string) => Promise<DesktopBrowserProxyStatusSnapshot | null>;
+  releaseHostProxy?: (serverId: string) => Promise<void>;
+  deliverProxyTicket?: (input: {
+    requestId: string;
+    ticket?: string;
+    error?: string;
+  }) => Promise<void>;
   executeAutomationCommand?: (
     request: BrowserAutomationExecuteRequest,
   ) => Promise<BrowserAutomationExecuteResponse["payload"]>;
+  acknowledgeFocusGuard?: (input: { token: string; composing: boolean }) => void;
   /** Capture a PNG screenshot of the guest viewport cropped to `rect`. */
   captureElement?: (
     browserId: string,

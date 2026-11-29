@@ -70,6 +70,7 @@ import { resolveAppIconPath } from "./features/stamped-icon.js";
 import { setupApplicationMenu } from "./features/menu.js";
 import {
   BROWSER_NEW_TAB_REQUEST_EVENT,
+  buildBrowserPopupWebPreferences,
   decideBrowserWindowOpenRequest,
   getPaseoBrowserIdForWebContents,
   getPaseoBrowserWebContentsForHostWindow,
@@ -88,9 +89,14 @@ import {
   clearPaseoBrowserProfile,
   getLegacyPaseoBrowserProfileSession,
   getProjectBrowserPartition,
+  getProxiedProjectBrowserPartition,
   listPaseoBrowserProfileGuests,
 } from "./features/browser-profile.js";
 import { BrowserProjectSchema, type BrowserProject } from "./features/browser-project.js";
+import {
+  applyProxiedWebContentsPolicy,
+  createElectronBrowserProxyController,
+} from "./features/browser-proxy/index.js";
 import { parseOpenProjectPathFromArgv } from "./open-project-routing.js";
 import {
   createDesktopWindowOwner,
@@ -203,6 +209,7 @@ function readActiveBrowserInput(
 
 const browserKeyboard = new BrowserKeyboard(getPaseoBrowserWebviewRegistry());
 browserKeyboard.registerIpc();
+const browserProxy = createElectronBrowserProxyController();
 
 function showBrowserWebviewContextMenu(
   win: BrowserWindow,
@@ -240,23 +247,13 @@ function showBrowserWebviewContextMenu(
 
 function getBrowserPopupWindowOptions(
   mainWindow: BrowserWindow,
-  profileSession: Electron.Session,
+  openerSession: Electron.Session,
 ): Electron.BrowserWindowConstructorOptions {
   return {
     parent: mainWindow,
     show: true,
     autoHideMenuBar: true,
-    webPreferences: {
-      session: profileSession,
-      nodeIntegration: false,
-      nodeIntegrationInSubFrames: false,
-      nodeIntegrationInWorker: false,
-      contextIsolation: true,
-      sandbox: true,
-      webSecurity: true,
-      webviewTag: false,
-      allowRunningInsecureContent: false,
-    },
+    webPreferences: buildBrowserPopupWebPreferences(openerSession),
   };
 }
 
@@ -282,10 +279,7 @@ function installBrowserWindowOpenHandler(input: {
     if (decision.kind === "popup") {
       return {
         action: "allow",
-        overrideBrowserWindowOptions: getBrowserPopupWindowOptions(
-          mainWindow,
-          sourceContents.session,
-        ),
+        overrideBrowserWindowOptions: getBrowserPopupWindowOptions(mainWindow, contents.session),
       };
     }
 
@@ -303,6 +297,7 @@ function installBrowserWindowOpenHandler(input: {
 
   contents.on("did-create-window", (popupWindow) => {
     const popupContents = popupWindow.webContents;
+    applyProxiedWebContentsPolicy(popupContents, browserProxy.manager);
     registerBrowserWebviewNavigationGuards(popupContents);
     popupContents.on("context-menu", (_event, params) => {
       showBrowserWebviewContextMenu(popupWindow, popupContents, params);
@@ -421,6 +416,13 @@ ipcMain.handle("paseo:browser:register-attached", (event, rawInput: unknown) => 
     ...input,
     sender: event.sender,
     profileSession: session.fromPartition(getProjectBrowserPartition(input.project)),
+    isAllowedSession: (candidate) => {
+      const partition = getProxiedProjectBrowserPartition(input.project);
+      return (
+        browserProxy.manager.isAllowedHostPartition(partition) &&
+        candidate === session.fromPartition(partition)
+      );
+    },
     findWebContents: (webContentsId) => webContents.fromId(webContentsId) ?? null,
   });
   if (!registered) {
@@ -534,19 +536,28 @@ ipcMain.handle("paseo:browser:open-devtools", (event, browserId: unknown) => {
   return result;
 });
 
-ipcMain.handle("paseo:browser:profile-partition", (_event, rawProject: unknown) =>
-  getProjectBrowserPartition(BrowserProjectSchema.parse(rawProject)),
+ipcMain.handle(
+  "paseo:browser:profile-partition",
+  async (_event, rawProject: unknown, hostRouted = false) => {
+    const project = BrowserProjectSchema.parse(rawProject);
+    if (!hostRouted) return getProjectBrowserPartition(project);
+    const partition = getProxiedProjectBrowserPartition(project);
+    await browserProxy.manager.prepareProjectPartition(project.serverId, partition);
+    return partition;
+  },
 );
 
 ipcMain.handle("paseo:browser:clear-profile", async (_event, rawProject: unknown) => {
-  const profileSession = session.fromPartition(
-    getProjectBrowserPartition(BrowserProjectSchema.parse(rawProject)),
-  );
+  const project = BrowserProjectSchema.parse(rawProject);
+  const profileSessions = [
+    getProjectBrowserPartition(project),
+    getProxiedProjectBrowserPartition(project),
+  ].map((partition) => session.fromPartition(partition));
   await clearPaseoBrowserProfile({
-    profileSessions: [profileSession],
+    profileSessions,
     listGuests: () =>
       listPaseoBrowserProfileGuests({
-        profileSession,
+        profileSessions,
         webContents: webContents.getAllWebContents(),
       }),
     logReloadError: (webContentsId, error) => {
@@ -823,7 +834,14 @@ async function createWindow(
   setupDefaultContextMenu(mainWindow);
   setupDragDropPrevention(mainWindow);
   mainWindow.webContents.on("will-attach-webview", (event, webPreferences, params) => {
-    if (!isPaseoBrowserWebviewAttach(params)) {
+    if (
+      !isPaseoBrowserWebviewAttach({
+        src: params.src,
+        partition: params.partition,
+        isAllowedHostPartition: (partition) =>
+          browserProxy.manager.isAllowedHostPartition(partition),
+      })
+    ) {
       event.preventDefault();
       return;
     }
@@ -844,6 +862,7 @@ async function createWindow(
     webPreferences.preload = getBrowserKeyboardPreloadPath();
   });
   mainWindow.webContents.on("did-attach-webview", (_event, contents) => {
+    applyProxiedWebContentsPolicy(contents, browserProxy.manager);
     preparePaseoBrowserWebContents(contents);
     contents.once("destroyed", () => {
       pendingBrowserWindowOpenRequests.delete(contents.id);
@@ -1098,6 +1117,7 @@ async function bootstrap(): Promise<void> {
   });
   registerEditorTargetHandlers();
   registerBrowserAutomationIpc();
+  browserProxy.registerIpc();
 
   // In-app "Open in new window": opens a window that lands on the given project
   // via the same open-project flow as a CLI launch (no move, no ownership).
@@ -1157,7 +1177,12 @@ function showDaemonShutdownDialog(): void {
 
 const quitLifecycle = createQuitLifecycle({
   app,
-  closeTransportSessions: closeAllTransportSessions,
+  closeTransportSessions: () => {
+    closeAllTransportSessions();
+    void browserProxy.dispose().catch((error) => {
+      log.warn("[browser-proxy] failed to dispose browser proxies on quit", error);
+    });
+  },
   stopDesktopManagedDaemonIfNeeded: () =>
     stopDesktopManagedDaemonOnQuitIfNeeded({
       settingsStore: getDesktopSettingsStore(),

@@ -146,6 +146,7 @@ export interface WorkspaceDescriptor {
   labels?: string[];
   reviewResults?: WorkspaceDescriptorPayload["reviewResults"];
   attentionKeys?: WorkspaceDescriptorPayload["attentionKeys"];
+  metadata?: Record<string, JsonValue>;
   status: WorkspaceDescriptorPayload["status"];
   statusEnteredAt: Date | null;
   archivingAt: string | null;
@@ -194,6 +195,7 @@ export function normalizeWorkspaceDescriptor(
     labels: payload.labels ?? [],
     reviewResults: payload.reviewResults,
     attentionKeys: payload.attentionKeys,
+    metadata: payload.metadata ?? {},
     status: payload.status,
     statusEnteredAt,
     archivingAt: payload.archivingAt ?? null,

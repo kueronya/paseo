@@ -2,8 +2,8 @@ import { useSessionStore } from "@/stores/session-store";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { SessionInboundMessage, SessionOutboundMessage } from "@getpaseo/protocol/messages";
 import { createJSONStorage, type StateStorage } from "zustand/middleware";
-import { mountBrowserAutomationHandler } from "./handler";
-import type { DesktopHostBridge } from "@/desktop/host";
+import { mountBrowserAutomationHandler, type BrowserAutomationHandlerOptions } from "./handler";
+import type { DesktopHostBridge, DesktopBrowserProject } from "@/desktop/host";
 import { useBrowserStore } from "@/desktop/browser/store";
 import { findPaneById } from "@/stores/workspace-layout-actions";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
@@ -72,7 +72,8 @@ class FakeDaemonClient {
 }
 
 class FakeBrowserBridge {
-  public getProfilePartition = async () => "persist:paseo-browser-project-test";
+  public getProfilePartition = async (_project: DesktopBrowserProject, hostRouted = false) =>
+    hostRouted ? "persist:paseo-browser-host-project-test" : "persist:paseo-browser-project-test";
   public readonly executedRequests: BrowserAutomationExecuteRequest[] = [];
   public readonly unregisteredWorkspaceBrowsers: string[] = [];
   public readonly activeWorkspaceBrowsers: Array<{
@@ -109,12 +110,14 @@ class FakeResidentBrowser {
     browserId: string;
     workspaceId: string;
     url: string;
+    partition?: string;
   }> = [];
 
   public ensure = (input: {
     browserId: string;
     workspaceId: string;
     url: string;
+    partition?: string;
   }): HTMLElement | null => {
     this.ensuredWebviews.push(input);
     return null;
@@ -131,6 +134,8 @@ class BrowserAutomationHandlerHarness {
     input: {
       serverId?: string;
       host?: DesktopHostBridge | null;
+      readHostBrowserRouting?: BrowserAutomationHandlerOptions["readHostBrowserRouting"];
+      prepareHostBrowserPartition?: BrowserAutomationHandlerOptions["prepareHostBrowserPartition"];
       registrationWaitTimeoutMs?: number;
       registrationPollIntervalMs?: number;
     } = {},
@@ -140,6 +145,12 @@ class BrowserAutomationHandlerHarness {
       ...(input.serverId ? { serverId: input.serverId } : {}),
       getHost: () => (input.host === undefined ? { browser: this.browser } : input.host),
       ensureResidentBrowserWebview: this.resident.ensure,
+      ...(input.readHostBrowserRouting
+        ? { readHostBrowserRouting: input.readHostBrowserRouting }
+        : {}),
+      ...(input.prepareHostBrowserPartition
+        ? { prepareHostBrowserPartition: input.prepareHostBrowserPartition }
+        : {}),
       ...(input.registrationWaitTimeoutMs !== undefined
         ? { registrationWaitTimeoutMs: input.registrationWaitTimeoutMs }
         : {}),
@@ -167,7 +178,7 @@ function browserAutomationRequest(): BrowserAutomationExecuteRequest {
   };
 }
 
-function browserNewTabRequest(): BrowserAutomationExecuteRequest {
+function browserNewTabRequest(input?: { url?: string }): BrowserAutomationExecuteRequest {
   return {
     type: "browser.automation.execute.request",
     requestId: "req-new",
@@ -175,7 +186,7 @@ function browserNewTabRequest(): BrowserAutomationExecuteRequest {
     workspaceId: "wks_workspace_a",
     command: {
       command: "new_tab",
-      args: { url: "https://example.com" },
+      args: { url: input?.url ?? "https://example.com" },
     },
   };
 }
@@ -242,11 +253,14 @@ function currentBrowserTabs() {
   }));
 }
 
-function newTabResultFrom(payload: BrowserAutomationResponsePayload) {
+function newTabResultFrom(
+  payload: BrowserAutomationResponsePayload,
+  expectedUrl = "https://example.com",
+) {
   expect(payload).toMatchObject({
     requestId: "req-new",
     ok: true,
-    result: { command: "new_tab", workspaceId: "wks_workspace_a", url: "https://example.com" },
+    result: { command: "new_tab", workspaceId: "wks_workspace_a", url: expectedUrl },
   });
   if (!payload.ok || payload.result.command !== "new_tab") {
     throw new Error("Expected browser_new_tab success payload");
@@ -644,5 +658,75 @@ describe("mountBrowserAutomationHandler", () => {
 
     expect(browser.browser.executedRequests).toEqual([]);
     expect(browser.client.sentResponses).toEqual([]);
+  });
+
+  test("remote agent browser_new_tab prepares the host proxy partition and sets routingMode to host", async () => {
+    const browser = new BrowserAutomationHandlerHarness();
+    const preparedServers: string[] = [];
+    const sessions = useSessionStore.getState();
+    sessions.initializeSession("remote-1", null);
+    sessions.setWorkspaces("remote-1", sessions.sessions["server-1"]!.workspaces);
+    browser.mount({
+      serverId: "remote-1",
+      readHostBrowserRouting: () => ({
+        kind: "remote",
+        support: "supported",
+        target: { type: "directTcp", endpoint: "10.0.0.5:6767" },
+      }),
+      prepareHostBrowserPartition: async (serverId) => {
+        preparedServers.push(serverId);
+        return {
+          ok: true,
+          partition: "persist:paseo-browser-host-0123456789abcdef",
+          isRemoteHost: true,
+        };
+      },
+    });
+
+    browser.receive(browserNewTabRequest({ url: "http://localhost:5173" }));
+    await flushAsyncWork();
+
+    const result = newTabResultFrom(browser.client.payloadAt(0), "http://localhost:5173");
+    expect(preparedServers).toEqual(["remote-1"]);
+    expect(useBrowserStore.getState().browsersById[result.browserId]?.routingMode).toBe("host");
+    expect(browser.resident.ensuredWebviews).toEqual([
+      {
+        browserId: result.browserId,
+        workspaceId: "wks_workspace_a",
+        url: "http://localhost:5173",
+        project: { serverId: "remote-1", projectId: "project-1" },
+        profilePartition: "persist:paseo-browser-host-project-test",
+      },
+    ]);
+  });
+
+  test("remote agent browser_new_tab fails closed without creating a webview when host proxy cannot prepare", async () => {
+    const browser = new BrowserAutomationHandlerHarness();
+    browser.mount({
+      serverId: "remote-old",
+      readHostBrowserRouting: () => ({
+        kind: "remote",
+        support: "daemon_update_required",
+      }),
+      prepareHostBrowserPartition: async () => ({
+        ok: false,
+        reason: "daemon_update_required",
+        message: "Update this host daemon to browse through the host proxy.",
+      }),
+    });
+
+    browser.receive(browserNewTabRequest({ url: "http://localhost:5173" }));
+    await flushAsyncWork();
+
+    expect(browser.resident.ensuredWebviews).toEqual([]);
+    expect(browser.client.payloadAt(0)).toEqual({
+      requestId: "req-new",
+      ok: false,
+      error: {
+        code: "browser_unsupported",
+        message: "Update this host daemon to browse through the host proxy.",
+        retryable: false,
+      },
+    });
   });
 });

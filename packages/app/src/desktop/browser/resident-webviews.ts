@@ -104,6 +104,8 @@ function applyResidentHostParkingStyle(host: HTMLElement): void {
 
 function applyParkedBrowserSurfaceStyle(surface: HTMLElement): void {
   surface.setAttribute("aria-hidden", "true");
+  surface.setAttribute("inert", "");
+  surface.setAttribute("tabindex", "-1");
   surface.style.position = "fixed";
   surface.style.left = "0";
   surface.style.top = "0";
@@ -268,6 +270,8 @@ export function presentBrowserWebview(
   const surfaceBottom = Math.floor(bottom);
   const hasVisibleArea = surfaceRight > surfaceLeft && surfaceBottom > surfaceTop;
   surface.setAttribute("aria-hidden", "false");
+  surface.removeAttribute("inert");
+  surface.removeAttribute("tabindex");
   surface.style.position = "fixed";
   surface.style.left = `${surfaceLeft}px`;
   surface.style.top = `${surfaceTop}px`;
@@ -313,6 +317,10 @@ export function prepareBrowserWebview(
   registerBrowserWhenAttached(webview as BrowserWebviewElement, input, browser);
 }
 
+export function getResidentBrowserWebviewPartition(webview: HTMLElement): string | null {
+  return trimNonEmpty(webview.getAttribute("partition"));
+}
+
 export function ensureResidentBrowserWebview(input: {
   project: DesktopBrowserProject;
   profilePartition: string;
@@ -330,22 +338,27 @@ export function ensureResidentBrowserWebview(input: {
     return null;
   }
 
-  let resident = residentWebviewsByBrowserId.get(browserId) ?? null;
-  if (resident && resident.getAttribute("partition") !== input.profilePartition) {
-    removeResidentBrowserWebview(browserId);
-    resident = null;
-  }
+  const browser = getBrowserBridge(input.profileHost);
+  const desiredPartition = input.profilePartition;
+
+  const resident = residentWebviewsByBrowserId.get(browserId) ?? null;
   if (resident?.isConnected) {
-    releaseResidentBrowserWebview(browserId, resident);
-    return resident;
+    if (getResidentBrowserWebviewPartition(resident) === desiredPartition) {
+      releaseResidentBrowserWebview(browserId, resident);
+      return resident;
+    }
+    removeResidentBrowserWebview(browserId);
   }
 
   const existing = findBrowserWebview(browserId, ownerDocument);
   if (existing) {
-    if (existing.parentElement?.id === RESIDENT_BROWSER_HOST_ID) {
-      releaseResidentBrowserWebview(browserId, existing);
+    if (getResidentBrowserWebviewPartition(existing) === desiredPartition) {
+      if (existing.parentElement?.id === RESIDENT_BROWSER_HOST_ID) {
+        releaseResidentBrowserWebview(browserId, existing);
+      }
+      return existing;
     }
-    return existing;
+    existing.remove();
   }
 
   const webview = ownerDocument.createElement("webview") as BrowserWebviewElement;
@@ -355,7 +368,7 @@ export function ensureResidentBrowserWebview(input: {
     browserId,
     workspaceId: input.workspaceId,
     initialUrl: input.url,
-    profileHost: input.profileHost,
+    profileHost: browser,
   });
   releaseResidentBrowserWebview(browserId, webview);
   return webview;

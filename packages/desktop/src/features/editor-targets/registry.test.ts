@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { listAvailableEditorTargets, openEditorTarget } from "./registry.js";
+import { listAvailableEditorTargets, openEditorTarget, openInDefaultApp } from "./registry.js";
 import type {
   EditorTargetDirectoryEntry,
   EditorTarget,
   EditorTargetIcon,
   EditorTargetRuntime,
 } from "./target.js";
+import { antigravityTarget } from "./targets/antigravity.js";
 import { cursorTarget } from "./targets/cursor.js";
 import { explorerTarget, fileManagerTarget, finderTarget } from "./targets/file-manager.js";
 import { intellijIdeaTarget } from "./targets/intellij-idea.js";
@@ -317,6 +318,41 @@ describe("editor target registry", () => {
     ]);
   });
 
+  it("never mistakes the agy CLI agent or Antigravity.app for the Antigravity IDE", async () => {
+    const runtime = new FakeEditorTargets("darwin");
+    runtime.installCommand("agy");
+    runtime.installMacApplication("Antigravity");
+
+    expect(await antigravityTarget.isInstalled(runtime)).toBe(false);
+  });
+
+  it("launches Antigravity through the IDE's bundled antigravity-ide command", async () => {
+    const runtime = new FakeEditorTargets("darwin");
+    const bundled = "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide";
+    runtime.installCommand("agy");
+    runtime.installCommand(bundled, bundled);
+
+    await antigravityTarget.launch(
+      { workspacePath: "/repo", filePath: "/repo/a.ts", line: 3 },
+      runtime,
+    );
+
+    expect(runtime.launches).toEqual([
+      { command: bundled, args: ["/repo", "--goto", "/repo/a.ts:3"] },
+    ]);
+  });
+
+  it("opens the Antigravity IDE application when no launcher command resolves", async () => {
+    const runtime = new FakeEditorTargets("darwin");
+    runtime.installMacApplication("Antigravity IDE");
+
+    await antigravityTarget.launch({ workspacePath: "/repo" }, runtime);
+
+    expect(runtime.openedMacApplications).toEqual([
+      { applicationName: "Antigravity IDE", paths: ["/repo"] },
+    ]);
+  });
+
   it("detects and launches the macOS application when the command is absent", async () => {
     const runtime = new FakeEditorTargets("darwin");
     runtime.installMacApplication("Cursor");
@@ -618,5 +654,25 @@ describe("editor target registry", () => {
 
     expect(macTargets.map((target) => target.id)).toEqual(["finder"]);
     expect(windowsTargets.map((target) => target.id)).toEqual(["explorer"]);
+  });
+
+  it("hands a home-relative file to the operating system's default app", async () => {
+    const runtime = new FakeEditorTargets();
+    runtime.addPath("/home/me/Downloads/report.csv");
+
+    await openInDefaultApp("~/Downloads/report.csv", runtime);
+
+    expect(runtime.openedPaths).toEqual(["/home/me/Downloads/report.csv"]);
+    expect(runtime.revealedPaths).toEqual([]);
+  });
+
+  it("refuses to open a relative or missing path in the default app", async () => {
+    const runtime = new FakeEditorTargets();
+
+    await expect(openInDefaultApp("report.csv", runtime)).rejects.toThrow("absolute local path");
+    await expect(openInDefaultApp("/repo/missing.csv", runtime)).rejects.toThrow(
+      "Path does not exist: /repo/missing.csv",
+    );
+    expect(runtime.openedPaths).toEqual([]);
   });
 });

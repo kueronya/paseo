@@ -1,8 +1,10 @@
 import { webContents as allWebContents, type WebContents } from "electron";
 import { isProjectBrowserPartition } from "../browser-profile.js";
 import type { BrowserProject } from "../browser-project.js";
+import { isHostBrowserProxyPartition } from "../browser-proxy/partition.js";
 import {
   BROWSER_NEW_TAB_REQUEST_EVENT,
+  buildBrowserPopupWebPreferences,
   decideBrowserWindowOpenRequest,
   isAllowedBrowserWebviewUrl,
   PendingBrowserWindowOpenRequests,
@@ -11,6 +13,7 @@ import { PaseoBrowserWebviewRegistry } from "./registry.js";
 
 export {
   BROWSER_NEW_TAB_REQUEST_EVENT,
+  buildBrowserPopupWebPreferences,
   decideBrowserWindowOpenRequest,
   PendingBrowserWindowOpenRequests,
 };
@@ -38,11 +41,25 @@ interface AttachedBrowserRegistration {
 interface RegisterAttachedBrowserInput extends AttachedBrowserRegistration {
   sender: BrowserWebContentsIdentity;
   profileSession: object;
+  isAllowedSession?: (session: object) => boolean;
   findWebContents(webContentsId: number): RegisteredBrowserWebContents | null;
 }
 
-export function isPaseoBrowserWebviewAttach(input: { src?: string; partition?: string }): boolean {
-  return isAllowedBrowserWebviewUrl(input.src) && isProjectBrowserPartition(input.partition);
+export function isPaseoBrowserWebviewAttach(input: {
+  src?: string;
+  partition?: string;
+  isAllowedHostPartition?: (partition: string) => boolean;
+}): boolean {
+  if (!isAllowedBrowserWebviewUrl(input.src)) {
+    return false;
+  }
+  if (isProjectBrowserPartition(input.partition)) {
+    return true;
+  }
+  return (
+    isHostBrowserProxyPartition(input.partition) &&
+    (input.isAllowedHostPartition?.(input.partition) ?? false)
+  );
 }
 
 export function listRegisteredPaseoBrowserIds(): string[] {
@@ -64,12 +81,10 @@ export function preparePaseoBrowserWebContents(contents: RegisteredBrowserWebCon
 
 export function registerAttachedPaseoBrowser(input: RegisterAttachedBrowserInput): boolean {
   const guest = input.findWebContents(input.webContentsId);
-  if (
-    !guest ||
-    guest.isDestroyed() ||
-    guest.hostWebContents !== input.sender ||
-    guest.session !== input.profileSession
-  ) {
+  const sessionAllowed =
+    guest !== null &&
+    (guest.session === input.profileSession || (input.isAllowedSession?.(guest.session) ?? false));
+  if (!guest || guest.isDestroyed() || guest.hostWebContents !== input.sender || !sessionAllowed) {
     return false;
   }
 

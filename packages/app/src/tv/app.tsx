@@ -776,7 +776,6 @@ function TVChat({
         text: prompt.trim(),
         attachments: [],
         submission: createMessageSubmissionWriter(agent.serverId),
-        encodeImages: async () => [],
       });
       setPrompt("");
       followLatest.current = true;

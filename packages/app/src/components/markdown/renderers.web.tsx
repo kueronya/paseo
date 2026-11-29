@@ -22,6 +22,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip
 import { HighlightedCodeBlock } from "@/components/highlighted-code-block";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import type { Theme } from "@/styles/theme";
+import { useOpenLinkMenu } from "./link-menu";
 import { MermaidFence, MermaidStreamingContext } from "./fence/mermaid";
 import { isRecognizedLink, markdownLinkSource } from "./source";
 import {
@@ -78,17 +79,39 @@ function WebLink({
     !!environment.serverId &&
     !!environment.workspaceRoot &&
     !!environment.onOpenWorkspaceFile;
+  const openLinkMenu = useOpenLinkMenu();
   const handleContextMenu = useStableEvent((event: MouseEvent<HTMLAnchorElement>) => {
     const selection = event.currentTarget.ownerDocument.getSelection();
-    if (
-      !canShowFileMenu ||
-      (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true))
-    ) {
+    if (selection && !selection.isCollapsed && selection.containsNode(event.currentTarget, true)) {
       anchorProps.onContextMenu?.(event);
       return;
     }
-    const menu = openFileLinkMenu(event, configRef, { resolveTarget, target });
-    if (menu) setFileMenu(menu);
+    const fileRequest = canShowFileMenu
+      ? openFileLinkMenu(event, configRef, { resolveTarget, target })
+      : null;
+    if (openLinkMenu) {
+      if (
+        openLinkMenu(
+          {
+            url: link.url,
+            sourceType: link.sourceType,
+            lookupFile: fileRequest
+              ? async () => {
+                  const entry = await fileRequest.load();
+                  return { path: entry.target.path, kind: entry.fileKind };
+                }
+              : undefined,
+          },
+          fileRequest?.position ?? { x: event.pageX, y: event.pageY },
+        )
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
+    if (fileRequest) setFileMenu(fileRequest);
+    else anchorProps.onContextMenu?.(event);
   });
   const openMenuTarget = useStableEvent((resolvedTarget: InlinePathTarget) => {
     configRef.current.onOpenWorkspaceFile?.(resolvedTarget, "preferred");

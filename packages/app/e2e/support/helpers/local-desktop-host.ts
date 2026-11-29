@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { DesktopOpenerBridge } from "../../../src/desktop/host";
+import type { DesktopEditorBridge, DesktopOpenerBridge } from "../../../src/desktop/host";
 
 interface WindowsFileOpener {
   runExtensions: readonly string[];
@@ -12,23 +12,45 @@ interface WindowsFileOpener {
 export async function installLocalDesktopHost(
   page: Page,
   directory: string,
-  windowsOpener?: WindowsFileOpener,
+  options: { fileManager?: string | null } | WindowsFileOpener = {},
 ): Promise<void> {
   const serverId = process.env.E2E_SERVER_ID;
   if (!serverId) {
     throw new Error("E2E_SERVER_ID is not set");
   }
+  const windowsOpener = "runExecutable" in options ? options : undefined;
   if (windowsOpener)
     await page.exposeFunction("paseoE2eRunExecutable", windowsOpener.runExecutable);
   await page.addInitScript(
-    (localHost: { serverId: string; directory: string; runExtensions?: readonly string[] }) => {
+    (localHost: {
+      serverId: string;
+      directory: string;
+      fileManager: string | null;
+      runExtensions?: readonly string[];
+    }) => {
       const desktopWindow = window as typeof window & {
         paseoDesktop: unknown;
         paseoE2eRunExecutable: WindowsFileOpener["runExecutable"];
       };
       const { runExtensions } = localHost;
+      const { fileManager } = localHost;
+      const editor: DesktopEditorBridge | undefined = fileManager
+        ? {
+            listTargets: async () => [
+              {
+                id: "file-manager",
+                label: fileManager,
+                kind: "file-manager",
+                icon: { kind: "symbol", name: "folder" },
+              },
+            ],
+            openTarget: async () => undefined,
+            openDefaultApp: async () => undefined,
+          }
+        : undefined;
       desktopWindow.paseoDesktop = {
         platform: runExtensions ? "win32" : "linux",
+        editor,
         opener: runExtensions && {
           runExtensions,
           runExecutable: (input: Parameters<WindowsFileOpener["runExecutable"]>[0]) =>
@@ -55,6 +77,11 @@ export async function installLocalDesktopHost(
         webUtils: { getPathForFile: (file: File) => `${localHost.directory}/${file.name}` },
       };
     },
-    { serverId, directory, runExtensions: windowsOpener?.runExtensions },
+    {
+      serverId,
+      directory,
+      runExtensions: windowsOpener?.runExtensions,
+      fileManager: "fileManager" in options ? (options.fileManager ?? null) : null,
+    },
   );
 }

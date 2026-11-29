@@ -337,6 +337,9 @@ export const ptBR: TranslationResources = {
       searchPlaceholder: "Buscar modos...",
       selectWithValue: "Selecionar modo do agente ({{value}})",
     },
+    sheet: {
+      title: "Configurações do agente",
+    },
     hints: {
       thinking: "Modo de raciocínio",
       model: "Alterar modelo",
@@ -609,9 +612,22 @@ export const ptBR: TranslationResources = {
       copyBranchName: "Copiar nome da branch",
       copied: "Copiado",
     },
+    linkActions: {
+      openInPaseo: "Abrir no Paseo",
+      openInDefaultBrowser: "Abrir no navegador padrão",
+      copyLink: "Copiar link",
+      linkCopiedLabel: "Link",
+    },
     fileActions: {
       run: "Executar",
       runFailed: "Falha ao executar o arquivo",
+      revealInFiles: "Mostrar em Arquivos",
+      openInDefaultApp: "Abrir no app padrão",
+      pathCopiedLabel: "Caminho",
+      relativePathCopiedLabel: "Caminho relativo",
+      openInDefaultAppFailed: "Não foi possível abrir o arquivo no app padrão",
+      outsideWorkspace: "Este arquivo está fora do workspace",
+      notFoundInFiles: "Arquivo não encontrado em Arquivos",
       openFile: "Abrir arquivo",
       showInFiles: "Mostrar em Arquivos",
       openIn: "Abrir no {{target}}",
@@ -645,6 +661,12 @@ export const ptBR: TranslationResources = {
       },
     },
     fileExplorer: {
+      filter: {
+        placeholder: "Buscar arquivos",
+        clear: "Limpar busca",
+        loading: "Buscando arquivos...",
+        empty: "Nenhum arquivo correspondente",
+      },
       sort: {
         name: "Nome",
         modified: "Modificado",
@@ -769,6 +791,24 @@ export const ptBR: TranslationResources = {
         invalidUrl: "URL de navegador inválida",
         unsupportedProtocol: "URL de navegador sem suporte bloqueada: {{protocol}}",
       },
+      routing: {
+        tooltipHost: "Navegando por {{hostName}}. Clique para navegar localmente.",
+        tooltipLocal: "Navegando localmente. Clique para navegar por {{hostName}}.",
+        switchToLocal: "Alternar roteamento do navegador de {{hostName}} para Local",
+        switchToHost: "Alternar roteamento do navegador de Local para {{hostName}}",
+      },
+      proxy: {
+        connecting: "Conectando a {{hostName}}...",
+        reconnecting: "Reconectando a {{hostName}}...",
+        updateTitle: "Atualize {{hostName}} para navegar por este host",
+        updateDescription: "Este host ainda não oferece suporte ao proxy do navegador.",
+        routedTitle: "O proxy do navegador não está disponível para hosts roteados",
+        routedDescription: "Conecte-se diretamente a este host ou navegue localmente.",
+        offlineTitle: "{{hostName}} está offline",
+        offlineDescription: "Aguarde o host reconectar ou navegue localmente.",
+        errorTitle: "Não foi possível conectar o proxy do navegador",
+        browseLocally: "Navegar localmente",
+      },
     },
     terminal: {
       hostDisconnected: "Host não está conectado",
@@ -854,7 +894,6 @@ export const ptBR: TranslationResources = {
         agentIdCopiedLabel: "ID do agente",
         terminalIdCopiedLabel: "ID do terminal",
         resumeCommandCopiedLabel: "comando de retomada",
-        filePathCopiedLabel: "Caminho do arquivo",
         resumeIdUnavailable: "ID de retomada indisponível",
         resumeCommandUnavailable: "Comando de retomada indisponível",
         reloadingAgent: "Recarregando agente...",
@@ -2028,6 +2067,12 @@ export const ptBR: TranslationResources = {
     searchAllPlaceholder: "Buscar em todos os modelos...",
     searchPlaceholder: "Buscar modelos...",
     openProviderSettings: "Abrir configurações de {{provider}}",
+    searchModelsAndProfilesPlaceholder: "Buscar modelos e perfis...",
+    shownOfTotal: "{{shown}} de {{total}} exibidos",
+    olderModels: "Modelos anteriores ({{count}})",
+    allModels: "Todos os modelos ({{count}})",
+    olderTag: "Anterior",
+    allModelsTag: "Todos os modelos",
   },
   providerCatalog: {
     title: "Adicionar provedor",
@@ -2702,7 +2747,7 @@ export const ptBR: TranslationResources = {
     metadataGeneration: {
       title: "Geração de metadados",
       description:
-        "Escolha o modelo usado pelo Paseo para títulos de espaços de trabalho, nomes de branches, mensagens de commit e rascunhos de pull request",
+        "Escolha o modelo e as instruções usados pelo Paseo para títulos de espaços de trabalho, nomes de branches, mensagens de commit e rascunhos de pull request",
       selection: "Seleção de modelo",
       automatic: "Automática",
       preferred: "Manual",
@@ -2710,6 +2755,10 @@ export const ptBR: TranslationResources = {
       preferredHint: "Escolha o modelo que o Paseo usa",
       model: "Modelo",
       modelHint: "Somente este modelo é usado. Se ele falhar, o Paseo não tenta outro modelo",
+      instructions: "Instruções",
+      instructionsHint: "Aplicadas a todos os metadados gerados neste host",
+      instructionsPlaceholder:
+        "Exemplo: Escreva em português. Mantenha o estilo coerente entre títulos e commits. Não use travessões.",
       docs: "Documentação",
       saveError: "Não foi possível atualizar a geração de metadados",
     },
@@ -3362,6 +3411,8 @@ export const ptBR: TranslationResources = {
       },
       agentProfiles: {
         sectionTitle: "Perfis de agente",
+        sectionDescription:
+          "Salve configurações de agente para escolher rapidamente e para outros agentes usarem ao delegar trabalho",
         unavailable: "Conecte-se a este host para gerenciar perfis de agente",
         unsupported: "Este host executa um daemon que ainda não é compatível com perfis de agente",
         emptyState:
@@ -3386,6 +3437,9 @@ export const ptBR: TranslationResources = {
         featuresLabel: "Recursos",
         featureCount: "{{count}} recursos",
         featureCountOne: "{{count}} recurso",
+        systemPromptLabel: "Prompt do sistema",
+        systemPromptPlaceholder: "Foque em layout, acessibilidade e tokens de design.",
+        systemPromptHint: "Aplica-se apenas a novos agentes",
         notesLabel: "Quando usar",
         notesPlaceholder: "Use para trabalho de UI — componentes, layout e tokens de design.",
         notesHint: "Ajuda os agentes a escolher este perfil ao iniciar outro agente.",
@@ -3560,6 +3614,14 @@ export const ptBR: TranslationResources = {
         retrying: "Tentando novamente...",
         noSearchMatches: "Nenhum modelo corresponde à sua busca",
         noneDetected: "Nenhum modelo detectado",
+        shownInfo:
+          "Os modelos marcados aparecem primeiro nos seletores. A busca ainda encontra o restante.",
+        shownCount: "Exibidos ({{count}})",
+        allShown: "Todos os modelos exibidos",
+        resetShown: "Redefinir",
+        resetShownLabel: "Exibir todos os modelos nos seletores",
+        shownReset: "Exibindo todos os modelos",
+        failedToSaveShown: "Não foi possível salvar os modelos exibidos",
         noCustom: "Nenhum modelo personalizado",
         title: "Modelos",
         custom: "Modelos personalizados",

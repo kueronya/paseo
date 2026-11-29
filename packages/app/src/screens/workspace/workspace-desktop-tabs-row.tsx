@@ -20,6 +20,7 @@ import React, {
 } from "react";
 import { Pressable, Text, View, type LayoutChangeEvent, type ScrollView } from "react-native";
 import { useFilePanelOpenWithMenu } from "@/file-panels";
+import { useFileTabMenu } from "@/screens/workspace/use-file-tab-menu";
 import {
   CopyX,
   ArrowLeftToLine,
@@ -110,13 +111,6 @@ import { useSessionStore } from "@/stores/session-store";
 import { useWindowMoveMenu } from "@/desktop/workspace-windows/menu";
 import type { WorkspaceTabColor } from "@/workspace-tabs/colors";
 import { WorkspaceTabColorDecoration } from "@/workspace-tabs/color-decoration";
-import { useWorkspaceDirectory } from "@/stores/session-store-hooks";
-import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
-import { useToast } from "@/contexts/toast-context";
-import {
-  useWorkspaceFileRun,
-  type GetWorkspaceFileRunAction,
-} from "@/workspace/use-workspace-file-run";
 
 const DROPDOWN_WIDTH = 220;
 const DEFAULT_INLINE_ADD_BUTTON_RESERVED_WIDTH = 36;
@@ -586,7 +580,6 @@ export interface WorkspaceDesktopTabsRowProps {
   onCopyResumeCommand: (agentId: string) => Promise<void> | void;
   onCopyAgentId: (agentId: string) => Promise<void> | void;
   onCopyTerminalId: (terminalId: string) => Promise<void> | void;
-  onCopyFilePath: (path: string) => Promise<void> | void;
   onReloadAgent: (agentId: string) => Promise<void> | void;
   onRenameTab: (tab: WorkspaceTabDescriptor) => void;
   onCloseTabsToLeft: (tabId: string) => Promise<void> | void;
@@ -818,6 +811,12 @@ function TabChip({
     { serverId, workspaceId, tabId: tab.tabId },
     contextMenuTestId,
   );
+  const fileMenu = useFileTabMenu({
+    serverId,
+    workspaceId,
+    tab,
+    testIDBase: contextMenuTestId,
+  });
   const middleClickRef = useMiddleClickClose(
     useCallback(() => void onCloseTab(tab.tabId), [onCloseTab, tab.tabId]),
   );
@@ -1010,6 +1009,9 @@ function TabChip({
           {windowMenu.trigger}
           {menuEntries.map((entry) => {
             if (entry.kind === "separator") return <ContextMenuSeparator key={entry.key} />;
+            if (entry.kind === "file-actions") {
+              return <Fragment key={entry.key}>{fileMenu}</Fragment>;
+            }
             if (entry.kind === "file-panel-open-with") {
               return <Fragment key={entry.key}>{openWith.trigger}</Fragment>;
             }
@@ -1136,7 +1138,6 @@ function ResolvedWorkspaceDesktopTabsRow({
   onCopyResumeCommand,
   onCopyAgentId,
   onCopyTerminalId,
-  onCopyFilePath,
   onReloadAgent,
   onRenameTab,
   onCloseTabsToLeft,
@@ -1159,14 +1160,6 @@ function ResolvedWorkspaceDesktopTabsRow({
   const { t } = useTranslation();
   const { settings } = useAppSettings();
   const { sidebarTabTypes } = settings;
-  const toast = useToast();
-  const workspaceRoot = useWorkspaceDirectory(normalizedServerId, normalizedWorkspaceId) ?? "";
-  const isLocalDaemon = useIsLocalDaemon(normalizedServerId);
-  const { getRunFileAction } = useWorkspaceFileRun({
-    isLocalExecution: isLocalDaemon,
-    workspaceRoot,
-    onError: toast.error,
-  });
   const isCompact = useIsCompactFormFactor();
   const sidebarOpen = usePanelStore(
     (state) => state.desktop.agentListOpen && !state.desktop.focusModeEnabled,
@@ -1243,8 +1236,6 @@ function ResolvedWorkspaceDesktopTabsRow({
       copyResumeCommand: t("workspace.tabs.menu.copyResumeCommand"),
       copyAgentId: t("workspace.tabs.menu.copyAgentId"),
       copyTerminalId: t("workspace.tabs.menu.copyTerminalId"),
-      copyFilePath: t("workspace.tabs.menu.copyFilePath"),
-      runFile: t("workspace.fileActions.run"),
       rename: t("workspace.tabs.menu.rename"),
       closeAbove: t("workspace.tabs.menu.closeAbove"),
       closeBelow: t("workspace.tabs.menu.closeBelow"),
@@ -1428,8 +1419,6 @@ function ResolvedWorkspaceDesktopTabsRow({
           onCopyResumeCommand={onCopyResumeCommand}
           onCopyAgentId={onCopyAgentId}
           onCopyTerminalId={onCopyTerminalId}
-          onCopyFilePath={onCopyFilePath}
-          getRunFileAction={getRunFileAction}
           onReloadAgent={onReloadAgent}
           onRenameTab={onRenameTab}
           onCloseTabsToLeft={onCloseTabsToLeft}
@@ -1451,7 +1440,6 @@ function ResolvedWorkspaceDesktopTabsRow({
     },
     [
       activeDragTabId,
-      getRunFileAction,
       isFocused,
       layout.closeButtonPolicy,
       layout.items,
@@ -1463,7 +1451,6 @@ function ResolvedWorkspaceDesktopTabsRow({
       onCloseTabsToRight,
       onCopyAgentId,
       onCopyTerminalId,
-      onCopyFilePath,
       onCopyResumeCommand,
       onNavigateTab,
       onReloadAgent,
@@ -1596,8 +1583,6 @@ function ResolvedDesktopTabChip({
   onCopyResumeCommand,
   onCopyAgentId,
   onCopyTerminalId,
-  onCopyFilePath,
-  getRunFileAction,
   onReloadAgent,
   onRenameTab,
   onCloseTabsToLeft,
@@ -1626,8 +1611,6 @@ function ResolvedDesktopTabChip({
   onCopyResumeCommand: (agentId: string) => Promise<void> | void;
   onCopyAgentId: (agentId: string) => Promise<void> | void;
   onCopyTerminalId: (terminalId: string) => Promise<void> | void;
-  onCopyFilePath: (path: string) => Promise<void> | void;
-  getRunFileAction: GetWorkspaceFileRunAction;
   onReloadAgent: (agentId: string) => Promise<void> | void;
   onRenameTab: (tab: WorkspaceTabDescriptor) => void;
   onCloseTabsToLeft: (tabId: string) => Promise<void> | void;
@@ -1658,8 +1641,6 @@ function ResolvedDesktopTabChip({
         onCopyResumeCommand,
         onCopyAgentId,
         onCopyTerminalId,
-        onCopyFilePath,
-        getRunFileAction,
         onReloadAgent,
         onRenameTab,
         onCloseTab,
@@ -1669,7 +1650,6 @@ function ResolvedDesktopTabChip({
         labels,
       }),
     [
-      getRunFileAction,
       index,
       item.tab,
       reviewActions,
@@ -1679,7 +1659,6 @@ function ResolvedDesktopTabChip({
       onCloseTabsToRight,
       onCopyAgentId,
       onCopyTerminalId,
-      onCopyFilePath,
       onCopyResumeCommand,
       labels,
       onReloadAgent,
