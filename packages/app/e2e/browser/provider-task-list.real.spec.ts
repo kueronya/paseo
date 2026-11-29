@@ -178,8 +178,15 @@ async function closeBackgroundWork(page: Page, compact: boolean): Promise<void> 
   await expect(panel).toBeHidden();
 }
 
-async function expectBackgroundAgentRunning(page: Page): Promise<void> {
-  await expect(page.getByTestId("workspace-status-indicator-running").first()).toBeVisible();
+async function expectFinishedAgentWithBackgroundWork({
+  page,
+  workspaceId,
+}: AgentHandle): Promise<void> {
+  await expectBackgroundPill(page);
+  const row = page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspaceId}`);
+  await expect(
+    row.getByTestId(/^workspace-status-indicator-(attention|needs_follow_up|done)$/),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop agent", exact: true })).toHaveCount(0);
 }
 
@@ -220,13 +227,6 @@ async function startBackgroundWorkWithoutOpeningPane(workspace: SeededWorkspace)
   expect(result.status).toBe("idle");
 }
 
-async function expectWorkspaceRunning(page: Page, workspaceId: string): Promise<void> {
-  const row = page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspaceId}`);
-  await expect(row.getByTestId("workspace-status-indicator-running")).toBeVisible({
-    timeout: 30_000,
-  });
-}
-
 test("Claude keeps background work visible while accepting another turn", async ({ page }) => {
   test.setTimeout(300_000);
   const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), "paseo-background-work-")));
@@ -237,7 +237,7 @@ test("Claude keeps background work visible while accepting another turn", async 
       handle,
       "Use Bash with run_in_background to run exactly sleep 120. Do not wait for it. Reply SPAWNED immediately.",
     );
-    await expectBackgroundAgentRunning(page);
+    await expectFinishedAgentWithBackgroundWork(handle);
     await openBackgroundWork(page, false);
     await page.screenshot({
       path: path.resolve("../../.artifacts/phase1-claude-background.png"),
@@ -304,16 +304,19 @@ test("Claude background work opens in a compact sheet", async ({ page }) => {
   }
 });
 
-test("background work updates the sidebar before the agent is opened", async ({ page }) => {
+test("a finished workspace awaits review while its unopened agent has a background shell", async ({
+  page,
+}) => {
   test.setTimeout(300_000);
   const workspace = await seedWorkspace({ repoPrefix: "background-unopened-" });
   try {
     await gotoAppShell(page);
-    await expect(
-      page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspace.workspaceId}`),
-    ).toBeVisible();
+    const row = page.getByTestId(`sidebar-workspace-row-${getServerId()}:${workspace.workspaceId}`);
+    await expect(row).toBeVisible();
     await startBackgroundWorkWithoutOpeningPane(workspace);
-    await expectWorkspaceRunning(page, workspace.workspaceId);
+    await expect(row.getByTestId("workspace-status-indicator-attention")).toBeVisible({
+      timeout: 30_000,
+    });
   } finally {
     await workspace.cleanup();
   }
@@ -335,7 +338,7 @@ test("Codex keeps a live command visible after its turn", async ({ page }) => {
       handle,
       "Use exec_command to run sleep 120 with yield_time_ms 1000. Do not wait for or stop it. Reply SPAWNED immediately.",
     );
-    await expectBackgroundAgentRunning(page);
+    await expectFinishedAgentWithBackgroundWork(handle);
     await openBackgroundWork(page, false);
     await page.screenshot({
       path: path.resolve("../../.artifacts/phase2-codex-background.png"),
@@ -366,7 +369,7 @@ test("OpenCode keeps a live command visible after its turn", async ({ page }) =>
       handle,
       "Use the shell tool with background true to run sleep 120. Do not wait or stop it. Reply SPAWNED immediately.",
     );
-    await expectBackgroundAgentRunning(page);
+    await expectFinishedAgentWithBackgroundWork(handle);
     await openBackgroundWork(page, false);
     await page.screenshot({
       path: path.resolve("../../.artifacts/phase2-opencode-background.png"),
@@ -519,12 +522,7 @@ test("Claude shows monitor description and command in the wide track", async ({ 
       handle,
       'Use Monitor with command `sleep 150`, timeout_ms 150000, persistent false, description "Watch the build". Do not wait; reply SPAWNED. Do not use other tools.',
     );
-    await expectBackgroundAgentRunning(page);
-    const workspaceRow = page.getByTestId(
-      `sidebar-workspace-row-${getServerId()}:${handle.workspaceId}`,
-    );
-    await workspaceRow.scrollIntoViewIfNeeded();
-    await expect(workspaceRow.getByTestId("workspace-status-indicator-running")).toBeVisible();
+    await expectFinishedAgentWithBackgroundWork(handle);
     const panel = await openBackgroundInventory(page, {
       compact: false,
       count: 1,

@@ -155,7 +155,9 @@ export class AgentBackgroundWorkStore {
     if (!items && !daemonItems) return undefined;
 
     const count = (items?.length ?? 0) + (daemonItems?.size ?? 0);
-    let runningCount = items?.length ?? 0;
+    // Provider inventory can outlive a turn indefinitely (e.g. a database or file watcher).
+    // The provider reports a new turn separately if one of these tasks wakes the agent.
+    let runningCount = 0;
     for (const work of daemonItems?.values() ?? []) {
       if (work.countsAsRunning) runningCount++;
     }

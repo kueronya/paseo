@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { deriveAgentStateBucket } from "@getpaseo/protocol/agent-state-bucket";
 
 import { AgentBackgroundWorkStore } from "./index.js";
 
@@ -6,6 +7,27 @@ const T0 = "2026-10-06T10:00:00.000Z";
 const T1 = "2026-10-06T10:05:00.000Z";
 
 describe("AgentBackgroundWorkStore", () => {
+  test("a shell that outlives its turn stays manageable while the agent awaits follow-up", () => {
+    const store = new AgentBackgroundWorkStore();
+    store.apply("agent", [
+      { id: "db", kind: "shell", command: "postgres", description: null, canStop: true },
+    ]);
+
+    const backgroundWork = store.summary("agent");
+    expect(
+      deriveAgentStateBucket({
+        status: "idle",
+        requiresAttention: true,
+        attentionReason: "finished",
+        backgroundWork,
+      }),
+    ).toBe("attention");
+    expect(deriveAgentStateBucket({ status: "idle", backgroundWork })).toBe("done");
+    expect(deriveAgentStateBucket({ status: "running", backgroundWork })).toBe("running");
+    const [item] = store.list("agent");
+    expect(store.authorizeProviderStop("agent", item.id, item.stopToken!)).toBe("db");
+  });
+
   test("stamps new items and keeps their start time across replacements", () => {
     const store = new AgentBackgroundWorkStore();
 

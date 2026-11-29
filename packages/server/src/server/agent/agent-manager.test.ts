@@ -16201,7 +16201,7 @@ test("folds provider background work and clears it when the agent closes", async
     items: [expect.objectContaining({ id: "bash-1" })],
   });
   expect(manager.getAgent(snapshot.id)?.lifecycle).toBe("idle");
-  expect(manager.getAgentBackgroundWorkSummary(snapshot.id)).toEqual({ count: 1 });
+  expect(manager.getAgentBackgroundWorkSummary(snapshot.id)).toEqual({ count: 1, runningCount: 0 });
   expect(
     events.some((event) => event.type === "agent_stream" && event.event.type === "background_work"),
   ).toBe(false);
@@ -16389,7 +16389,7 @@ test("lists and stops heartbeat background work across provider session closure"
     await vi.waitFor(() =>
       expect(manager.getAgentBackgroundWorkSummary(agent.id)).toEqual({
         count: 2,
-        runningCount: 1,
+        runningCount: 0,
       }),
     );
     const providerItem = manager
