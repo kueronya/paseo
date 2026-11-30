@@ -20,6 +20,7 @@ import { createTestPaseoDaemon } from "./test-utils/paseo-daemon.js";
 import { withTimeout } from "../utils/promise-timeout.js";
 import {
   SessionInboundMessageSchema,
+  type FileUploadRequest,
   type SessionInboundMessage,
   type SessionOutboundMessage,
   type WSOutboundMessage,
@@ -96,25 +97,31 @@ class SubscriptionPeer {
     );
   }
 
-  upload(requestId: string, text: string, fileName: string): void {
+  beginUpload(file: Pick<FileUploadRequest, "requestId" | "fileName" | "mimeType" | "size">): void {
+    const { requestId, fileName, mimeType, size } = file;
+    const modifiedAt = "2026-09-09T00:00:00Z";
+    this.send({ type: "file.upload.request", ...file, modifiedAt });
     this.socket.send(
       encodeFileTransferFrame({
         opcode: FileTransferOpcode.FileBegin,
         requestId,
         metadata: {
-          mime: "text/plain",
-          size: new TextEncoder().encode(text).byteLength,
+          mime: mimeType,
+          size,
           encoding: "binary",
-          modifiedAt: "2026-09-09T00:00:00Z",
+          modifiedAt,
           fileName,
         },
       }),
     );
+  }
+
+  finishUpload(requestId: string, payload: Uint8Array): void {
     this.socket.send(
       encodeFileTransferFrame({
         opcode: FileTransferOpcode.FileChunk,
         requestId,
-        payload: new TextEncoder().encode(text),
+        payload,
       }),
     );
     this.socket.send(encodeFileTransferFrame({ opcode: FileTransferOpcode.FileEnd, requestId }));
@@ -1147,26 +1154,28 @@ test("upload operations with identical request IDs belong to their source socket
     peers.push(b);
     const idle = await SubscriptionPeer.connect(daemon.port, "upload-shared-session");
     peers.push(idle);
-    a.send({
-      type: "file.upload.request",
+    const image = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNQLDmvWHKeAUIBACRGBZGflvkuAAAAAElFTkSuQmCC",
+      "base64",
+    );
+    const text = Buffer.from("bravo");
+    a.beginUpload({
       requestId: "same-upload",
-      fileName: "a.txt",
-      mimeType: "text/plain",
-      size: 5,
-      modifiedAt: "2026-09-09T00:00:00Z",
+      fileName: "a.png",
+      mimeType: "image/png",
+      size: image.length,
     });
-    b.send({
-      type: "file.upload.request",
+    b.beginUpload({
       requestId: "same-upload",
       fileName: "b.txt",
       mimeType: "text/plain",
-      size: 5,
-      modifiedAt: "2026-09-09T00:00:00Z",
+      size: text.length,
     });
+    // Both requests and their file-begin frames arrive before either socket sends its bytes.
     await a.request({ type: "ping", requestId: "a-upload-begun", clientSentAt: 1 });
     await b.request({ type: "ping", requestId: "b-upload-begun", clientSentAt: 1 });
-    a.upload("same-upload", "alpha", "a.txt");
-    b.upload("same-upload", "bravo", "b.txt");
+    a.finishUpload("same-upload", image);
+    b.finishUpload("same-upload", text);
     const uploads = (peer: SubscriptionPeer) =>
       peer.frames.flatMap((frame) =>
         frame.type === "session" && frame.message.type === "file.upload.response"
@@ -1178,7 +1187,7 @@ test("upload operations with identical request IDs belong to their source socket
       .toEqual([
         expect.objectContaining({
           error: null,
-          file: expect.objectContaining({ fileName: "a.txt" }),
+          file: expect.objectContaining({ fileName: "a.png", mimeType: "image/png" }),
         }),
       ]);
     await expect
@@ -1190,6 +1199,8 @@ test("upload operations with identical request IDs belong to their source socket
         }),
       ]);
     expect(uploads(a)[0]?.file?.id).not.toBe(uploads(b)[0]?.file?.id);
+    expect(await readFile(uploads(a)[0]!.file!.path)).toEqual(image);
+    expect(await readFile(uploads(b)[0]!.file!.path)).toEqual(text);
     expect(uploads(idle)).toEqual([]);
   } finally {
     peers.forEach((peer) => peer.close());

@@ -1955,6 +1955,9 @@ export async function createPaseoDaemon(
               workspaceLabelService,
               workspaceArchiveOperations,
             );
+            // Restore queued prompts before the first session can read an agent snapshot.
+            // Waiting during request dispatch lets binary upload frames overtake registration.
+            await wsServer.waitForPromptQueueRestore();
             pluginRuntime.bindPaseoSessionHost(wsServer);
             await pluginRuntime.start();
             providerSnapshotManager.settlePluginProviders();
