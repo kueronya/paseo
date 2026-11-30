@@ -1284,23 +1284,30 @@ function ComposerContentImpl({
   const { settings: appSettings } = useAppSettings();
 
   const agentState = useSessionStore(useShallow(buildAgentStateSelector(serverId, agentId)));
-  const { goal, canControlGoal, goalAgentProvider, agentOptionControls, agentOptions } =
-    useSessionStore(
-      useShallow((state) => {
-        const session = state.sessions[serverId];
-        const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
-        return {
-          goal: agent?.goal ?? null,
-          goalAgentProvider: agent?.provider ?? null,
-          agentOptionControls: agent?.controls,
-          agentOptions: agent?.options,
-          canControlGoal:
-            // COMPAT(agentGoals): added in v0.17.2, remove after 2027-05-23 once the daemon floor supports agentGoals.
-            session?.serverInfo?.features?.agentGoals === true &&
-            agent?.capabilities?.supportsGoalControl === true,
-        };
-      }),
-    );
+  const {
+    goal,
+    canControlGoal,
+    supportsGoalAttachments,
+    goalAgentProvider,
+    agentOptionControls,
+    agentOptions,
+  } = useSessionStore(
+    useShallow((state) => {
+      const session = state.sessions[serverId];
+      const agent = session?.agents.get(agentId) ?? session?.agentDetails.get(agentId);
+      return {
+        goal: agent?.goal ?? null,
+        supportsGoalAttachments: session?.serverInfo?.features?.agentGoalAttachments === true,
+        goalAgentProvider: agent?.provider ?? null,
+        agentOptionControls: agent?.controls,
+        agentOptions: agent?.options,
+        canControlGoal:
+          // COMPAT(agentGoals): added in v0.17.2, remove after 2027-05-23 once the daemon floor supports agentGoals.
+          session?.serverInfo?.features?.agentGoals === true &&
+          agent?.capabilities?.supportsGoalControl === true,
+      };
+    }),
+  );
   const { isActiveComposer } = useComposerKeyboardScope();
   const [isGoalEditorOpen, setIsGoalEditorOpen] = useState(false);
   const openGoalEditor = useCallback(() => setIsGoalEditorOpen(true), []);
@@ -1496,12 +1503,13 @@ function ComposerContentImpl({
   const goalSubmission = useMutation({
     mutationFn: async (submission: {
       objective: string;
+      attachments: ComposerAttachment[];
       target: string;
       session: ComposerEditingSession;
       clear: typeof clearDraft;
     }) => {
-      if (onSubmitMessage) {
-        await onSubmitMessage({ text: `/goal ${submission.objective}`, attachments: [], cwd });
+      if (onSubmitMessage || submission.attachments.length > 0) {
+        await submitMessage(`/goal ${submission.objective}`, submission.attachments);
         return;
       }
       if (!client) throw new Error(t("workspace.terminal.hostDisconnected"));
@@ -1509,6 +1517,7 @@ function ComposerContentImpl({
     },
     onSuccess: (_data, submission) => {
       submission.clear("sent");
+      clearSentAttachments(submission.attachments);
       submission.session.setMode(null);
       if (submission.target === goalTarget) replaceUserInput("");
     },
@@ -1953,12 +1962,19 @@ function ComposerContentImpl({
       if (isGoalInput) {
         const objective = payload.text.trim();
         if (!objective || isGoalSubmitting) return;
-        if (selectedAttachments.length > 0) {
-          setSendError(t("agentGoals.textOnly"));
+        // COMPAT(agentGoalAttachments): added in the v0.17.5 fork, remove after 2027-05-30 once supported hosts handle structured goal commands.
+        if (selectedAttachments.length > 0 && !supportsGoalAttachments) {
+          setSendError(t("agentGoals.updateHostForAttachments"));
           return;
         }
         setSendError(null);
-        submitGoal({ objective, target: goalTarget, session: editingSession, clear: clearDraft });
+        submitGoal({
+          objective,
+          attachments: selectedAttachments,
+          target: goalTarget,
+          session: editingSession,
+          clear: clearDraft,
+        });
         return;
       }
       const outgoingAttachments = buildOutgoingAttachments(attachments);
@@ -1991,6 +2007,7 @@ function ComposerContentImpl({
       isGoalInput,
       isGoalSubmitting,
       selectedAttachments,
+      supportsGoalAttachments,
       submitGoal,
       goalTarget,
       editingSession,

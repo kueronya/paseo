@@ -53,7 +53,7 @@ export const ar: TranslationResources = {
     commandDescription: "عيّن هدفًا لمواصلة السعي لتحقيقه",
     placeholder: "صف هدفك والنتائج المطلوب تحقيقها",
     cancelEntry: "مسح الهدف",
-    textOnly: "تدعم الأهداف النص فقط. أزل المرفقات قبل تعيين هدف.",
+    updateHostForAttachments: "حدّث المضيف لاستخدام المرفقات مع الأهداف.",
     pursuing: "جارٍ السعي لتحقيق الهدف",
     title: "الهدف",
     set: "تعيين هدف",

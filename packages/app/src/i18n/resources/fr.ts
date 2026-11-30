@@ -55,8 +55,7 @@ export const fr: TranslationResources = {
     commandDescription: "Définir un objectif à poursuivre",
     placeholder: "Décrivez votre objectif et les résultats à atteindre",
     cancelEntry: "Effacer l’objectif",
-    textOnly:
-      "Les objectifs acceptent uniquement du texte. Retirez les pièces jointes avant de définir un objectif.",
+    updateHostForAttachments: "Mettez à jour l’hôte pour joindre des fichiers aux objectifs.",
     pursuing: "Objectif en cours",
     title: "Objectif",
     set: "Définir un objectif",

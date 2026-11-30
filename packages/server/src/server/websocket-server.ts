@@ -1329,6 +1329,10 @@ export class VoiceAssistantWebSocketServer {
     this.connectionLifecycle = "stopping";
   }
 
+  public waitForPromptQueueRestore(): Promise<void> {
+    return this.promptQueue.ready;
+  }
+
   public beginAcceptingConnections(): void {
     if (this.connectionLifecycle === "starting") {
       this.connectionLifecycle = "accepting";
@@ -2372,6 +2376,7 @@ export class VoiceAssistantWebSocketServer {
         agentDetach: true,
         agentGoals: true,
         agentBackgroundTasks: true,
+        agentGoalAttachments: true,
         // COMPAT(agentThinkingUpdate): added in v0.2.4, remove gate after 2027-01-28.
         agentThinkingUpdate: true,
         // COMPAT(daemonDiagnostics): added in v0.1.100, remove gate after 2026-12-25 once daemon floor >= v0.1.100.
@@ -3020,7 +3025,6 @@ export class VoiceAssistantWebSocketServer {
     activeConnection: SessionConnection,
     message: Extract<WSInboundMessage, { type: "session" }>,
   ): Promise<void> {
-    await this.promptQueue.ready;
     const link = this.hostLink(ws, activeConnection);
     if (link.handles(message.message)) {
       await activeConnection.session.delivery.request(ws, message.message, () =>

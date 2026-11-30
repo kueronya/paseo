@@ -8,8 +8,13 @@ import {
   forkMostRecentAssistantTurnToNewTab,
   forkMostRecentAssistantTurnToNewWorkspace,
   observeForkAttachment,
+  openMostRecentAssistantForkMenu,
 } from "../support/helpers/assistant-fork";
-import { expectComposerVisible, submitMessage } from "../support/helpers/composer";
+import {
+  expectComposerVisible,
+  submitMessage,
+  submitMessageWithButton,
+} from "../support/helpers/composer";
 import { getE2EDaemonPort } from "../support/helpers/daemon-port";
 import {
   openAgentRoute,
@@ -90,7 +95,7 @@ test.describe("Assistant fork menu", () => {
     await expectLiveAssistantText(page, visibleAfterFork);
   });
 
-  test("focuses a forked assistant turn in a new workspace draft tab", async ({
+  test("focuses a forked assistant turn in a new draft tab and submits its history with a goal", async ({
     page,
     seedForkWorkspace,
   }) => {
@@ -113,7 +118,8 @@ test.describe("Assistant fork menu", () => {
     const agentTab = page.getByTestId(`workspace-tab-agent_${session.agentId}`);
     await expect(agentTab).toHaveAttribute("aria-selected", "true");
 
-    await forkMostRecentAssistantTurnToNewTab(page);
+    await openMostRecentAssistantForkMenu(page);
+    await page.getByRole("menuitem", { name: "Fork in a new tab" }).press("Enter");
 
     const selectedTab = page
       .getByTestId("workspace-tabs-row")
@@ -124,6 +130,13 @@ test.describe("Assistant fork menu", () => {
     });
     await expect(agentTab).toHaveAttribute("aria-selected", "false");
     await expectChatHistoryAttachment(page);
+
+    await submitMessageWithButton(page, "/goal");
+    await expect(page.getByTestId("composer-goal-mode")).toBeVisible();
+    const objective = "Continue the work from the attached chat history";
+    await submitMessage(page, objective);
+    const goalMessage = page.getByTestId("user-message").filter({ hasText: `/goal ${objective}` });
+    await expect(goalMessage).toContainText("Chat history");
   });
 
   test("keeps the fork attachment after submitting an existing-workspace draft tab", async ({

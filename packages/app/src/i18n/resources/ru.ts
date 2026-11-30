@@ -53,7 +53,7 @@ export const ru: TranslationResources = {
     commandDescription: "Задать цель для дальнейшей работы",
     placeholder: "Опишите цель и результаты, которых нужно достичь",
     cancelEntry: "Сбросить цель",
-    textOnly: "Цели поддерживают только текст. Удалите вложения перед заданием цели.",
+    updateHostForAttachments: "Обновите хост, чтобы прикреплять файлы к целям.",
     pursuing: "Выполнение цели",
     title: "Цель",
     set: "Задать цель",

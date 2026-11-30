@@ -53,8 +53,7 @@ export const es: TranslationResources = {
     commandDescription: "Establece un objetivo para seguir trabajando en él",
     placeholder: "Describe tu objetivo y los resultados que quieres lograr",
     cancelEntry: "Borrar objetivo",
-    textOnly:
-      "Los objetivos solo admiten texto. Elimina los archivos adjuntos antes de establecer un objetivo.",
+    updateHostForAttachments: "Actualiza el host para usar archivos adjuntos con los objetivos.",
     pursuing: "Persiguiendo el objetivo",
     title: "Objetivo",
     set: "Establecer objetivo",

@@ -7,6 +7,7 @@ import {
 import { randomUUID } from "node:crypto";
 import type { UploadedImage } from "@getpaseo/protocol/agent-types";
 import type { AgentPromptInput, AgentPromptContentBlock } from "../agent-sdk-types.js";
+import { findUserPromptBlock } from "../prompt-attachments.js";
 import { envelopeMessage, prepareAgentMessage, type AgentPromptSource } from "./envelope.js";
 import { describeAgentMessage, type AgentMessageBehavior } from "./guidance.js";
 
@@ -160,10 +161,8 @@ const isOfferable = (message: Admitted): boolean =>
  * second slash in it. A path such as `/tmp/build.log` is plain text.
  */
 function isCommand(prompt: AgentPromptInput): boolean {
-  const first = typeof prompt === "string" ? prompt : prompt[0];
-  if (typeof first !== "string" && first?.type !== "text") return false;
-  const text = typeof first === "string" ? first : first.text;
-  return /^\/[^\s/]+(\s|$)/.test(text.trim());
+  const text = typeof prompt === "string" ? prompt : findUserPromptBlock(prompt)?.text;
+  return text !== undefined && /^\/[^\s/]+(\s|$)/.test(text.trim());
 }
 
 function combine(prompts: AgentPromptInput[]): AgentPromptInput {
