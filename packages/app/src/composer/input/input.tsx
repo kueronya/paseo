@@ -2393,6 +2393,11 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         ref={rootRef}
         style={rootStyle}
         testID="message-input-root"
+        // The editor's native parent is its nearest stacking-context ancestor. Inline
+        // iOS styles here (shadow) and on the input wrapper (clipping) form one and the
+        // fullscreen styles do not, so without these the toggle re-parents the editor
+        // and UIKit drops its focus and keyboard.
+        collapsable={false}
         onLayout={handleComposerLayout}
       >
         <MessageInputAutoFocus

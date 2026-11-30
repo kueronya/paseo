@@ -311,7 +311,7 @@ export const MutableDaemonConfigSchema = z
     appendSystemPrompt: z.string().default(""),
     terminalProfiles: z.array(TerminalProfileSchema).optional(),
     agentProfiles: z.array(AgentProfileSchema).optional(),
-    skills: z.object({ selection: AgentSkillSelectionSchema.optional() }).strict().optional(),
+    skills: z.object({ selection: AgentSkillSelectionSchema.optional() }).optional(),
     pluginsEnabled: z.boolean().optional(),
     plugins: z.record(PluginIdSchema, PluginSourceSchema).optional(),
     // COMPAT(speechSettings): added in v0.12.0, optional because older daemons omit it.
@@ -584,19 +584,15 @@ const McpServerConfigSchema = z.discriminatedUnion("type", [
 
 const ProviderOptionsSchema = z.record(z.string(), z.unknown());
 
-const McpToolRefSchema = z
-  .object({
-    kind: z.literal("mcp"),
-    server: z.string().trim().min(1),
-    tool: z.string().trim().min(1),
-  })
-  .strict();
+const McpToolRefSchema = z.object({
+  kind: z.literal("mcp"),
+  server: z.string().trim().min(1),
+  tool: z.string().trim().min(1),
+});
 
-const ToolPolicySchema = z
-  .object({
-    preapproved: z.array(McpToolRefSchema),
-  })
-  .strict();
+const ToolPolicySchema = z.object({
+  preapproved: z.array(McpToolRefSchema),
+});
 
 const AgentSessionConfigSchema = z.object({
   provider: AgentProviderSchema,
@@ -1896,9 +1892,9 @@ export const AgentTimelineAppendRequestSchema = z.object({
 });
 
 export const AgentSkillOperationSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("add"), name: z.string() }).strict(),
-  z.object({ kind: z.literal("update"), name: z.string() }).strict(),
-  z.object({ kind: z.literal("delete"), name: z.string() }).strict(),
+  z.object({ kind: z.literal("add"), name: z.string() }),
+  z.object({ kind: z.literal("update"), name: z.string() }),
+  z.object({ kind: z.literal("delete"), name: z.string() }),
 ]);
 export type AgentSkillOperation = z.infer<typeof AgentSkillOperationSchema>;
 
@@ -1911,7 +1907,7 @@ export const AgentSkillsStatusSchema = z.object({
 });
 export type AgentSkillsStatus = z.infer<typeof AgentSkillsStatusSchema>;
 
-export const AgentSkillsConfirmationSchema = z.object({ removals: z.array(z.string()) }).strict();
+export const AgentSkillsConfirmationSchema = z.object({ removals: z.array(z.string()) });
 export type AgentSkillsConfirmation = z.infer<typeof AgentSkillsConfirmationSchema>;
 
 export const AgentSkillsSaveResultSchema = AgentSkillsStatusSchema.extend({
@@ -1920,7 +1916,7 @@ export const AgentSkillsSaveResultSchema = AgentSkillsStatusSchema.extend({
 export type AgentSkillsSaveResult = z.infer<typeof AgentSkillsSaveResultSchema>;
 
 function agentSkillsRequest<const Type extends string>(type: Type) {
-  return z.object({ type: z.literal(type), requestId: z.string() }).strict();
+  return z.object({ type: z.literal(type), requestId: z.string() });
 }
 
 export const AgentSkillsGetStatusRequestSchema = agentSkillsRequest(
@@ -1932,21 +1928,17 @@ export const AgentSkillsReconcileRequestSchema = agentSkillsRequest(
 export const AgentSkillsUninstallRequestSchema = agentSkillsRequest(
   "agent.skills.uninstall.request",
 );
-export const AgentSkillsSaveSelectionRequestSchema = z
-  .object({
-    type: z.literal("agent.skills.save_selection.request"),
-    requestId: z.string(),
-    selection: AgentSkillSelectionSchema,
-    confirmedRemovals: z.array(z.string()).optional(),
-  })
-  .strict();
-export const AgentSkillsImportLegacySelectionRequestSchema = z
-  .object({
-    type: z.literal("agent.skills.import_legacy_selection.request"),
-    requestId: z.string(),
-    selection: AgentSkillSelectionSchema,
-  })
-  .strict();
+export const AgentSkillsSaveSelectionRequestSchema = z.object({
+  type: z.literal("agent.skills.save_selection.request"),
+  requestId: z.string(),
+  selection: AgentSkillSelectionSchema,
+  confirmedRemovals: z.array(z.string()).optional(),
+});
+export const AgentSkillsImportLegacySelectionRequestSchema = z.object({
+  type: z.literal("agent.skills.import_legacy_selection.request"),
+  requestId: z.string(),
+  selection: AgentSkillSelectionSchema,
+});
 
 export const GetDaemonConfigRequestMessageSchema = z.object({
   type: z.literal("get_daemon_config_request"),
@@ -4516,6 +4508,10 @@ export const ServerInfoStatusPayloadSchema = z
         networkTunnel: z.boolean().optional(),
         // COMPAT(providerShownModels): added in v0.18.1, remove gate after 2027-05-28.
         providerShownModels: z.boolean().optional(),
+        // COMPAT(uploadedImageAttachments): added in v0.18.2, remove gate after 2027-06-01.
+        // Older hosts strip `role: "image"` from `uploaded_file` attachments and render them
+        // as plain file-path text instead of vision blocks.
+        uploadedImageAttachments: z.boolean().optional(),
       })
       .optional(),
   })
@@ -8053,7 +8049,7 @@ export const PluginEnableResponseSchema = pluginActionResponse("plugin.enable.re
 export const PluginDisableResponseSchema = pluginActionResponse("plugin.disable.response");
 export const PluginRemoveResponseSchema = z.object({
   type: z.literal("plugin.remove.response"),
-  payload: z.object({ requestId: z.string() }).strict(),
+  payload: z.object({ requestId: z.string() }),
 });
 
 export const PluginRpcInvokeResponseSchema = z.object({

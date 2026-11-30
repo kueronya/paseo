@@ -1491,20 +1491,8 @@ async function main() {
   let client = null;
 
   try {
-    // Observe the real Electron shell handoff without launching a user's browser.
-    const openerDirectory = path.join(runtimeDir, "url-handler");
-    const externalOpenLog = path.join(artifactDir, "external-opens.txt");
-    fs.mkdirSync(openerDirectory, { recursive: true });
-    fs.writeFileSync(externalOpenLog, "");
-    fs.writeFileSync(
-      path.join(openerDirectory, "xdg-open"),
-      '#!/bin/sh\nprintf "%s\\n" "$1" >> "$PASEO_TEST_EXTERNAL_OPEN_LOG"\n',
-      { mode: 0o755 },
-    );
     const commonEnv = {
       ...process.env,
-      PATH: `${openerDirectory}${path.delimiter}${process.env.PATH}`,
-      PASEO_TEST_EXTERNAL_OPEN_LOG: externalOpenLog,
       PASEO_HOME: paseoHome,
       PASEO_LISTEN: listen,
       PASEO_DAEMON_ENDPOINT: `localhost:${daemonPort}`,
@@ -1545,16 +1533,34 @@ async function main() {
     children.push(remoteDaemon.child);
     await waitForPort(remotePort, "remote daemon", remoteDaemon);
 
-    const desktopArgs = [
-      process.execPath,
-      devRunner,
-      `--inspect=127.0.0.1:${inspectorPort}`,
-      ...(process.platform === "linux" ? ["--no-sandbox"] : []),
-    ];
-    const desktopCommand = process.platform === "linux" ? "xvfb-run" : desktopArgs.shift();
-    const desktopCommandArgs =
+    const desktopEnv = { ...commonEnv };
+    let externalOpenLog = null;
+    if (process.platform === "linux") {
+      // Observe Electron's shell handoff without launching the system browser.
+      const openerDirectory = path.join(runtimeDir, "url-handler");
+      externalOpenLog = path.join(artifactDir, "external-opens.txt");
+      fs.mkdirSync(openerDirectory, { recursive: true });
+      fs.writeFileSync(externalOpenLog, "");
+      fs.writeFileSync(
+        path.join(openerDirectory, "xdg-open"),
+        '#!/bin/sh\nprintf "%s\\n" "$1" >> "$PASEO_TEST_EXTERNAL_OPEN_LOG"\n',
+        { mode: 0o755 },
+      );
+
+      // Keep the test PATH when Electron imports its login shell environment.
+      const loginShell = path.join(runtimeDir, "login-shell");
+      fs.writeFileSync(loginShell, '#!/bin/sh\nexec /bin/bash --noprofile --norc "$@"\n', {
+        mode: 0o755,
+      });
+      desktopEnv.SHELL = loginShell;
+      desktopEnv.PATH = `${openerDirectory}${path.delimiter}${process.env.PATH}`;
+      desktopEnv.PASEO_TEST_EXTERNAL_OPEN_LOG = externalOpenLog;
+    }
+
+    const desktopArgs = [process.execPath, devRunner, `--inspect=127.0.0.1:${inspectorPort}`];
+    const [desktopCommand, ...desktopCommandArgs] =
       process.platform === "linux"
-        ? ["-a", "--server-args=-screen 0 1280x800x24", ...desktopArgs]
+        ? ["xvfb-run", "-a", "--server-args=-screen 0 1280x800x24", ...desktopArgs, "--no-sandbox"]
         : desktopArgs;
     const desktop = spawnLogged(
       "desktop",
@@ -1563,7 +1569,7 @@ async function main() {
       {
         cwd: rootDir,
         env: {
-          ...commonEnv,
+          ...desktopEnv,
           EXPO_UNSTABLE_HEADLESS: "1",
           EXPO_PORT: String(expoPort),
           EXPO_DEV_URL: `http://localhost:${expoPort}`,
@@ -1630,7 +1636,7 @@ async function main() {
         remoteWorkspaceId: workspaceIds[1],
         url: target.url,
         artifactDir,
-        externalOpenLog: process.platform === "linux" ? externalOpenLog : null,
+        externalOpenLog,
       });
     const checkFocusIsolation = (browserClient, callerAgentId, typingAgent) =>
       runBrowserFocusIsolationRegression({
