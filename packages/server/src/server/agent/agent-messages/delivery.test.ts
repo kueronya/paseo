@@ -2,6 +2,7 @@ import { AgentTurnBusyError, AgentTurnChangedError } from "../agent-prompt.js";
 import { expect, test } from "vitest";
 import { createAgentMessageDelivery, parseAgentMessages } from "./index.js";
 import type { AgentPromptInput } from "../agent-sdk-types.js";
+import { buildAgentPrompt } from "../prompt-attachments.js";
 
 function createClock() {
   let now = 0;
@@ -1115,7 +1116,7 @@ function createRecipient(
     },
     /** A person's prompt: the provider turn it starts is running afterwards. */
     async person(
-      prompt: string,
+      prompt: AgentPromptInput,
       messageId: string,
       outcome: { fail?: Error; started?: Promise<void> } = {},
     ) {
@@ -1521,6 +1522,12 @@ test("a person's prompt is untouched when nothing is queued, and a command trave
   await recipient.tick();
   // Providers parse commands from raw text, so the queue stays where it is.
   expect((await recipient.person("/compact", "person-2")).prompt).toBe("/compact");
+  const forkedGoal = buildAgentPrompt(
+    "/goal Finish the review",
+    [],
+    [{ type: "text", mimeType: "text/plain", contextKind: "chat_history", text: "Previous work" }],
+  );
+  expect((await recipient.person(forkedGoal, "person-3")).prompt).toEqual(forkedGoal);
   expect(recipient.delivery.hasPending("recipient")).toBe(true);
   await recipient.endTurn();
   expect(recipient.ids()).toEqual(["report"]);

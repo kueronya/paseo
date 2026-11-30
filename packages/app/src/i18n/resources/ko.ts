@@ -12,7 +12,7 @@ export const ko: TranslationResources = {
     commandDescription: "계속 추구할 목표 설정",
     placeholder: "목표와 달성할 결과를 설명하세요",
     cancelEntry: "목표 지우기",
-    textOnly: "목표에는 텍스트만 사용할 수 있습니다. 목표를 설정하기 전에 첨부 파일을 제거하세요.",
+    updateHostForAttachments: "목표에 첨부 파일을 사용하려면 호스트를 업데이트하세요.",
     pursuing: "목표 수행 중",
     title: "목표",
     set: "목표 설정",

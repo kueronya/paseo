@@ -12,8 +12,7 @@ export const ja: TranslationResources = {
     commandDescription: "継続して取り組む目標を設定",
     placeholder: "目標と達成したい成果を入力してください",
     cancelEntry: "目標をクリア",
-    textOnly:
-      "目標にはテキストのみ使用できます。目標を設定する前に添付ファイルを削除してください。",
+    updateHostForAttachments: "目標に添付ファイルを追加するには、ホストを更新してください。",
     pursuing: "目標を実行中",
     title: "目標",
     set: "目標を設定",

@@ -11,7 +11,7 @@ export const en = {
     commandDescription: "Set a goal to keep pursuing",
     placeholder: "Describe your goal and the outcomes to achieve",
     cancelEntry: "Clear goal",
-    textOnly: "Goals support text only. Remove attachments before setting a goal.",
+    updateHostForAttachments: "Update the host to use attachments with goals.",
     pursuing: "Pursuing goal",
     title: "Goal",
     set: "Set goal",

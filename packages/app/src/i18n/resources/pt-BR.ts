@@ -12,7 +12,7 @@ export const ptBR: TranslationResources = {
     commandDescription: "Definir uma meta para continuar buscando",
     placeholder: "Descreva sua meta e os resultados que deseja alcançar",
     cancelEntry: "Limpar meta",
-    textOnly: "Metas aceitam apenas texto. Remova os anexos antes de definir uma meta.",
+    updateHostForAttachments: "Atualize o host para usar anexos com metas.",
     pursuing: "Buscando o objetivo",
     title: "Objetivo",
     set: "Definir objetivo",

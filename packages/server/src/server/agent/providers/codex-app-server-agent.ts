@@ -61,7 +61,7 @@ import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { renderPromptAttachmentAsText } from "../prompt-attachments.js";
+import { findUserPromptBlock, renderPromptAttachmentAsText } from "../prompt-attachments.js";
 import { composeAgentSystemPrompt, composeSystemPromptParts } from "../system-prompt.js";
 import { CodexInstructionSnapshot } from "./codex/instruction-snapshot.js";
 import { CodexAsyncQuestions, codexAsyncQuestionToTimeline } from "./codex/async-questions.js";
@@ -5888,11 +5888,13 @@ export class CodexAppServerAgentSession implements AgentSession {
   tryHandleOutOfBand(
     prompt: AgentPromptInput,
   ): { run(ctx: { emit: (event: AgentStreamEvent) => void }): Promise<void> } | null {
-    if (typeof prompt !== "string") return null;
-    const parsed = this.parseSlashCommandInput(prompt);
+    const commandBlock = Array.isArray(prompt) ? findUserPromptBlock(prompt) : undefined;
+    const commandText = typeof prompt === "string" ? prompt : commandBlock?.text;
+    if (!commandText) return null;
+    const parsed = this.parseSlashCommandInput(commandText);
     if (!parsed) return null;
 
-    if (parsed.commandName === "compact") {
+    if (parsed.commandName === "compact" && typeof prompt === "string") {
       return {
         run: async ({ emit }) => {
           const error = await this.executeCompactCommand();
@@ -5909,10 +5911,16 @@ export class CodexAppServerAgentSession implements AgentSession {
 
     if (!this.goalsEnabled || parsed.commandName !== "goal") return null;
 
-    const subcommand = parseGoalSubcommand(parsed.args);
+    const context = Array.isArray(prompt) ? prompt.filter((block) => block !== commandBlock) : [];
+    const subcommand: GoalSubcommand =
+      context.length > 0 && parsed.args
+        ? { kind: "set", objective: parsed.args }
+        : parseGoalSubcommand(parsed.args);
     return {
       run: async ({ emit }) => {
-        const text = formatOutOfBandStatusMessage(await this.executeGoalSubcommand(subcommand));
+        const text = formatOutOfBandStatusMessage(
+          await this.executeGoalSubcommand(subcommand, context),
+        );
         emit({
           type: "timeline",
           provider: CODEX_PROVIDER,
@@ -5962,7 +5970,10 @@ export class CodexAppServerAgentSession implements AgentSession {
     return response.goal ?? null;
   }
 
-  async setGoal(update: AgentGoalUpdate): Promise<AgentGoal> {
+  async setGoal(
+    update: AgentGoalUpdate,
+    context: AgentPromptContentBlock[] = [],
+  ): Promise<AgentGoal> {
     if (!this.goalsEnabled) throw new Error("This Codex runtime does not support goals");
     const objective = update.objective?.trim();
     if (objective === "") throw new Error("A goal needs an objective");
@@ -5974,6 +5985,20 @@ export class CodexAppServerAgentSession implements AgentSession {
       await this.ensureHistoryIndexed();
     } else await this.ensureThread();
     if (!this.client || !this.currentThreadId) throw new Error("Codex thread is not available");
+    if (context.length > 0) {
+      const content = context.map((block) => {
+        if (block.type === "image")
+          return { type: "input_image", image_url: `data:${block.mimeType};base64,${block.data}` };
+        return {
+          type: "input_text",
+          text: block.type === "text" ? block.text : renderPromptAttachmentAsText(block),
+        };
+      });
+      await this.client.request("thread/inject_items", {
+        threadId: this.currentThreadId,
+        items: [{ type: "message", role: "user", content }],
+      });
+    }
     const response = z.object({ goal: AgentGoalSchema }).parse(
       await this.client.request("thread/goal/set", {
         ...update,
@@ -5999,17 +6024,23 @@ export class CodexAppServerAgentSession implements AgentSession {
     this.emitEvent({ type: "goal_updated", provider: CODEX_PROVIDER, goal: null });
   }
 
-  private async executeGoalSubcommand(subcommand: GoalSubcommand): Promise<string> {
+  private async executeGoalSubcommand(
+    subcommand: GoalSubcommand,
+    context: AgentPromptContentBlock[],
+  ): Promise<string> {
     if (subcommand.kind === "usage") {
       return "Usage: /goal <objective>|pause|resume|clear";
     }
     try {
       switch (subcommand.kind) {
         case "set": {
-          await this.setGoal({
-            objective: subcommand.objective,
-            status: "active",
-          });
+          await this.setGoal(
+            {
+              objective: subcommand.objective,
+              status: "active",
+            },
+            context,
+          );
           return `Goal set: ${subcommand.objective}`;
         }
         case "pause": {

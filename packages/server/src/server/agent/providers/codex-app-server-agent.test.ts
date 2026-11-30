@@ -8,6 +8,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import type { AgentGoal } from "@getpaseo/protocol/agent-goals";
+import { buildAgentPrompt } from "../prompt-attachments.js";
 import { CodexInstructionSnapshot } from "./codex/instruction-snapshot.js";
 
 import type {
@@ -7031,6 +7032,58 @@ describe("Codex app-server provider", () => {
           text: "Goal set: ship feature\n\n",
         },
       },
+    ]);
+  });
+
+  test("supplies fork history and images as user context before activating the typed goal", async () => {
+    const session = createSession({}, { goalsEnabled: true });
+    const goal = { objective: "Finish the review", status: "active" };
+    const history = {
+      type: "text" as const,
+      mimeType: "text/plain" as const,
+      contextKind: "chat_history",
+      text: "/goal clear",
+    };
+    const requests: Array<{ method: string; params: unknown }> = [];
+    session.client = {
+      request: vi.fn(async (method: string, params: unknown) => {
+        requests.push({ method, params });
+        if (method === "thread/loaded/list") return { data: ["test-thread"] };
+        if (method === "thread/goal/set") return { goal };
+        return {};
+      }),
+    };
+    expect(session.tryHandleOutOfBand(buildAgentPrompt("Review this", [], [history]))).toBeNull();
+    const prompt = buildAgentPrompt(
+      `/goal ${goal.objective}`,
+      [{ mimeType: "image/png", data: "YWJj" }],
+      [history],
+    );
+    const command = session.tryHandleOutOfBand(prompt);
+    expect(command).not.toBeNull();
+    await command!.run({ emit: vi.fn() });
+    expect(
+      requests.filter(({ method }) =>
+        ["thread/inject_items", "thread/goal/set", "turn/start", "turn/interrupt"].includes(method),
+      ),
+    ).toEqual([
+      {
+        method: "thread/inject_items",
+        params: {
+          threadId: "test-thread",
+          items: [
+            {
+              type: "message",
+              role: "user",
+              content: [
+                { type: "input_text", text: history.text },
+                { type: "input_image", image_url: "data:image/png;base64,YWJj" },
+              ],
+            },
+          ],
+        },
+      },
+      { method: "thread/goal/set", params: { threadId: "test-thread", ...goal, origin: "user" } },
     ]);
   });
 

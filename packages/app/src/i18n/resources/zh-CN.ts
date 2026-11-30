@@ -12,7 +12,7 @@ export const zhCN: TranslationResources = {
     commandDescription: "设定一个持续推进的目标",
     placeholder: "描述你的目标和希望达成的结果",
     cancelEntry: "清除目标",
-    textOnly: "目标仅支持文本。请先移除附件，再设定目标。",
+    updateHostForAttachments: "请更新主机以在设置目标时使用附件。",
     pursuing: "正在追求目标",
     title: "目标",
     set: "设置目标",

@@ -4,6 +4,14 @@ import type { AgentPromptContentBlock, AgentPromptInput } from "./agent-sdk-type
 
 const REVIEW_LINE_MARKERS = { add: "+", remove: "-", context: " " } as const;
 
+/** The typed prompt can follow fork history. Text supplied as an attachment carries a MIME type. */
+export function findUserPromptBlock(blocks: AgentPromptContentBlock[]) {
+  return blocks.find(
+    (block): block is { type: "text"; text: string } =>
+      block.type === "text" && !("mimeType" in block),
+  );
+}
+
 export function buildAgentPrompt(
   text: string,
   images?: Array<{ data: string; mimeType: string }>,
