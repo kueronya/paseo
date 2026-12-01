@@ -2738,6 +2738,8 @@ export const ar: TranslationResources = {
     },
     plugins: pluginSettings.ar,
     metadataGeneration: {
+      reasoningEffort: "مستوى الاستدلال",
+      providerDefault: "الإعداد الافتراضي للمزوّد",
       title: "إنشاء البيانات الوصفية",
       description:
         "اختر النموذج والتعليمات التي يستخدمها Paseo لعناوين مساحات العمل وأسماء الفروع ورسائل الالتزام ومسودات طلبات السحب",

@@ -2764,6 +2764,8 @@ export const fr: TranslationResources = {
     },
     plugins: pluginSettings.fr,
     metadataGeneration: {
+      reasoningEffort: "Effort de raisonnement",
+      providerDefault: "Valeur par défaut du fournisseur",
       title: "Génération de métadonnées",
       description:
         "Choisissez le modèle et les instructions utilisés par Paseo pour les titres d’espaces de travail, les noms de branches, les messages de commit et les brouillons de pull request",

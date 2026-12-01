@@ -2677,6 +2677,8 @@ export const zhCN: TranslationResources = {
     },
     plugins: pluginSettings["zh-CN"],
     metadataGeneration: {
+      reasoningEffort: "推理强度",
+      providerDefault: "提供商默认值",
       title: "元数据生成",
       description: "选择 Paseo 用于工作区标题、分支名称、提交消息和拉取请求草稿的模型和指令",
       selection: "模型选择",

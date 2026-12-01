@@ -2746,6 +2746,8 @@ export const ptBR: TranslationResources = {
     },
     plugins: pluginSettings["pt-BR"],
     metadataGeneration: {
+      reasoningEffort: "Esforço de raciocínio",
+      providerDefault: "Padrão do provedor",
       title: "Geração de metadados",
       description:
         "Escolha o modelo e as instruções usados pelo Paseo para títulos de espaços de trabalho, nomes de branches, mensagens de commit e rascunhos de pull request",

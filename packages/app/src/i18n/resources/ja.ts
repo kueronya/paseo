@@ -2729,6 +2729,8 @@ export const ja: TranslationResources = {
     },
     plugins: pluginSettings.ja,
     metadataGeneration: {
+      reasoningEffort: "推論の強度",
+      providerDefault: "プロバイダーの既定値",
       title: "メタデータ生成",
       description:
         "ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書きに使用するモデルと指示を選択します",

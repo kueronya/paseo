@@ -2715,6 +2715,8 @@ export const ko: TranslationResources = {
     },
     plugins: pluginSettings.ko,
     metadataGeneration: {
+      reasoningEffort: "추론 강도",
+      providerDefault: "제공자 기본값",
       title: "메타데이터 생성",
       description:
         "워크스페이스 제목, 브랜치 이름, 커밋 메시지 및 풀 리퀘스트 초안에 사용할 모델과 지침을 선택하세요",

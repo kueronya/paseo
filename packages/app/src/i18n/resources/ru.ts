@@ -2746,6 +2746,8 @@ export const ru: TranslationResources = {
     },
     plugins: pluginSettings.ru,
     metadataGeneration: {
+      reasoningEffort: "Уровень рассуждений",
+      providerDefault: "По умолчанию у провайдера",
       title: "Генерация метаданных",
       description:
         "Выберите модель и инструкции, которые Paseo будет использовать для названий рабочих пространств и веток, сообщений коммитов и черновиков PR",
