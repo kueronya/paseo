@@ -395,6 +395,7 @@ function HeaderControl({
   if (!listing) return null;
   return (
     <ListingInstallControl
+      serverId={serverId}
       listing={listing}
       operation={installOperation}
       onInstall={onInstall}

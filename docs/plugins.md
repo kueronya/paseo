@@ -147,6 +147,11 @@ Use `git:owner/repository` or a full Git URL for a Git source. Registry installs
 keep the registry URL and ID, so update checks use its approved pin. Explicit version/ref
 selection is unavailable for registry installs; install an explicit source to select your own.
 
+In Settings → Plugins → Browse, the shield beside Install sends a static review request
+to an agent you choose on that host. The request names the Git commit and plugin folder
+or the npm version and tarball digest. Check the revision in the agent's findings when
+you install. The registry can publish a new pin between review and installation.
+
 Registry overviews are untrusted author content, even before installation. Render them with
 `@getpaseo/protocol/plugin-overview`: no raw HTML, HTTPS-only links and images, no relative
 URLs, and isolated external links. The website adapter and corpus tests live in

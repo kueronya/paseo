@@ -1,5 +1,7 @@
+import { isPortableRelativePluginPath } from "@getpaseo/protocol/plugin-source-reference";
 import type { PluginListItem } from "@getpaseo/protocol/messages";
 import {
+  PluginRegistryArtifactSchema,
   pluginMediaKind,
   type PluginListingIndex,
   type PluginListing,
@@ -44,6 +46,34 @@ export function listingVersion(listing: PluginListing): string | undefined {
 /** Where a listing's code comes from: the npm package, or the repository. */
 export function listingSource(listing: PluginListing): string {
   return listing.artifact.package ?? listing.repository.url;
+}
+
+// A signed tarball URL or an authenticated Git remote can contain the host's credentials.
+function reviewUrl(source: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(source);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
+    return undefined;
+  return url.href;
+}
+
+export function reviewArtifact(listing: PluginListing) {
+  const parsed = PluginRegistryArtifactSchema.safeParse(listing.artifact);
+  if (!parsed.success) return null;
+  const artifact = parsed.data;
+  if (artifact.kind === "npm") {
+    const { resolved, ...pin } = artifact;
+    return { ...pin, resolved: reviewUrl(resolved) };
+  }
+  // The full commit identifies the same tree in a public mirror of a private remote.
+  const remote = reviewUrl(artifact.remote) ?? reviewUrl(listing.repository.url);
+  if (!remote || (artifact.pluginPath && !isPortableRelativePluginPath(artifact.pluginPath)))
+    return null;
+  return { ...artifact, remote };
 }
 
 /** Image media in display order. Videos are left to the website. */

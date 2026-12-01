@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react-native";
-import { useCallback, useMemo, type ReactNode } from "react";
-import { Image, Text, View, type PressableStateCallbackType } from "react-native";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { Image, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { foregroundIconColorMapping, mutedIconColorMapping } from "@/components/ui/icon-color";
 import { PressHighlight } from "@/components/ui/press-highlight";
@@ -8,7 +8,6 @@ import { settingsStyles } from "@/styles/settings";
 import { ICON_SIZE } from "@/styles/theme";
 
 const ThemedChevron = withUnistyles(ChevronRight);
-type HoverState = PressableStateCallbackType & { hovered?: boolean };
 
 /** A plugin's icon, or its initial on a neutral tile when it has none. */
 export function PluginTile({
@@ -94,59 +93,60 @@ export function PluginRow({
   accessibilityLabel,
   testID,
 }: PluginRowProps) {
-  const rowStyle = useCallback(
-    ({ hovered }: HoverState) => [settingsStyles.row, styles.row, hovered && styles.hovered],
-    [],
-  );
+  const [hovered, setHovered] = useState(false);
+  const onHoverIn = useCallback(() => setHovered(true), []);
+  const onHoverOut = useCallback(() => setHovered(false), []);
   return (
-    <PressHighlight
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      onPress={onPress}
-      style={rowStyle}
-      highlightStyle={styles.pressed}
-      testID={testID}
-    >
-      {({ hovered }: HoverState) => (
-        <>
-          <PluginTile name={name} icon={icon} />
-          <View style={styles.text}>
-            <View style={styles.titleRow}>
-              <Text style={styles.title} numberOfLines={1}>
-                {name}
-              </Text>
-              {badge}
-            </View>
-            {description ? (
-              <Text style={styles.description} numberOfLines={1}>
-                {description}
-              </Text>
-            ) : null}
-            {error ? (
-              <Text accessibilityRole="alert" style={styles.error} numberOfLines={2}>
-                {error}
-              </Text>
-            ) : null}
-            {meta && !error ? (
-              <View style={styles.meta}>
-                <PluginMeta text={meta} authorAvatar={authorAvatar} />
-              </View>
-            ) : null}
+    <View style={[settingsStyles.row, styles.row]} testID={testID}>
+      <PressHighlight
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        onPress={onPress}
+        onHoverIn={onHoverIn}
+        onHoverOut={onHoverOut}
+        style={[styles.pressTarget, hovered && styles.hovered]}
+        highlightStyle={styles.pressed}
+      />
+      <View style={styles.passThrough}>
+        <PluginTile name={name} icon={icon} />
+      </View>
+      <View style={[styles.text, styles.passThrough]}>
+        <View style={styles.titleRow}>
+          <Text style={styles.title} numberOfLines={1}>
+            {name}
+          </Text>
+          {badge}
+        </View>
+        {description ? (
+          <Text style={styles.description} numberOfLines={1}>
+            {description}
+          </Text>
+        ) : null}
+        {error ? (
+          <Text accessibilityRole="alert" style={styles.error} numberOfLines={2}>
+            {error}
+          </Text>
+        ) : null}
+        {meta && !error ? (
+          <View style={styles.meta}>
+            <PluginMeta text={meta} authorAvatar={authorAvatar} />
           </View>
-          {children}
-          <View style={styles.chevron}>
-            <ThemedChevron
-              size={ICON_SIZE.sm}
-              uniProps={hovered ? foregroundIconColorMapping : mutedIconColorMapping}
-            />
-          </View>
-        </>
-      )}
-    </PressHighlight>
+        ) : null}
+      </View>
+      {children}
+      <View style={[styles.chevron, styles.passThrough]}>
+        <ThemedChevron
+          size={ICON_SIZE.sm}
+          uniProps={hovered ? foregroundIconColorMapping : mutedIconColorMapping}
+        />
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create((theme) => ({
+  passThrough: { pointerEvents: "none" },
+  pressTarget: { ...StyleSheet.absoluteFillObject },
   row: { gap: theme.spacing[3] },
   hovered: { backgroundColor: theme.colors.surface2 },
   pressed: { backgroundColor: theme.colors.surface3 },

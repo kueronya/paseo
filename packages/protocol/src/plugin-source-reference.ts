@@ -57,7 +57,7 @@ export function formatPluginSourceReference(
   return `${source}:${pluginPath}`;
 }
 
-function isPortableRelativePluginPath(pluginPath: string): boolean {
+export function isPortableRelativePluginPath(pluginPath: string): boolean {
   if (pluginPath === ".") return true;
   if (!pluginPath || pluginPath.startsWith("/") || pluginPath.startsWith("\\")) return false;
   if (/^[A-Za-z]:/.test(pluginPath) || pluginPath.includes(":")) return false;

@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { PluginListItem } from "@getpaseo/protocol/messages";
 import type { PluginListing } from "@getpaseo/protocol/plugin-registry";
 import { Button } from "@/components/ui/button";
+import { PluginReviewMenu } from "./review-menu";
 import type { PluginOperation } from "./operations";
 
 function useInstallLabel(operation: PluginOperation | undefined): string {
@@ -18,6 +19,7 @@ function useInstallLabel(operation: PluginOperation | undefined): string {
  * before they act.
  */
 export function ListingInstallControl({
+  serverId,
   listing,
   installedPlugin,
   operation,
@@ -26,6 +28,7 @@ export function ListingInstallControl({
   onUninstall,
   primary = false,
 }: {
+  serverId: string;
   listing: PluginListing;
   /** The plugin this listing installed on the host, when it is installed. */
   installedPlugin?: PluginListItem;
@@ -59,14 +62,21 @@ export function ListingInstallControl({
     );
   }
   return (
-    <Button
-      variant={primary ? "default" : "outline"}
-      onPress={install}
-      loading={operation?.status === "running"}
-      accessibilityLabel={`${installLabel} ${listing.name}`}
-      testID={`plugin-install-${listing.id}`}
-    >
-      {installLabel}
-    </Button>
+    <>
+      <PluginReviewMenu
+        serverId={serverId}
+        listing={listing}
+        disabled={operation?.status === "running"}
+      />
+      <Button
+        variant={primary ? "default" : "outline"}
+        onPress={install}
+        loading={operation?.status === "running"}
+        accessibilityLabel={`${installLabel} ${listing.name}`}
+        testID={`plugin-install-${listing.id}`}
+      >
+        {installLabel}
+      </Button>
+    </>
   );
 }

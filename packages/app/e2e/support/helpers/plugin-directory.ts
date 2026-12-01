@@ -17,6 +17,7 @@ import {
   selectPluginPageAction,
 } from "./plugin-gallery";
 import { openHostSection, selectSettingsHost } from "./settings";
+import { seedWorkspace } from "./seed-client";
 import { startHostDaemon } from "./versioned-host-daemon";
 
 /**
@@ -31,18 +32,25 @@ export const LISTING = {
   overview: "Directory example keeps a checklist beside your agents.",
 };
 
-export const test = base.extend<{ directoryHost: { serverId: string; port: number } }>({
+export const test = base.extend<{
+  directoryHost: { serverId: string; port: number; commit: string };
+}>({
   directoryHost: async ({ e2eWorker }, provide) => {
     void e2eWorker;
     const root = await mkdtemp(path.join(tmpdir(), "paseo-plugin-directory-"));
-    const registry = await startRegistry(await createListedPlugin(root));
+    const listing = await createListedPlugin(root);
+    const registry = await startRegistry(listing);
     try {
       const host = await startHostDaemon({
         version: appPackage.version,
         pluginRegistryUrl: registry.url,
       });
       try {
-        await provide({ serverId: host.serverId, port: host.port });
+        await provide({
+          serverId: host.serverId,
+          port: host.port,
+          commit: listing.artifact.commit,
+        });
       } finally {
         await host.dispose();
       }
@@ -171,7 +179,7 @@ export async function expectStillBrowsing(page: Page) {
 }
 
 export async function openListingPage(page: Page) {
-  await listingRow(page).getByText(LISTING.name, { exact: true }).click();
+  await listingRow(page).getByRole("button", { name: LISTING.name, exact: true }).click();
   await expect(pluginPageName(page)).toHaveText(LISTING.name);
   await expect(page.getByText(LISTING.overview, { exact: true })).toBeVisible();
 }
@@ -202,4 +210,45 @@ export async function openFromInstalledTab(page: Page) {
   await page.getByRole("button", { name: "Back to plugins", exact: true }).click();
   await selectInstalledTab(page);
   await openPluginPage(page, LISTING.name, "directory-example");
+}
+
+export async function reviewListingFromRow(
+  page: Page,
+  host: { serverId: string; port: number; commit: string },
+) {
+  const workspace = await seedWorkspace({ repoPrefix: "plugin-review-", port: host.port });
+  try {
+    await workspace.client.patchDaemonConfig({ pluginsEnabled: false });
+    const agent = await workspace.client.createAgent({
+      provider: "codex",
+      cwd: workspace.repoPath,
+      workspaceId: workspace.workspaceId,
+      title: "Plugin reviewer",
+    });
+    await openDirectory(page, host);
+    const review = listingRow(page).getByRole("button", {
+      name: `Review ${LISTING.name} with an agent`,
+    });
+    await review.click();
+    await expect(page.getByTestId(`plugin-review-agent-${agent.id}`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await listingRow(page)
+      .getByRole("button", { name: `Review ${LISTING.name} with an agent` })
+      .click();
+    await page.getByTestId(`plugin-review-agent-${agent.id}`).click();
+    const message = page.getByTestId("user-message").filter({ hasText: LISTING.id, visible: true });
+    await expect(message).toContainText(host.commit);
+    await expect(message).toContainText("Use static inspection only");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(
+      page.getByTestId(`workspace-tab-agent_${agent.id}`).filter({ visible: true }).first(),
+    ).toBeVisible();
+    expect((await workspace.client.listPlugins()).map((plugin) => plugin.id)).not.toContain(
+      "directory-example",
+    );
+    expect((await workspace.client.getDaemonConfig()).config.pluginsEnabled).toBe(false);
+  } finally {
+    await workspace.cleanup();
+  }
 }
