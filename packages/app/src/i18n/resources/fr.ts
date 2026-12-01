@@ -2764,6 +2764,10 @@ export const fr: TranslationResources = {
     },
     plugins: pluginSettings.fr,
     metadataGeneration: {
+      reasoningEffort: "Effort de raisonnement",
+      reasoningEffortHint:
+        "Utilisez le réglage par défaut du fournisseur ou choisissez un niveau de raisonnement. Un niveau plus faible peut accélérer la génération des métadonnées.",
+      providerDefault: "Valeur par défaut du fournisseur",
       title: "Génération de métadonnées",
       description:
         "Choisissez le modèle et les instructions utilisés par Paseo pour les titres d’espaces de travail, les noms de branches, les messages de commit et les brouillons de pull request",

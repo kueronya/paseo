@@ -41,7 +41,7 @@ test("chooses a metadata model and can return to automatic selection", async ({
   });
 
   await openManualMetadataModelPicker(page);
-  await page.getByText("Mock Load Test", { exact: true }).click();
+  await page.getByRole("button", { name: "Mock Load Test", exact: true }).click();
   await expect(page.getByText("Ten second stream", { exact: true })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("metadata-model-picker.png"),
@@ -71,17 +71,18 @@ test("chooses a metadata model and can return to automatic selection", async ({
   await expect(page.getByRole("button", { name: /Ten second stream/ })).toHaveCount(0);
 });
 
-test("replaces only the first configured metadata model", async ({ page }) => {
+test("saves reasoning effort for the manual model and preserves fallback entries", async ({
+  page,
+}) => {
   const client = await connectNewWorkspaceDaemonClient({ ownProjects: false });
   const previousConfig = await client.getDaemonConfig();
+  const firstModel = { provider: "mock", model: "five-minute-stream" };
+  const fallback = { provider: "mock", model: "ten-second-stream", thinkingOptionId: "high" };
 
   try {
     await client.patchDaemonConfig({
       metadataGeneration: {
-        providers: [
-          { provider: "mock", model: "five-minute-stream" },
-          { provider: "mock", model: "thirty-minute-stream" },
-        ],
+        providers: [firstModel, fallback],
       },
     });
     await openMetadataGenerationSettings(page);
@@ -90,15 +91,39 @@ test("replaces only the first configured metadata model", async ({ page }) => {
       "aria-selected",
       "true",
     );
-    await openManualMetadataModelPicker(page);
-    await page.getByText("Ten second stream", { exact: true }).click();
-
+    const effort = page.getByRole("button", { name: /^Reasoning effort:/ });
+    await expect(
+      page.getByText(
+        "Use the provider’s default or choose a reasoning level. Lower levels can generate metadata faster.",
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const savedProviders = async () =>
+      (await client.getDaemonConfig()).config.metadataGeneration.providers;
+    await effort.click();
+    await page.getByRole("menuitem", { name: "Low", exact: true }).click();
     await expect
-      .poll(async () => (await client.getDaemonConfig()).config.metadataGeneration.providers)
-      .toEqual([
-        { provider: "mock", model: "ten-second-stream" },
-        { provider: "mock", model: "thirty-minute-stream" },
-      ]);
+      .poll(savedProviders)
+      .toEqual([{ ...firstModel, thinkingOptionId: "low" }, fallback]);
+    await page.reload();
+    await expect(effort).toHaveAccessibleName("Reasoning effort: Low");
+
+    await openManualMetadataModelPicker(page);
+    await page.getByTestId("model-row-mock-five-minute-stream").click();
+    await expect(effort).toHaveAccessibleName("Reasoning effort: Low");
+    await effort.click();
+    await page.getByRole("menuitem", { name: "Provider default", exact: true }).click();
+    await expect.poll(savedProviders).toEqual([firstModel, fallback]);
+
+    await effort.click();
+    await page.getByRole("menuitem", { name: "High", exact: true }).click();
+    await expect(effort).toHaveAccessibleName("Reasoning effort: High");
+    await openManualMetadataModelPicker(page);
+    await page.getByText("Thirty minute stream", { exact: true }).click();
+    await expect
+      .poll(savedProviders)
+      .toEqual([{ provider: "mock", model: "thirty-minute-stream" }, fallback]);
+    await expect(effort).toHaveCount(0);
   } finally {
     try {
       await client.patchDaemonConfig({

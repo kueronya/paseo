@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
-import type { AgentProvider } from "@getpaseo/protocol/agent-types";
-import type { MutableDaemonConfigPatch } from "@getpaseo/protocol/messages";
+import type { AgentProvider, ProviderSnapshotEntry } from "@getpaseo/protocol/agent-types";
+import type { MutableDaemonConfig, MutableDaemonConfigPatch } from "@getpaseo/protocol/messages";
+import { formatThinkingOptionLabel } from "@/agent-controls/labels";
 import { AdaptiveModalSheet, type SheetHeader } from "@/components/adaptive-modal-sheet";
 import { CombinedModelSelector } from "@/components/combined-model-selector";
 import {
@@ -11,6 +12,7 @@ import {
   SettingsDetailRow,
   SettingsRow,
   SettingsSection,
+  SettingsSelect,
 } from "@/components/settings";
 import { Button } from "@/components/ui/button";
 import { FormTextInput } from "@/components/ui/form-field";
@@ -19,11 +21,14 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useDaemonConfig } from "@/hooks/use-daemon-config";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
 import { buildSelectableProviderSelectorProviders } from "@/provider-selection/provider-selection";
+import { findModelByReference } from "@/provider-selection/model-catalog";
+import { resolveDefaultModel } from "@/provider-selection/resolve-agent-form";
 import { useHostFeature } from "@/runtime/host-features";
 import { settingsStyles } from "@/styles/settings";
 
 const METADATA_GENERATION_DOCS_URL = "https://paseo.sh/docs/metadata-generation";
 type SelectionMode = "automatic" | "preferred";
+type MetadataProviders = MutableDaemonConfig["metadataGeneration"]["providers"];
 
 function MetadataInstructionsSheet({
   initialInstructions,
@@ -164,13 +169,62 @@ function MetadataInstructionsRow({
   );
 }
 
+function MetadataReasoningRow({
+  entries,
+  configuredProviders,
+  saveProviders,
+  disabled,
+}: {
+  entries: ProviderSnapshotEntry[] | undefined;
+  configuredProviders: MetadataProviders;
+  saveProviders: (providers: MetadataProviders) => Promise<void>;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const configuredProvider = configuredProviders[0];
+  const models =
+    entries?.find((entry) => entry.provider === configuredProvider?.provider)?.models ?? null;
+  const selectedModel = configuredProvider?.model
+    ? findModelByReference(models, configuredProvider.model)
+    : resolveDefaultModel(models);
+  const thinkingOptions = selectedModel?.thinkingOptions ?? [];
+  const changeEffort = useCallback(
+    (thinkingOptionId: string) => {
+      const updated = { ...configuredProvider, thinkingOptionId: thinkingOptionId || undefined };
+      void saveProviders([updated, ...configuredProviders.slice(1)]);
+    },
+    [configuredProvider, configuredProviders, saveProviders],
+  );
+
+  if (!thinkingOptions.length) return null;
+  const options = [
+    { value: "", label: t("settings.metadataGeneration.providerDefault") },
+    ...thinkingOptions.map((option) => ({
+      value: option.id,
+      label: formatThinkingOptionLabel(option),
+    })),
+  ];
+  return (
+    <View style={settingsStyles.rowBorder}>
+      <SettingsSelect
+        label={t("settings.metadataGeneration.reasoningEffort")}
+        hint={t("settings.metadataGeneration.reasoningEffortHint")}
+        value={configuredProvider.thinkingOptionId ?? ""}
+        options={options}
+        disabled={disabled}
+        onValueChange={changeEffort}
+      />
+    </View>
+  );
+}
+
 function MetadataModelSelectionRows({
   serverId,
   configuredProviders,
   patchConfig,
 }: {
   serverId: string;
-  configuredProviders: Array<{ provider: string; model?: string; thinkingOptionId?: string }>;
+  configuredProviders: MetadataProviders;
   patchConfig: (patch: MutableDaemonConfigPatch) => Promise<unknown>;
 }) {
   const { t } = useTranslation();
@@ -186,6 +240,7 @@ function MetadataModelSelectionRows({
   const savedMode: SelectionMode = configuredProvider ? "preferred" : "automatic";
   const [draftMode, setDraftMode] = useState<SelectionMode | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const mode = draftMode ?? savedMode;
 
   useEffect(() => {
@@ -194,23 +249,30 @@ function MetadataModelSelectionRows({
 
   const modeOptions = useMemo(
     () => [
-      { value: "automatic" as const, label: t("settings.metadataGeneration.automatic") },
-      { value: "preferred" as const, label: t("settings.metadataGeneration.preferred") },
+      {
+        value: "automatic" as const,
+        label: t("settings.metadataGeneration.automatic"),
+        disabled: isSaving,
+      },
+      {
+        value: "preferred" as const,
+        label: t("settings.metadataGeneration.preferred"),
+        disabled: isSaving,
+      },
     ],
-    [t],
+    [isSaving, t],
   );
 
   const saveProviders = useCallback(
-    async (providersPatch: { provider: string; model?: string }[]) => {
+    async (providersPatch: MetadataProviders) => {
       setIsSaving(true);
+      setSaveError(null);
       try {
-        await patchConfig({ metadataGeneration: { providers: providersPatch } });
+        const updated = await patchConfig({ metadataGeneration: { providers: providersPatch } });
+        if (!updated) throw new Error(t("workspace.terminal.hostDisconnected"));
       } catch (error) {
         setDraftMode(null);
-        Alert.alert(
-          t("settings.metadataGeneration.saveError"),
-          error instanceof Error ? error.message : String(error),
-        );
+        setSaveError(error instanceof Error ? error.message : String(error));
       } finally {
         setIsSaving(false);
       }
@@ -231,12 +293,14 @@ function MetadataModelSelectionRows({
   const handleModelSelect = useCallback(
     (provider: AgentProvider, model: string) => {
       setDraftMode("preferred");
+      if (configuredProvider?.provider === provider && (configuredProvider.model ?? "") === model)
+        return;
       void saveProviders([
         { provider, ...(model ? { model } : {}) },
         ...configuredProviders.slice(1),
       ]);
     },
-    [configuredProviders, saveProviders],
+    [configuredProvider, configuredProviders, saveProviders],
   );
 
   const handleSelectorOpen = useCallback(() => {
@@ -251,6 +315,7 @@ function MetadataModelSelectionRows({
     <>
       <SettingsRow
         label={t("settings.metadataGeneration.selection")}
+        error={saveError ?? undefined}
         hint={
           mode === "automatic"
             ? t("settings.metadataGeneration.automaticHint")
@@ -284,6 +349,12 @@ function MetadataModelSelectionRows({
               desktopPlacement="bottom-start"
             />
           </SettingsRow>
+          <MetadataReasoningRow
+            entries={snapshot.entries}
+            configuredProviders={configuredProviders}
+            saveProviders={saveProviders}
+            disabled={isSaving}
+          />
         </View>
       ) : null}
     </>
@@ -315,7 +386,7 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
       link={docsLink}
       testID="metadata-generation-settings"
     >
-      <SettingsCard>
+      <SettingsCard key={serverId}>
         <MetadataModelSelectionRows
           serverId={serverId}
           configuredProviders={config.metadataGeneration.providers}
@@ -323,7 +394,6 @@ export function MetadataGenerationPage({ serverId }: { serverId: string }) {
         />
         {supportsInstructions ? (
           <MetadataInstructionsRow
-            key={serverId}
             savedInstructions={config.metadataGeneration.instructions ?? ""}
             patchConfig={patchConfig}
           />

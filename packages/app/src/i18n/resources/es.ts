@@ -2761,6 +2761,10 @@ export const es: TranslationResources = {
     },
     plugins: pluginSettings.es,
     metadataGeneration: {
+      reasoningEffort: "Esfuerzo de razonamiento",
+      reasoningEffortHint:
+        "Usa el valor predeterminado del proveedor o elige un nivel de razonamiento. Los niveles más bajos pueden acelerar la generación de metadatos.",
+      providerDefault: "Predeterminado del proveedor",
       title: "Generación de metadatos",
       description:
         "Elige el modelo y las instrucciones que Paseo usa para títulos de espacios de trabajo, nombres de ramas, mensajes de commit y borradores de pull requests",
