@@ -397,15 +397,17 @@ Workspace status is an aggregate activity signal computed **per `workspaceId`**.
 
 Running provider-native subagents contribute `running` to the workspace owned by their parent agent. Their completed, failed, and canceled states stay in the parent's subagents track.
 
-Acknowledging a successful completion marks that chat **Needs follow-up**. The chat tab shows its own
+Acknowledging a finished or failed turn marks that chat **Needs follow-up**. A provider usage
+limit follows the same rule as any other failure. The chat tab shows its own
 purple dot, including when another tab is selected. Its workspace shows a
 purple dot once Needs input, Failed, Working and Ready to review have cleared. Each workspace
 counts once in its sidebar status group. For mixed chat states, the workspace hover card and row
 menu show how many chats are in each state.
 Use **Mark done** in the chat tab menu or in the floating status pill above the composer to resolve
 that result. Use **Mark all as done** in the workspace row menu to resolve the current results of
-its chats together. An accepted reply also resolves that chat's result. Read, follow-up and
-resolution survive restarts.
+its chats together. A new turn clears the previous result. A reply that fails before the turn
+starts leaves the pending result in place. Acknowledging that error reveals the **Needs follow-up**
+reminder. Read, follow-up and resolution survive restarts.
 Use **Mark for follow-up** in the chat tab menu to restore the reminder for a result you marked
 done. The action is available until the chat takes a new turn.
 
@@ -414,8 +416,9 @@ chat without sending a new notification. On older hosts that support workspace-l
 **Mark as unread** in the workspace row menu. Opening a workspace restores its selected tab. Use
 **Mark as read** in another chat's tab menu to acknowledge that chat without switching tabs. Use
 **Mark all as read** in the workspace row menu to acknowledge all unread completions and failures
-in the workspace. Marking a finished chat unread makes **Mark done** available again, even if you
-already resolved it. Reading the chat moves it to **Needs follow-up** until you resolve it.
+in the workspace, including while another chat is working or waiting for input. Marking a settled
+chat unread makes **Mark done** available again, even if you already resolved it. Reading the chat
+moves it to **Needs follow-up** until you resolve it.
 
 Attention is set by the agent finishing or failing and acknowledged by deliberate focus or
 interaction with its chat, including repeat clicks in an already focused pane. A completion
@@ -427,12 +430,10 @@ untouched. Forging either makes a background resume look like the user read a wo
 agent worked in it just now, which rewrites the sidebar timestamp permanently — persisted
 `updatedAt` is what workspace `statusEnteredAt` is re-derived from on the next daemon start.
 
-The `failed` bucket follows unread `error` attention, not lifecycle status. An agent stays `error`
-until its next turn starts, so reading the chat dismisses the red dot the same way it dismisses the
-green one. For the same reason every new failure raises `error` attention, including a failed reload
-that leaves the lifecycle at `error`, and replaces unread `finished` attention; otherwise the failed
-agent would show the green dot or none. Subagents track marks are the exception: they follow the
-child's lifecycle, because the track is where a failed child stays visible.
+An unread error shows **Failed** even when the chat has a pending reminder. Reading the error or
+marking it done acknowledges the notification. The recorded error stays available until the
+next turn starts. A failed reload also raises error attention when the lifecycle was already
+`error`. The subagents track follows the child's lifecycle so a failed child stays visible there.
 
 ## The subagents track
 

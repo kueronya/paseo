@@ -94,7 +94,9 @@ export function useAgentTabReviewActions({
             }
           : undefined,
       markDone:
-        agentId && resultId && markDone ? () => void markDone(agentId, resultId) : undefined,
+        agentId && resultId && markDone
+          ? () => void markDone(agentId, resultId, readAttentionKey ?? null)
+          : undefined,
       markForFollowUp:
         agentId && reopenableResultId
           ? () => void run((client) => client.markAgentForFollowUp(agentId, reopenableResultId))

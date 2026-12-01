@@ -7343,7 +7343,7 @@ test("a failed review write leaves the same result available to retry", async ()
   expect(snapshot().updatedAt).toBe(activityAt);
 });
 
-test("an autonomous finish replaces the result identity and only reading a finish creates follow-up", async () => {
+test("a rejected reply preserves the latest result and acknowledging the error leaves a follow-up", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "agent-review-race-"));
   const session = new (class extends TestAgentSession {
     override async startTurn(): Promise<{ turnId: string }> {
@@ -7396,10 +7396,17 @@ test("an autonomous finish replaces the result identity and only reading a finis
   const failed = snapshot();
   expect(failed).toMatchObject({ attentionReason: "error", reviewResult: next.reviewResult });
   expect(failed.reviewResult?.followUpAt).toBeUndefined();
+  await expect(
+    manager.markAgentDone(id, next.reviewResult!.id, getAttentionKey(next)),
+  ).rejects.toThrow("This chat has a newer error");
+  expect(snapshot()).toMatchObject({ requiresAttention: true, reviewResult: next.reviewResult });
   expect(await manager.clearAgentAttention(id, getAttentionKey(next))).toBe(false);
   await manager.clearAgentAttention(id, getAttentionKey(failed));
   expect(snapshot().requiresAttention).toBe(false);
-  expect(snapshot().reviewResult).toEqual(next.reviewResult);
+  expect(snapshot().reviewResult).toEqual({
+    id: next.reviewResult!.id,
+    followUpAt: expect.any(String),
+  });
 
   const latest = await finish("c", "turn_completed");
   await manager.clearAgentAttention(id, getAttentionKey(latest));
@@ -7417,9 +7424,11 @@ test("an autonomous finish replaces the result identity and only reading a finis
   session.pushEvent({ type: "turn_failed", provider: "codex", turnId: "fails", error: "Failed" });
   await errored;
   expect(snapshot()).toMatchObject({ attentionReason: "error" });
-  expect(snapshot().reviewResult).toBeUndefined();
+  const failedResult = snapshot().reviewResult;
+  expect(failedResult).toEqual({ id: expect.any(String) });
+  expect(failedResult?.id).not.toBe(reminder?.id);
   await manager.clearAgentAttention(id, getAttentionKey(snapshot()));
-  expect(snapshot().reviewResult).toBeUndefined();
+  expect(snapshot().reviewResult).toEqual({ ...failedResult, followUpAt: expect.any(String) });
 });
 
 test("legacy records only carry forward an outstanding unread finish", () => {
@@ -7500,6 +7509,55 @@ test("markAgentUnread restores error attention on a read errored agent", async (
     attentionReason: "error",
   });
 });
+
+test.each(["error", "closed"] as const)(
+  "marking a stored %s chat unread restores follow-up for a past failure",
+  async (lastStatus) => {
+    const cwd = mkdtempSync(join(tmpdir(), "legacy-failed-review-"));
+    const registry = new AgentStorage(join(cwd, "agents"), logger);
+    const manager = new AgentManager({
+      clients: { codex: new TestAgentClient() },
+      registry,
+      logger,
+    });
+    const { id } = await manager.createAgent({ provider: "codex", cwd }, undefined, {
+      workspaceId: "ws",
+    });
+    await manager.closeAgent(id);
+    await manager.flush();
+    onTestFinished(async () => {
+      if (manager.getAgent(id)) await manager.closeAgent(id);
+      await manager.flush();
+      rmSync(cwd, { recursive: true, force: true });
+    });
+    const stored = (await registry.get(id))!;
+    await registry.upsert({
+      ...stored,
+      lastStatus,
+      lastError: "Usage limit reached",
+      reviewResult: undefined,
+    });
+    await manager.markAgentUnread(id);
+    const unread = (await registry.get(id))!;
+    expect(unread).toMatchObject({
+      attentionReason: "error",
+      requiresAttention: true,
+      reviewResult: { id: expect.any(String) },
+    });
+    await manager.clearAgentAttention(id, getAttentionKey(unread));
+    expect(await registry.get(id)).toMatchObject({
+      requiresAttention: false,
+      updatedAt: stored.updatedAt,
+      reviewResult: { id: unread.reviewResult!.id, followUpAt: expect.any(String) },
+    });
+    await ensureAgentLoaded(id, { agentManager: manager, agentStorage: registry, logger });
+    await manager.markAgentUnread(id);
+    expect(toAgentPayload(manager.getAgent(id)!)).toMatchObject({
+      attentionReason: "error",
+      reviewResult: { id: unread.reviewResult!.id },
+    });
+  },
+);
 
 test("markAgentUnread dispatches stored attention to every subscriber", async () => {
   const workdir = mkdtempSync(join(tmpdir(), "agent-manager-mark-unread-dispatch-"));
@@ -10448,6 +10506,7 @@ test("clearAgentAttention on errored agent stays cleared until a new error trans
   expect(persistedAfterFirstFailure?.lastStatus).toBe("error");
   expect(persistedAfterFirstFailure?.requiresAttention).toBe(true);
   expect(persistedAfterFirstFailure?.attentionReason).toBe("error");
+  expect(persistedAfterFirstFailure?.reviewResult).toEqual({ id: expect.any(String) });
 
   await manager.clearAgentAttention(agent.id);
   manager.notifyAgentState(agent.id);
@@ -10461,6 +10520,10 @@ test("clearAgentAttention on errored agent stays cleared until a new error trans
   expect(persistedAfterClear?.lastStatus).toBe("error");
   expect(persistedAfterClear?.requiresAttention).toBe(false);
   expect(persistedAfterClear?.attentionReason).toBeNull();
+  expect(persistedAfterClear?.reviewResult).toEqual({
+    id: persistedAfterFirstFailure!.reviewResult!.id,
+    followUpAt: expect.any(String),
+  });
 
   await expect(manager.runAgent(agent.id, "fail again")).rejects.toThrow("boom-2");
   await manager.flush();
@@ -10477,6 +10540,14 @@ test("clearAgentAttention on errored agent stays cleared until a new error trans
   expect(persistedAfterSecondFailure?.lastStatus).toBe("error");
   expect(persistedAfterSecondFailure?.requiresAttention).toBe(true);
   expect(persistedAfterSecondFailure?.attentionReason).toBe("error");
+  const secondId = persistedAfterSecondFailure!.reviewResult!.id;
+  expect(secondId).not.toBe(persistedAfterFirstFailure!.reviewResult!.id);
+  await manager.markAgentDone(agent.id, secondId, getAttentionKey(persistedAfterSecondFailure!));
+  expect(await storage.get(agent.id)).toMatchObject({
+    requiresAttention: false,
+    reviewResult: undefined,
+    reopenableReviewResultId: secondId,
+  });
 });
 
 test.each([
@@ -10652,6 +10723,28 @@ test("turns an agent starts on its own keep its finish unread until it is read",
   expect(attention).toHaveLength(4);
   expect(attention[3]?.reason).toBe("finished");
   expect(attention[3]?.attentionTimestamp).not.toBe(unreadFinish);
+
+  const resolvedResultId = toAgentPayload(manager.getAgent(agent.id)!).reviewResult!.id;
+  await manager.markAgentDone(agent.id, resolvedResultId);
+  expect(toAgentPayload(manager.getAgent(agent.id)!).reopenableReviewResultId).toBe(
+    resolvedResultId,
+  );
+
+  const running = waitForAgentLifecycle(manager, agent.id, "running");
+  client.session.pushEvent({ type: "turn_started", provider: "codex", turnId: "wake-5" });
+  await running;
+  const failed = waitForAgentLifecycle(manager, agent.id, "error");
+  client.session.pushEvent({
+    type: "turn_failed",
+    provider: "codex",
+    turnId: "wake-5",
+    error: "Autonomous turn failed",
+  });
+  await failed;
+  expect(toAgentPayload(manager.getAgent(agent.id)!).reopenableReviewResultId).toBeUndefined();
+  await expect(manager.markAgentForFollowUp(agent.id, resolvedResultId)).rejects.toThrow(
+    "This chat result is no longer current",
+  );
 });
 
 test("streamAgent clears pending run when startTurn fails before a turn id exists", async () => {

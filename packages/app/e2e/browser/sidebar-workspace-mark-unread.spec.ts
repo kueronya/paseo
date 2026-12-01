@@ -123,7 +123,7 @@ async function markAsRead(page: Page, workspaceId: string) {
 async function expectStatus(
   page: Page,
   workspaceId: string,
-  status: "done" | "attention" | "needs_follow_up",
+  status: "done" | "attention" | "failed" | "needs_follow_up" | "needs_input",
 ) {
   await expect(
     workspaceRow(page, workspaceId).getByTestId(`workspace-status-indicator-${status}`),
@@ -430,6 +430,28 @@ test("each chat tab keeps its own follow-up dot when switching or marking done",
   await expect(reviewPill).toHaveText("Done");
 });
 
+test("reading a failed turn keeps a follow-up until marked done", async ({
+  page,
+  workspaces: { subject },
+}) => {
+  await openAgentRoute(page, subject);
+  await expectStatus(page, subject.workspaceId, "needs_follow_up");
+  await subject.client.sendAgentMessage(subject.agentId, "Emit a synthetic turn failure.");
+  const pill = page.getByTestId("composer-mark-done").filter({ visible: true });
+  await expectStatus(page, subject.workspaceId, "failed");
+  await expect(pill).toHaveAccessibleName("Failed · Mark done");
+  await page.getByText("[System Error] Requested mock provider failure", { exact: true }).click();
+  await expectStatus(page, subject.workspaceId, "needs_follow_up");
+  await expect(pill).toHaveAccessibleName("Needs follow-up · Mark done");
+  await pill.click();
+  await expectStatus(page, subject.workspaceId, "done");
+
+  await chooseChatReviewAction(page, subject.workspaceId, subject.agentId, "mark-as-unread");
+  await expectStatus(page, subject.workspaceId, "failed");
+  await chooseWorkspaceMarkAsRead(page, subject.workspaceId);
+  await expectStatus(page, subject.workspaceId, "needs_follow_up");
+});
+
 test("compact review pill preserves the draft and retries an interrupted save", async ({
   page,
   workspaces: { subject },
@@ -612,6 +634,31 @@ test("Mark all as done resolves the selected workspace's current results", async
   await expect(page.getByText("This chat result is no longer current")).toHaveCount(0);
 });
 
+test("Mark all as read acknowledges a result while a sibling needs input", async ({
+  page,
+  workspaces,
+}) => {
+  const { subject, other } = workspaces;
+  const sibling = await addFinishedAgent(subject);
+  await subject.client.sendAgentMessage(sibling.id, "Emit synthetic plan approval.");
+  expect((await subject.client.waitForFinish(sibling.id, 15_000)).status).toBe("permission");
+
+  await openAgentRoute(page, other);
+  await expectStatus(page, subject.workspaceId, "needs_input");
+  await subject.client.markAgentUnread(subject.agentId);
+  await chooseWorkspaceMarkAsRead(page, subject.workspaceId);
+
+  await expectStatus(page, subject.workspaceId, "needs_input");
+  await workspaceRow(page, subject.workspaceId).hover();
+  await page.getByTestId(`sidebar-workspace-kebab-${getServerId()}:${subject.workspaceId}`).click();
+  await expect(page.getByTestId("workspace-menu-chat-status")).toHaveText(
+    "1 Needs input · 1 Needs follow-up",
+  );
+  await expect(page.getByRole("menuitem", { name: "Mark all as read", exact: true })).toHaveCount(
+    0,
+  );
+});
+
 test("review actions affect only the chat chosen in the tab menu", async ({ page, workspaces }) => {
   const { subject } = workspaces;
   await openAgentRoute(page, subject);
@@ -666,12 +713,18 @@ test("review actions affect only the chat chosen in the tab menu", async ({ page
   await page.keyboard.press("Escape");
   await chooseChatReviewAction(page, subject.workspaceId, subject.agentId, "mark-as-unread");
   await expect(groupedRow("attention")).toBeVisible();
-  await page
-    .getByTestId(`workspace-tab-agent_${subject.agentId}`)
-    .filter({ visible: true })
-    .click();
-  await expect(groupedRow("needs_follow_up")).toBeVisible();
   const reopenedPill = page.getByTestId("composer-mark-done");
+  await expect(reopenedPill).toHaveAccessibleName("Ready to review · Mark done");
+  const tabId = `agent_${subject.agentId}`;
+  const chatTab = page.getByTestId(`workspace-tab-${tabId}`).filter({ visible: true });
+  await chatTab.click({ button: "right" });
+  await expect(
+    page.getByTestId(`workspace-tab-context-${tabId}-mark-done`).filter({ visible: true }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(groupedRow("attention")).toBeVisible();
+  await chatTab.click();
+  await expect(groupedRow("needs_follow_up")).toBeVisible();
   await expect(reopenedPill).toHaveAccessibleName("Needs follow-up · Mark done");
   await reopenedPill.click();
   await expect(groupedRow("done")).toBeVisible();

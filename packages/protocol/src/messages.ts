@@ -3221,6 +3221,7 @@ export const AgentMarkDoneRequestSchema = z.object({
   type: z.literal("agent.mark_done.request"),
   agentId: z.string(),
   resultId: z.string(),
+  expectedAttentionKey: z.string().nullable().optional(),
   requestId: z.string(),
 });
 
