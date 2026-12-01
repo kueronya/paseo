@@ -225,7 +225,7 @@ export function pluginPageName(page: Page) {
 
 /** Opens the plugin's page from its row on the Installed tab. */
 export async function openPluginPage(page: Page, name: string, pluginId = name): Promise<void> {
-  await pluginRow(page, pluginId).getByText(name, { exact: true }).click();
+  await pluginRow(page, pluginId).getByRole("button", { name, exact: true }).click();
   await expect(pluginPageName(page)).toHaveText(name);
 }
 

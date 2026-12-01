@@ -89,7 +89,11 @@ const PluginListingArtifactSchema = z.object({
   kind: z.string(),
   package: z.string().optional(),
   version: z.string().optional(),
+  resolved: z.string().optional(),
+  integrity: z.string().optional(),
+  remote: z.string().optional(),
   commit: z.string().optional(),
+  pluginPath: z.string().optional(),
 });
 export const PluginListingSchema = PublishedPluginSchema.extend({
   artifact: PluginListingArtifactSchema,

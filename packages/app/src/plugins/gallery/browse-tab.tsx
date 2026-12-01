@@ -91,6 +91,7 @@ function ListingRow({
       testID={`plugin-listing-${listing.id}`}
     >
       <ListingInstallControl
+        serverId={serverId}
         listing={listing}
         installedPlugin={installedPlugin}
         operation={operation}

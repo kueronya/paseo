@@ -6,6 +6,7 @@ import {
   filterDirectory,
   formatInstallCount,
   listingImages,
+  reviewArtifact,
   listingText,
 } from "./listing";
 
@@ -24,7 +25,7 @@ function listing(id: string, overrides: Partial<PluginListing> = {}): PluginList
     updatedAt: "2026-01-01T00:00:00Z",
     publishedAt: "2026-01-01T00:00:00Z",
     ...overrides,
-  } as PluginListing;
+  };
 }
 
 function directory(plugins: PluginListing[], featured: string[] = []): PluginListingIndex {
@@ -117,5 +118,54 @@ describe("listing presentation", () => {
       ["acme/zeta", "gone/plugin", "acme/alpha"],
     );
     expect(ids(featuredListings(index))).toEqual(["acme/zeta", "acme/alpha"]);
+  });
+});
+
+describe("plugin safety review target", () => {
+  it("uses the full Git pin and plugin subfolder from the artifact", () => {
+    const artifact = {
+      kind: "git",
+      remote: "https://github.com/acme/plugins.git",
+      commit: "a".repeat(40),
+      pluginPath: "packages/example",
+    };
+    expect(reviewArtifact(listing("acme/example", { artifact }))).toEqual(artifact);
+  });
+
+  it("identifies the npm tarball by its pinned digest and omits credentials", () => {
+    const artifact = {
+      kind: "npm",
+      package: "@acme/example",
+      version: "2.0.1",
+      integrity: "sha512-YWJj",
+      resolved: "https://npm.test/pkg.tgz?signature=secret",
+    };
+    expect(reviewArtifact(listing("acme/example", { artifact }))).toEqual({
+      kind: "npm",
+      package: "@acme/example",
+      version: "2.0.1",
+      integrity: "sha512-YWJj",
+    });
+  });
+
+  it("keeps the review inside the pinned Git tree", () => {
+    const artifact = {
+      kind: "git",
+      remote: "https://github.com/acme/plugins",
+      commit: "a".repeat(40),
+      pluginPath: "../outside",
+    };
+    expect(reviewArtifact(listing("acme/example", { artifact }))).toBeNull();
+  });
+
+  it("declines an incomplete pin or unsupported artifact kind", () => {
+    expect(
+      reviewArtifact(
+        listing("acme/example", {
+          artifact: { kind: "npm", package: "example", version: "1.0.0" },
+        }),
+      ),
+    ).toBeNull();
+    expect(reviewArtifact(listing("acme/example", { artifact: { kind: "oci" } }))).toBeNull();
   });
 });

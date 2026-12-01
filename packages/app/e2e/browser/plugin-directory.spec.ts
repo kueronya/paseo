@@ -4,6 +4,7 @@ import {
   installFromPage,
   installListingFromRow,
   openDirectory,
+  reviewListingFromRow,
   openFromInstalledTab,
   openListingPage,
   uninstallFromPage,
@@ -21,4 +22,11 @@ test("installs a listed plugin from Browse and uninstalls it from either of its 
   await installFromPage(page);
   await openFromInstalledTab(page);
   await uninstallFromPage(page);
+});
+
+test("sends a pinned pre-install review to the selected agent while plugins are off", async ({
+  page,
+  directoryHost,
+}) => {
+  await reviewListingFromRow(page, directoryHost);
 });
