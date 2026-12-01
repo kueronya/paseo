@@ -2730,6 +2730,8 @@ export const ja: TranslationResources = {
     plugins: pluginSettings.ja,
     metadataGeneration: {
       reasoningEffort: "推論の強度",
+      reasoningEffortHint:
+        "プロバイダーの既定値を使うか、推論の強度を選びます。強度を下げると、メタデータの生成が速くなる場合があります。",
       providerDefault: "プロバイダーの既定値",
       title: "メタデータ生成",
       description:

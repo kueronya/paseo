@@ -92,6 +92,12 @@ test("saves reasoning effort for the manual model and preserves fallback entries
       "true",
     );
     const effort = page.getByRole("button", { name: /^Reasoning effort:/ });
+    await expect(
+      page.getByText(
+        "Use the provider’s default or choose a reasoning level. Lower levels can generate metadata faster.",
+        { exact: true },
+      ),
+    ).toBeVisible();
     const savedProviders = async () =>
       (await client.getDaemonConfig()).config.metadataGeneration.providers;
     await effort.click();

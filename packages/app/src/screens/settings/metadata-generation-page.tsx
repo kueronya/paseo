@@ -208,6 +208,7 @@ function MetadataReasoningRow({
     <View style={settingsStyles.rowBorder}>
       <SettingsSelect
         label={t("settings.metadataGeneration.reasoningEffort")}
+        hint={t("settings.metadataGeneration.reasoningEffortHint")}
         value={configuredProvider.thinkingOptionId ?? ""}
         options={options}
         disabled={disabled}

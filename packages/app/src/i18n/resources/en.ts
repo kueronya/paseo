@@ -2839,6 +2839,8 @@ export const en = {
     },
     metadataGeneration: {
       reasoningEffort: "Reasoning effort",
+      reasoningEffortHint:
+        "Use the provider’s default or choose a reasoning level. Lower levels can generate metadata faster.",
       providerDefault: "Provider default",
       title: "Metadata generation",
       description:

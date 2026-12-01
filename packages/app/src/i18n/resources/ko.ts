@@ -2716,6 +2716,8 @@ export const ko: TranslationResources = {
     plugins: pluginSettings.ko,
     metadataGeneration: {
       reasoningEffort: "추론 강도",
+      reasoningEffortHint:
+        "제공자의 기본값을 사용하거나 추론 강도를 선택하세요. 강도를 낮추면 메타데이터 생성이 빨라질 수 있습니다.",
       providerDefault: "제공자 기본값",
       title: "메타데이터 생성",
       description:

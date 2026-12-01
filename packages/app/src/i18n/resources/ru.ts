@@ -2747,6 +2747,8 @@ export const ru: TranslationResources = {
     plugins: pluginSettings.ru,
     metadataGeneration: {
       reasoningEffort: "Уровень рассуждений",
+      reasoningEffortHint:
+        "Используйте настройку провайдера по умолчанию или выберите уровень рассуждений. При более низком уровне метаданные могут создаваться быстрее.",
       providerDefault: "По умолчанию у провайдера",
       title: "Генерация метаданных",
       description:

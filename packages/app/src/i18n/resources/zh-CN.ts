@@ -2678,6 +2678,7 @@ export const zhCN: TranslationResources = {
     plugins: pluginSettings["zh-CN"],
     metadataGeneration: {
       reasoningEffort: "推理强度",
+      reasoningEffortHint: "使用提供商的默认设置，或选择推理强度。降低强度可能会加快元数据生成。",
       providerDefault: "提供商默认值",
       title: "元数据生成",
       description: "选择 Paseo 用于工作区标题、分支名称、提交消息和拉取请求草稿的模型和指令",

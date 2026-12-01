@@ -2747,6 +2747,8 @@ export const ptBR: TranslationResources = {
     plugins: pluginSettings["pt-BR"],
     metadataGeneration: {
       reasoningEffort: "Esforço de raciocínio",
+      reasoningEffortHint:
+        "Use o padrão do provedor ou escolha um nível de raciocínio. Níveis mais baixos podem acelerar a geração de metadados.",
       providerDefault: "Padrão do provedor",
       title: "Geração de metadados",
       description:
