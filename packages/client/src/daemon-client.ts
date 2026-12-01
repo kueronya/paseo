@@ -2578,9 +2578,13 @@ export class DaemonClient {
     }
   }
 
-  async markAgentDone(agentId: string, resultId: string): Promise<void> {
+  async markAgentDone(
+    agentId: string,
+    resultId: string,
+    expectedAttentionKey?: string | null,
+  ): Promise<void> {
     const response = await this.sendNamespacedCorrelatedSessionRequest<"agent.mark_done.response">({
-      message: { type: "agent.mark_done.request", agentId, resultId },
+      message: { type: "agent.mark_done.request", agentId, resultId, expectedAttentionKey },
     });
     if (response.error) throw new Error(response.error);
   }

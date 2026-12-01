@@ -477,7 +477,7 @@ export type AttentionState =
 
 type ReviewAction =
   | { kind: "read"; expectedKey?: string | null }
-  | { kind: "done"; resultId: string }
+  | { kind: "done"; resultId: string; expectedKey?: string | null }
   | { kind: "follow_up"; resultId: string };
 
 type ReviewState = Pick<StoredAgentRecord, "reviewResult" | "reopenableReviewResultId">;
@@ -492,10 +492,21 @@ function applyReviewAction(
     if (reviewResult?.id !== action.resultId) {
       throw new Error("This chat result is no longer current");
     }
+    // A rejected retry can raise a new error against the same pending result.
+    if (
+      requiresAttention &&
+      attentionReason === "error" &&
+      action.expectedKey !== undefined &&
+      action.expectedKey !== getAttentionKey(state)
+    ) {
+      throw new Error("This chat has a newer error");
+    }
     return {
       reviewResult: undefined,
       reopenableReviewResultId: action.resultId,
-      clearAttention: requiresAttention === true && attentionReason === "finished",
+      clearAttention:
+        requiresAttention === true &&
+        (attentionReason === "finished" || attentionReason === "error"),
     };
   }
   if (action.kind === "follow_up") {
@@ -512,14 +523,15 @@ function applyReviewAction(
   if (!requiresAttention || attentionReason === "permission") return null;
   if (action.expectedKey !== undefined && action.expectedKey !== getAttentionKey(state))
     return null;
+  // An unread failure saved before failed turns had review results can still be acknowledged.
+  const pending = attentionReason === "error" ? reviewStateForUnread(state) : state;
   return {
     clearAttention: true,
-    reopenableReviewResultId,
-    // A rejected reply can replace unread finish attention while leaving its result pending.
+    reopenableReviewResultId: pending.reopenableReviewResultId,
     reviewResult:
-      reviewResult && !reviewResult.followUpAt
-        ? { ...reviewResult, followUpAt: new Date().toISOString() }
-        : reviewResult,
+      pending.reviewResult && !pending.reviewResult.followUpAt
+        ? { ...pending.reviewResult, followUpAt: new Date().toISOString() }
+        : pending.reviewResult,
   };
 }
 
@@ -529,17 +541,20 @@ function raisesAttention(agent: Pick<ManagedAgent, "internal" | "background">): 
 }
 
 /** The attention a read agent gets back when marked unread; null while it is still working. */
-function unreadAttentionReason(status: AgentLifecycleStatus): "finished" | "error" | null {
-  if (status === "idle" || status === "closed") return "finished";
+function unreadAttentionReason(
+  status: AgentLifecycleStatus,
+  lastError?: string | null,
+): "finished" | "error" | null {
+  if (status === "idle" || status === "closed") return lastError ? "error" : "finished";
   if (status === "error") return "error";
   return null;
 }
 
-function reviewStateForUnread(
-  { reviewResult, reopenableReviewResultId }: ReviewState,
-  attentionReason: "finished" | "error",
-): ReviewState {
-  if (attentionReason === "finished" && !reviewResult) {
+function reviewStateForUnread({
+  reviewResult,
+  reopenableReviewResultId,
+}: ReviewState): ReviewState {
+  if (!reviewResult) {
     // A retry of Mark done for the previous result must leave this review open.
     return { reviewResult: { id: randomUUID() }, reopenableReviewResultId: undefined };
   }
@@ -1999,6 +2014,7 @@ export class AgentManager {
       ...(record
         ? {
             metadata: record.metadata,
+            lastError: record.lastError ?? undefined,
             reviewResult: record.reviewResult,
             reopenableReviewResultId: record.reopenableReviewResultId,
             attention: extractAttention(record),
@@ -3120,8 +3136,12 @@ export class AgentManager {
     return this.updateAgentReview(agentId, { kind: "read", expectedKey });
   }
 
-  async markAgentDone(agentId: string, resultId: string): Promise<void> {
-    await this.updateAgentReview(agentId, { kind: "done", resultId });
+  async markAgentDone(
+    agentId: string,
+    resultId: string,
+    expectedKey?: string | null,
+  ): Promise<void> {
+    await this.updateAgentReview(agentId, { kind: "done", resultId, expectedKey });
   }
 
   async markAgentForFollowUp(agentId: string, resultId: string): Promise<void> {
@@ -3229,7 +3249,7 @@ export class AgentManager {
     const liveAgent = this.agents.get(agentId);
     if (liveAgent) {
       const record = await this.registry?.get(agentId);
-      const attentionReason = unreadAttentionReason(liveAgent.lifecycle);
+      const attentionReason = unreadAttentionReason(liveAgent.lifecycle, liveAgent.lastError);
       const hasPendingPermissions = liveAgent.pendingPermissions.size > 0;
       const canMarkUnread =
         attentionReason &&
@@ -3242,14 +3262,14 @@ export class AgentManager {
       }
       await this.persistAgentReview(liveAgent, {
         attention: { requiresAttention: true, attentionReason, attentionTimestamp: new Date() },
-        ...reviewStateForUnread(liveAgent, attentionReason),
+        ...reviewStateForUnread(liveAgent),
       });
       return;
     }
 
     const registry = this.requireRegistry();
     const record = await registry.get(agentId);
-    const attentionReason = record?.lastStatus ? unreadAttentionReason(record.lastStatus) : null;
+    const attentionReason = record && unreadAttentionReason(record.lastStatus, record.lastError);
     const canMarkUnread =
       record && !record.internal && !record.archivedAt && !record.requiresAttention;
     if (!canMarkUnread || !attentionReason) {
@@ -3257,7 +3277,7 @@ export class AgentManager {
     }
     const nextRecord: StoredAgentRecord = {
       ...record,
-      ...reviewStateForUnread(record, attentionReason),
+      ...reviewStateForUnread(record),
       requiresAttention: true,
       attentionReason,
       attentionTimestamp: new Date().toISOString(),
@@ -6058,8 +6078,8 @@ export class AgentManager {
       "agent.manager.turn.completed",
     );
     if (terminalDisposition === "stale") return;
-    // Lifecycle also returns to idle after cancellation. Only a live successful turn
-    // owns a review result, including a newer autonomous finish while still unread.
+    // Lifecycle also returns to idle after cancellation. Record each live completion,
+    // including a newer autonomous finish while still unread.
     if (
       !params.options?.fromHistory &&
       agent.lifecycle === "running" &&
@@ -6115,9 +6135,6 @@ export class AgentManager {
     );
     if (terminalDisposition === "stale") return;
     if (!isForegroundEvent && !agent.activeForegroundTurnId) {
-      if (!options?.fromHistory && agent.lifecycle === "running" && !agent.pendingReplacement) {
-        agent.reviewResult = undefined;
-      }
       agent.lifecycle = "error";
     }
     agent.lastError = event.error;
@@ -6507,6 +6524,8 @@ export class AgentManager {
     if (agent.attention.requiresAttention && agent.attention.attentionReason !== "finished") {
       return;
     }
+    // Accepted turns have retired the previous result. A rejected retry keeps its reminder.
+    Object.assign(agent, reviewStateForUnread(agent));
     agent.attention = {
       requiresAttention: true,
       attentionReason: "error",

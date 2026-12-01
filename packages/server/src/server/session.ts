@@ -8626,7 +8626,11 @@ export class Session {
       }
       switch (request.type) {
         case "agent.mark_done.request":
-          await this.agentManager.markAgentDone(agentId, request.resultId);
+          await this.agentManager.markAgentDone(
+            agentId,
+            request.resultId,
+            request.expectedAttentionKey,
+          );
           break;
         case "agent.review.mark_for_follow_up.request":
           await this.agentManager.markAgentForFollowUp(agentId, request.resultId);

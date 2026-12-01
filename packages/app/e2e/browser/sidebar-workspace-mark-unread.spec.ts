@@ -123,7 +123,7 @@ async function markAsRead(page: Page, workspaceId: string) {
 async function expectStatus(
   page: Page,
   workspaceId: string,
-  status: "done" | "attention" | "needs_follow_up" | "needs_input",
+  status: "done" | "attention" | "failed" | "needs_follow_up" | "needs_input",
 ) {
   await expect(
     workspaceRow(page, workspaceId).getByTestId(`workspace-status-indicator-${status}`),
@@ -428,6 +428,28 @@ test("each chat tab keeps its own follow-up dot when switching or marking done",
   await expect(reviewPill).toHaveAccessibleName("Ready to review · Saving...");
   gate.releaseHeldServerMessage(ack);
   await expect(reviewPill).toHaveText("Done");
+});
+
+test("reading a failed turn keeps a follow-up until marked done", async ({
+  page,
+  workspaces: { subject },
+}) => {
+  await openAgentRoute(page, subject);
+  await expectStatus(page, subject.workspaceId, "needs_follow_up");
+  await subject.client.sendAgentMessage(subject.agentId, "Emit a synthetic turn failure.");
+  const pill = page.getByTestId("composer-mark-done").filter({ visible: true });
+  await expectStatus(page, subject.workspaceId, "failed");
+  await expect(pill).toHaveAccessibleName("Failed · Mark done");
+  await page.getByText("[System Error] Requested mock provider failure", { exact: true }).click();
+  await expectStatus(page, subject.workspaceId, "needs_follow_up");
+  await expect(pill).toHaveAccessibleName("Needs follow-up · Mark done");
+  await pill.click();
+  await expectStatus(page, subject.workspaceId, "done");
+
+  await chooseChatReviewAction(page, subject.workspaceId, subject.agentId, "mark-as-unread");
+  await expectStatus(page, subject.workspaceId, "failed");
+  await chooseWorkspaceMarkAsRead(page, subject.workspaceId);
+  await expectStatus(page, subject.workspaceId, "needs_follow_up");
 });
 
 test("compact review pill preserves the draft and retries an interrupted save", async ({

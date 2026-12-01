@@ -201,7 +201,14 @@ function MarkAllAsDoneMenuItem({
   const reviewResults = useWorkspaceFields(
     supportsReview ? (serverId ?? null) : null,
     workspaceId ?? null,
-    (workspace) => workspace.reviewResults?.filter((result) => !result.nested),
+    (workspace) =>
+      workspace.reviewResults
+        ?.filter((result) => !result.nested)
+        .map(({ agentId, id }) => ({
+          agentId,
+          id,
+          expectedAttentionKey: workspace.attentionKeys?.[agentId] ?? null,
+        })),
   );
   const mutationKey = ["workspace-review", "mark-all-done", serverId, workspaceId] as const;
   const pending = useIsMutating({ mutationKey, exact: true }) > 0;
@@ -211,7 +218,9 @@ function MarkAllAsDoneMenuItem({
       const client = serverId && getHostRuntimeStore().getClient(serverId);
       if (!client) throw new Error(t("workspace.terminal.hostDisconnected"));
       const outcomes = await Promise.allSettled(
-        results.map(({ agentId, id }) => client.markAgentDone(agentId, id)),
+        results.map(({ agentId, id, expectedAttentionKey }) =>
+          client.markAgentDone(agentId, id, expectedAttentionKey),
+        ),
       );
       const failure = outcomes.find((outcome) => outcome.status === "rejected");
       if (failure) throw failure.reason;
