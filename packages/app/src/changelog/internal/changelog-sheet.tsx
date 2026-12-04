@@ -1,6 +1,6 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { Text, View } from "react-native";
-import { ExternalLink, Gift } from "lucide-react-native";
+import { ExternalLink, Gift, GitBranch } from "lucide-react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 
@@ -18,6 +18,7 @@ import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { resolveAppVersion } from "@/utils/app-version";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { useChangelog, type ChangelogState } from "./changelog-source";
+import { CustomBuildChanges, hasCustomBuildChanges } from "./custom-build-changes";
 import { useRevealedReleases } from "./use-revealed-releases";
 import {
   formatChangelogDate,
@@ -39,40 +40,81 @@ interface ChangelogSheetProps {
 
 export function ChangelogSheet({ visible, onClose }: ChangelogSheetProps) {
   const { t } = useTranslation();
-  const { state, reload } = useChangelog(visible);
-  const { count, showMore } = useRevealedReleases(visible && state.status === "ready");
+  const [showBranches, setShowBranches] = useState(false);
+  const [search, setSearch] = useState("");
+  const { state, reload } = useChangelog(visible && !showBranches);
+  const { count, showMore } = useRevealedReleases(
+    visible && !showBranches && state.status === "ready",
+  );
+  const openBranches = useCallback(() => setShowBranches(true), []);
+  const backToReleases = useCallback(() => {
+    setShowBranches(false);
+    setSearch("");
+  }, []);
+  const close = useCallback(() => {
+    backToReleases();
+    onClose();
+  }, [backToReleases, onClose]);
 
   const handleOpenWebsite = useCallback(() => {
     void openExternalUrl(WEBSITE_CHANGELOG_URL);
   }, []);
 
   const header: SheetHeader = useMemo(
-    () => ({
-      title: t("changelog.title"),
-      leading: sheetLeadingIcon,
-      actions: (
-        <SheetHeaderIconButton
-          icon={ExternalLink}
-          label={t("changelog.openWebsite")}
-          onPress={handleOpenWebsite}
-          testID="changelog-open-website"
-        />
-      ),
-    }),
-    [handleOpenWebsite, t],
+    () =>
+      showBranches
+        ? {
+            title: t("changelog.customBranches"),
+            back: { onPress: backToReleases },
+            search: { onChange: setSearch, autoFocus: false },
+          }
+        : {
+            title: t("changelog.title"),
+            leading: sheetLeadingIcon,
+            actions: (
+              <SheetHeaderIconButton
+                icon={ExternalLink}
+                label={t("changelog.openWebsite")}
+                onPress={handleOpenWebsite}
+                testID="changelog-open-website"
+              />
+            ),
+          },
+    [backToReleases, handleOpenWebsite, showBranches, t],
   );
 
   return (
     <AdaptiveModalSheet
       header={header}
       visible={visible}
-      onClose={onClose}
+      onClose={close}
       snapPoints={SNAP_POINTS}
       desktopMaxWidth={620}
       desktopHeight="85%"
       testID="changelog-sheet"
     >
-      <ChangelogBody state={state} shownReleases={count} onShowMore={showMore} onRetry={reload} />
+      {showBranches ? (
+        <CustomBuildChanges search={search} />
+      ) : (
+        <>
+          {hasCustomBuildChanges ? (
+            <Button
+              variant="outline"
+              leftIcon={GitBranch}
+              onPress={openBranches}
+              style={styles.branchesButton}
+            >
+              {t("changelog.customBranches")}
+            </Button>
+          ) : null}
+          <ChangelogBody
+            state={state}
+            shownReleases={count}
+            onShowMore={showMore}
+            onRetry={reload}
+          />
+        </>
+      )}
     </AdaptiveModalSheet>
   );
 }
@@ -206,6 +248,7 @@ function keyChangelogSections(
 }
 
 const styles = StyleSheet.create((theme) => ({
+  branchesButton: { alignSelf: "flex-start", marginBottom: theme.spacing[4] },
   centered: {
     flex: 1,
     minHeight: 160,

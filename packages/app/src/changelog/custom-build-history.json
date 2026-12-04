@@ -1,0 +1,254 @@
+[
+  {
+    "commit": "a30678591bb6dfabbaf178c43f477aaebe43de92",
+    "date": "2026-12-01",
+    "branch": "feat/metadata-reasoning-effort",
+    "summary": "Choose the reasoning effort used to generate agent metadata."
+  },
+  {
+    "commit": "c052c603bfd76d499201e287cbeb0724c5f8f1c6",
+    "date": "2026-12-01",
+    "branch": "feat/needs-follow-up",
+    "summary": "Keep failed turns in Needs follow-up after the chat has been read."
+  },
+  {
+    "commit": "e842d0565458913e887ea3b44bb2e0b04d1905bd",
+    "date": "2026-12-01",
+    "branch": "feat/plugin-preinstall-safety-review",
+    "summary": "Review registry plugins with an agent before installing them."
+  },
+  {
+    "commit": "38bc593ae96c64ce0477cf6a4e1581c3804c3016",
+    "date": "2026-11-30",
+    "branch": "feat/agent-goals-prompt-queue",
+    "summary": "Preserve images and fork history when setting an agent goal."
+  },
+  {
+    "commit": "8bf60e5514f6157f6459bff48f9011988ca70a48",
+    "date": "2026-11-29",
+    "branch": "fix/background-tasks-keep-session-working",
+    "summary": "Let a session finish its turn while provider tasks continue in the background."
+  },
+  {
+    "commit": "a0be86da8d5d9a33b52dc4fd852e24548a3ccf0f",
+    "date": "2026-11-28",
+    "branch": "fix/error-message-dismissal-and-timeouts",
+    "summary": "Keep merge-conflict recovery actions available in Changes."
+  },
+  {
+    "commit": "fbb6fef3f0a19db1c8a005bac88c917a5ca61ba1",
+    "date": "2026-11-28",
+    "branch": "fix/git-action-timeouts",
+    "summary": "Track Git operations across reconnects and app reloads."
+  },
+  {
+    "commit": "99191b7bbe35d5056c69d25c6b52f943b8fdcdd2",
+    "date": "2026-11-27",
+    "branch": "fix/windows-line-links-and-msi-launch",
+    "summary": "Use consistent file actions across Windows workspaces."
+  },
+  {
+    "commit": "8bbee7d99655793f160cf607947a6a24b841383b",
+    "date": "2026-11-27",
+    "branch": "feat/needs-follow-up",
+    "summary": "Restore Mark done when a chat is marked unread."
+  },
+  {
+    "commit": "49515a853ee99295727fa631480a533545fa3d3f",
+    "date": "2026-11-27",
+    "branch": "feat/needs-follow-up",
+    "summary": "Mark all chats in a workspace as done from its menu."
+  },
+  {
+    "commit": "f60ef103f94d343e71d8f3cd3c37d19783568b36",
+    "date": "2026-11-23",
+    "branch": "fix/windows-line-links-and-msi-launch",
+    "summary": "Open Windows file links at the requested line and launch installers."
+  },
+  {
+    "commit": "d8de016fd9404c8ecfcb78a3ada4190b50e4ab7a",
+    "date": "2026-11-22",
+    "branch": "feat/needs-follow-up",
+    "summary": "Flag chat results for follow-up and mark them as done."
+  },
+  {
+    "commit": "7895acd0970a2684c0ba20a834cda4464e389bf4",
+    "date": "2026-11-22",
+    "branch": "fix/workspace-archive-timeout",
+    "summary": "Wait for the workspace archive operation to finish."
+  },
+  {
+    "commit": "b3d2102ceda66d4b26a9fa5f7f86d9f021ebcd50",
+    "date": "2026-11-22",
+    "branch": "feat/windows-btrfs-workspaces",
+    "summary": "Create experimental Windows snapshot workspaces."
+  },
+  {
+    "commit": "a7f8b8d9c1e51bce4dcb106673921af989c34ed4",
+    "date": "2026-11-22",
+    "branch": "feat/vscode-extension",
+    "summary": "Open a Paseo workspace and chat inside VS Code."
+  },
+  {
+    "commit": "22d97c0688a4269ed1ba30616f0940adc722e999",
+    "date": "2026-11-22",
+    "branch": "fix/chat-file-links",
+    "summary": "Run Windows batch files from chat links."
+  },
+  {
+    "commit": "0d20752c127d3d0fe3c1ada89df9e0e2127f314f",
+    "date": "2026-11-20",
+    "branch": "fix/chat-file-links",
+    "summary": "Open workspace files from links in chat."
+  },
+  {
+    "commit": "4f38a1ef6053ca74059855bf8442e59e14a74a5e",
+    "date": "2026-11-20",
+    "branch": "feat/sidebar-worktree-indicator",
+    "summary": "Identify worktrees in the workspace sidebar."
+  },
+  {
+    "commit": "c97e83b84f128f1341e5d22375dd7aded8e8f908",
+    "date": "2026-11-16",
+    "branch": "fix/windows-metro-watch-cpu",
+    "summary": "Exclude generated daemon output from Metro file watching."
+  },
+  {
+    "commit": "983cd45fbb3a57e06842e57cf9609e7e41040691",
+    "date": "2026-11-14",
+    "branch": "perf/desktop-editor-discovery",
+    "summary": "Stop probing for editors after finding the first match."
+  },
+  {
+    "commit": "0db30c5c3106eb829155771b4381fc321e4b5f5f",
+    "date": "2026-11-14",
+    "branch": "perf/composer-layout",
+    "summary": "Update the composer height before the measurement frame paints."
+  },
+  {
+    "commit": "e30f52ead487f9926fdaa98daa2fa231c157b73b",
+    "date": "2026-11-14",
+    "branch": "perf/long-turn-virtualization",
+    "summary": "Keep selected rows visible while virtualizing long turns."
+  },
+  {
+    "commit": "6fb782ca6802bbb35f6a554d2b3882ca10c82a66",
+    "date": "2026-11-14",
+    "branch": "perf/streaming-highlighting",
+    "summary": "Limit highlighting work as code streams into chat."
+  },
+  {
+    "commit": "8fe51121dc2bbf0698b46ca778a02fd2d5aebd3f",
+    "date": "2026-11-14",
+    "branch": "perf/windows-ignore-index",
+    "summary": "Index excluded paths during file observation."
+  },
+  {
+    "commit": "c63dd12d2ef992926aa85eec94073baf3bf42a71",
+    "date": "2026-11-14",
+    "branch": "perf/git-reconciliation",
+    "summary": "Reconcile Git checkout relationships."
+  },
+  {
+    "commit": "d990e8c2686c246ccfa5a7dcdac8a6c449140542",
+    "date": "2026-11-10",
+    "branch": "feat/worktree-create-timeout",
+    "summary": "Configure the worktree creation hook timeout."
+  },
+  {
+    "commit": "d0bc365352df0211b2db6e5ea3d9a9dbac5cc483",
+    "date": "2026-11-03",
+    "branch": "feat/agent-goals-prompt-queue",
+    "summary": "Give agents goals, background tasks and a durable prompt queue."
+  },
+  {
+    "commit": "2b0990184636568405e1ccaa0d4135cc988dbee8",
+    "date": "2026-10-28",
+    "branch": "fix/windows-workspace-file-links",
+    "summary": "Resolve Windows drive paths in workspace file links."
+  },
+  {
+    "commit": "857ed14840a8e45595377b66aa7aea887ad48c0e",
+    "date": "2026-10-28",
+    "branch": "feat/stable-workspace-service-urls",
+    "summary": "Keep workspace service URLs stable."
+  },
+  {
+    "commit": "19e09294a13db8b01d990f685267bb375d62f17f",
+    "date": "2026-10-26",
+    "branch": "feat/remote-branch-indicators",
+    "summary": "Distinguish local and remote branches in the picker."
+  },
+  {
+    "commit": "60048e3f60e4b708239da163987611fc6a05715a",
+    "date": "2026-10-25",
+    "branch": "feat/merge-target-selector",
+    "summary": "Choose the local branch that receives a workspace merge."
+  },
+  {
+    "commit": "0730ae4f88c67a169bd92ef1cb0c7649a9f25127",
+    "date": "2026-10-25",
+    "branch": "fix/windows-checkout-status-push-path",
+    "summary": "Refresh checkout status after Git operations on Windows."
+  },
+  {
+    "commit": "6dcfad0f1effb982fde08a104b1643a55b42b660",
+    "date": "2026-10-21",
+    "branch": "feat/sidebar-workspace-tabs",
+    "summary": "Configure which workspace tabs appear in the sidebar."
+  },
+  {
+    "commit": "8e07653765dfd20688ab12ba244d04087ac4a879",
+    "date": "2026-10-20",
+    "branch": "feat/tab-colors",
+    "summary": "Set colors for workspace tabs."
+  },
+  {
+    "commit": "bfe5f50d3206611a2245081e60a133bcf01a195f",
+    "date": "2026-10-20",
+    "branch": "feat/workspace-service-links",
+    "summary": "Configure service startup and workspace links."
+  },
+  {
+    "commit": "843df6965c79ae63f2d0bed2823a7345c5593288",
+    "date": "2026-10-19",
+    "branch": "fix/windows-executable-resolution-cache",
+    "summary": "Reuse executable discovery when starting agents on Windows."
+  },
+  {
+    "commit": "2fedf6950dd81df9872a465f79a40ceeea1a8fd3",
+    "date": "2026-10-15",
+    "branch": "feat/shield-tv-client",
+    "summary": "Create and monitor chats with a TV remote on NVIDIA Shield."
+  },
+  {
+    "commit": "09969f2f71c5469f7188986b72c028b60e1af9fc",
+    "date": "2026-10-03",
+    "branch": "feat/browser-credential-vault",
+    "summary": "Save credentials for workspace browsers."
+  },
+  {
+    "commit": "ae480c5b90a4cee9bd91ad00d58db641d46ff633",
+    "date": "2026-09-16",
+    "branch": "feat/workspace-companion-windows",
+    "summary": "Move workspace tabs into companion windows."
+  },
+  {
+    "commit": "22576e9cb8ab757df8f3bcf6a072a412a02ea6ef",
+    "date": "2026-09-14",
+    "branch": "fix/workspace-archive-timeout",
+    "summary": "Keep confirmed archives hidden after request timeouts."
+  },
+  {
+    "commit": "111ac2d7069efb6358965562f640197be3f85ba9",
+    "date": "2026-09-08",
+    "branch": "feat/codex-catalog-fast-mode",
+    "summary": "Add Codex Fast mode to the model catalog."
+  },
+  {
+    "commit": "79b4e8b6a3d4fee14fdee3a934910474056ebcc3",
+    "date": "2026-08-30",
+    "branch": "feat/workspace-service-links",
+    "summary": "Open workspace services from quick links."
+  }
+]

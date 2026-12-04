@@ -21,8 +21,27 @@ included, and Merge into base targets it directly. Don't set it to track `fork/c
 
 1. Create a worktree from `custom-build`.
 2. Commit, then run typecheck and lint.
-3. Use **Merge into base**.
+3. Use **Merge into base**. The next app build includes the branch in **What's new → Custom branches**.
 4. Back it up: `git push fork custom-build`.
+
+In each clone, configure Git to keep a named merge even when it could fast-forward:
+
+```bash
+git config --local branch.custom-build.mergeOptions "--no-ff --log=1"
+```
+
+Git records the source branch even with a custom merge title. Paseo also records the branch
+when you squash. From a terminal, use `git merge --squash --ff <source-branch>` and add a
+`Custom-Branch: <source-branch>` trailer to the squash commit.
+
+The log shows the merged tip's subject (or the squash commit's subject), the integration date
+and the integration commit. Search by summary, branch,
+date or commit. Later merges from the same branch get their own entries.
+
+The app bundles the log from the checkout being built. Build on `custom-build`, or set
+`EXPO_PUBLIC_PASEO_BUILD_LABEL=custom` for a detached build. Use full history to include
+merges after the checked-in historical entries. Those entries also ship in custom-labeled
+source archives.
 
 ## Syncing upstream
 

@@ -1393,6 +1393,7 @@ export const ja: TranslationResources = {
     },
   },
   changelog: {
+    customBranches: "カスタムブランチ",
     title: "新着情報",
     installed: "インストール済み",
     showMore: "もっと見る",

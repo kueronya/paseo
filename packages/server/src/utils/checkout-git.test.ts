@@ -4539,6 +4539,25 @@ const x = 1;
     );
   });
 
+  it("preserves the source branch when squashing into the custom build", async () => {
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: repoDir, encoding: "utf8", stdio: "pipe" }).trim();
+    git("branch", "custom-build");
+    git("config", "branch.custom-build.mergeOptions", "--no-ff --log=1");
+    git("checkout", "-b", "feat/notes");
+    writeFileSync(join(repoDir, "notes.txt"), "feature notes");
+    git("add", "notes.txt");
+    git("-c", "commit.gpgsign=false", "commit", "-m", "Add notes");
+    await mergeToBase(repoDir, {
+      targetBranch: "custom-build",
+      mode: "squash",
+      commitMessage: "Show branch notes",
+    });
+    expect(
+      git("show", "-s", "--format=%s%n%(trailers:key=Custom-Branch,valueonly)", "custom-build"),
+    ).toBe("Show branch notes\nfeat/notes");
+    expect(git("rev-parse", "custom-build^")).toBe(git("rev-parse", "main"));
+  });
   it("honors commit signing configuration for squash merges", async () => {
     execFileSync("git", ["checkout", "-b", "feature"], { cwd: repoDir });
     writeFileSync(join(repoDir, "feature.txt"), "feature\n");

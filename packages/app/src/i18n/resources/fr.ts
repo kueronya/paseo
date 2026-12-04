@@ -1411,6 +1411,7 @@ export const fr: TranslationResources = {
     },
   },
   changelog: {
+    customBranches: "Branches personnalisées",
     title: "Nouveautés",
     installed: "Installée",
     showMore: "Afficher plus",

@@ -146,6 +146,24 @@ test("renders the changelog in the app and links the website", async ({ page }) 
   await closeSheet(page, "changelog-sheet");
 });
 
+test("searches bundled custom branch history with upstream notes offline", async ({ page }) => {
+  test.skip(process.env.EXPO_PUBLIC_PASEO_BUILD_LABEL !== "custom", "Requires a custom app build");
+  await page.route("https://raw.githubusercontent.com/getpaseo/paseo/main/CHANGELOG.md", (route) =>
+    route.abort(),
+  );
+  await gotoAppShell(page);
+  const sheet = await openWhatsNew(page);
+  await sheet.getByRole("button", { name: "Custom branches" }).click();
+  const search = sheet.getByPlaceholder("Search", { exact: true });
+  await search.fill("FEAT/METADATA-REASONING");
+  await expect(sheet.getByText("feat/metadata-reasoning-effort", { exact: true })).toBeVisible();
+  await expect(sheet.getByText(/a30678591/)).toBeVisible();
+  await search.fill("no-such-custom-branch");
+  await expect(sheet.getByText("No results found", { exact: true })).toBeVisible();
+  await sheet.getByTestId("sheet-header-back").click();
+  await expect(sheet.getByTestId("changelog-retry")).toBeVisible();
+});
+
 test("searches keyboard shortcuts from the sidebar help menu", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "platform", { get: () => "MacIntel" });

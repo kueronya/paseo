@@ -1398,6 +1398,7 @@ export const ru: TranslationResources = {
     },
   },
   changelog: {
+    customBranches: "Пользовательские ветки",
     title: "Что нового",
     installed: "Установлена",
     showMore: "Показать ещё",

@@ -4357,6 +4357,31 @@ async function requireCleanMergeCheckout(
   if (await isWorkingTreeDirty(cwd, context)) throw new Error(message);
 }
 
+async function squashBranchIntoBase(
+  cwd: string,
+  source: string,
+  target: string,
+  message: string | undefined,
+  context?: CheckoutContext,
+): Promise<void> {
+  const targetOptions =
+    target === "custom-build"
+      ? await getGitConfigValue(cwd, "branch.custom-build.mergeOptions", context)
+      : null;
+  const flags = targetOptions?.split(/\s+/) ?? [];
+  // A named merge defaults to --no-ff in the custom build. For an explicit
+  // squash, Git requires --ff and still creates a single-parent commit.
+  const ffPolicy = flags.findLast((flag) => ["--ff", "--no-ff", "--ff-only"].includes(flag));
+  const allowSquash = ffPolicy === "--no-ff" ? ["--ff"] : [];
+  const sourceTrailer = flags.includes("--log=1") ? ["--trailer", `Custom-Branch: ${source}`] : [];
+  const gitOptions = { cwd, timeout: 120_000 };
+  await runGitCommand(["merge", "--squash", ...allowSquash, `refs/heads/${source}`], gitOptions);
+  await runGitCommand(
+    ["commit", "-m", message ?? `Squash merge ${source} into ${target}`, ...sourceTrailer],
+    gitOptions,
+  );
+}
+
 export async function mergeToBase(
   cwd: string,
   options: MergeToBaseOptions = {},
@@ -4404,16 +4429,13 @@ export async function mergeToBase(
       timeout: 120_000,
     });
     if (mode === "squash") {
-      await runGitCommand(["merge", "--squash", `refs/heads/${currentBranch}`], {
-        cwd: operationCwd,
-        timeout: 120_000,
-      });
-      const message =
-        options.commitMessage ?? `Squash merge ${currentBranch} into ${normalizedBaseRef}`;
-      await runGitCommand(["commit", "-m", message], {
-        cwd: operationCwd,
-        timeout: 120_000,
-      });
+      await squashBranchIntoBase(
+        operationCwd,
+        currentBranch,
+        normalizedBaseRef,
+        options.commitMessage,
+        context,
+      );
     } else {
       await runGitCommand(["merge", `refs/heads/${currentBranch}`], {
         cwd: operationCwd,

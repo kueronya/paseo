@@ -2,7 +2,27 @@ const { getDefaultConfig } = require("expo/metro-config");
 const { resolve } = require("metro-resolver");
 const path = require("path");
 
+const { createHash } = require("node:crypto");
+const { existsSync, mkdirSync, renameSync, writeFileSync } = require("node:fs");
+const { readCustomBuildLog } = require("./custom-build-log");
+
 const projectRoot = __dirname;
+// A content-addressed module keeps simultaneous exports and warm Metro caches
+// tied to the history of the revision each bundler was started against.
+const branchLog = JSON.stringify(
+  readCustomBuildLog(projectRoot, process.env.EXPO_PUBLIC_PASEO_BUILD_LABEL) ?? [],
+);
+const logDirectory = path.join(projectRoot, ".expo", "custom-build-log");
+const logModule = path.join(
+  logDirectory,
+  createHash("sha256").update(branchLog).digest("hex") + ".json",
+);
+if (!existsSync(logModule)) {
+  mkdirSync(logDirectory, { recursive: true });
+  const tempLog = logModule + "." + process.pid + ".tmp";
+  writeFileSync(tempLog, branchLog);
+  renameSync(tempLog, logModule);
+}
 const appNodeModulesRoot = path.resolve(projectRoot, "node_modules");
 const appSrcRoot = path.resolve(projectRoot, "src");
 const serverDistRoot = path.resolve(projectRoot, "../server/dist");
@@ -90,6 +110,9 @@ function resolveWithCustomWebOverlay(context, moduleName, platform) {
 }
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === "@/changelog/custom-build-history.json") {
+    return { type: "sourceFile", filePath: logModule };
+  }
   if (
     isWatchdogBuild &&
     platform === "android" &&

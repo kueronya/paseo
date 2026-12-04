@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -8,6 +12,76 @@ const { getPrebuildConfigAsync } = requireFromExpoCli("@expo/prebuild-config");
 const { compileModsAsync } = requireFromExpoCli(
   "@expo/config-plugins/build/plugins/mod-compiler.js",
 );
+
+it("bundles merged branch names and Git summaries after branches are deleted", () => {
+  const { readCustomBuildLog } = require("./custom-build-log");
+  const cwd = mkdtempSync(join(tmpdir(), "paseo-custom-log-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  try {
+    git("init", "-b", "custom-build");
+    git("config", "user.email", "test@example.invalid");
+    git("config", "user.name", "Paseo Test");
+    git("config", "commit.gpgSign", "false");
+    git("config", "branch.custom-build.mergeOptions", "--no-ff --log=1");
+    git("commit", "--allow-empty", "-m", "Earlier build");
+    const baseline = [
+      {
+        commit: git("rev-parse", "HEAD"),
+        date: git("show", "-s", "--format=%cs"),
+        branch: "feat/earlier",
+        summary: "Earlier change",
+      },
+    ];
+
+    git("checkout", "-b", "feat/notes");
+    git("commit", "--allow-empty", "-m", "List custom changes");
+    expect(readCustomBuildLog(cwd, undefined, baseline)).toBeUndefined();
+    git("checkout", "custom-build");
+    git("merge", "-m", "Integrate reviewed notes", "refs/heads/feat/notes");
+    const merge = git("rev-parse", "HEAD");
+    git("checkout", "feat/notes");
+    git("commit", "--allow-empty", "-m", "Search branch notes");
+    git("checkout", "custom-build");
+    git("merge", "refs/heads/feat/notes");
+    const updated = git("rev-parse", "HEAD");
+    git("branch", "-d", "feat/notes");
+
+    git("checkout", "-b", "main");
+    git("commit", "--allow-empty", "-m", "Upstream release");
+    git("checkout", "custom-build");
+    git("merge", "main");
+    git("commit", "--allow-empty", "-m", "Squashed fix", "-m", "Custom-Branch: fix/search");
+    const expected = [
+      {
+        commit: git("rev-parse", "HEAD"),
+        date: git("show", "-s", "--format=%cs"),
+        branch: "fix/search",
+        summary: "Squashed fix",
+      },
+      {
+        commit: updated,
+        date: git("show", "-s", "--format=%cs", updated),
+        branch: "feat/notes",
+        summary: "Search branch notes",
+      },
+      {
+        commit: merge,
+        date: git("show", "-s", "--format=%cs", merge),
+        branch: "feat/notes",
+        summary: "List custom changes",
+      },
+      ...baseline,
+    ];
+    expect(readCustomBuildLog(cwd, undefined, baseline)).toEqual(expected);
+    git("checkout", "--detach");
+    expect(readCustomBuildLog(cwd, "custom", baseline)).toEqual(expected);
+    git("checkout", "--detach", baseline[0].commit);
+    expect(readCustomBuildLog(cwd, "custom", baseline)).toEqual(baseline);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
 
 interface ManifestEntry {
   $: Record<string, string>;
@@ -99,8 +173,6 @@ it("follows system rotation on Android", async () => {
 
 it("allows all orientations on iPhone and iPad", async () => {
   const { mkdtemp, rm } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const { join } = await import("node:path");
   const root = await mkdtemp(join(tmpdir(), "paseo-ios-config-"));
   try {
     const { exp } = await getPrebuildConfigAsync(__dirname, { platforms: ["ios"] });

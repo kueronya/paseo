@@ -1406,6 +1406,7 @@ export const ptBR: TranslationResources = {
     },
   },
   changelog: {
+    customBranches: "Branches personalizadas",
     title: "Novidades",
     installed: "Instalada",
     showMore: "Mostrar mais",

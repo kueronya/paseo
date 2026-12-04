@@ -1369,6 +1369,7 @@ export const zhCN: TranslationResources = {
     },
   },
   changelog: {
+    customBranches: "自定义分支",
     title: "新功能",
     installed: "已安装",
     showMore: "显示更多",

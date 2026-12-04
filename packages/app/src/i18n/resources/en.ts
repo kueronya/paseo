@@ -1391,6 +1391,7 @@ export const en = {
     },
   },
   changelog: {
+    customBranches: "Custom branches",
     title: "What's new",
     installed: "Installed",
     showMore: "Show more",

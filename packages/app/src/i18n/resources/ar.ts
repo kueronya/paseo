@@ -1378,6 +1378,7 @@ export const ar: TranslationResources = {
     },
   },
   changelog: {
+    customBranches: "الفروع المخصصة",
     title: "ما الجديد",
     installed: "مثبّت",
     showMore: "عرض المزيد",

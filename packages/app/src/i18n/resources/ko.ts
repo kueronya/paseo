@@ -1386,6 +1386,7 @@ export const ko: TranslationResources = {
     },
   },
   changelog: {
+    customBranches: "사용자 지정 브랜치",
     title: "새로운 소식",
     installed: "설치됨",
     showMore: "더 보기",
