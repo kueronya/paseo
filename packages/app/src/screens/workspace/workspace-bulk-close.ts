@@ -44,7 +44,7 @@ interface CloseBulkWorkspaceTabsInput {
   groups: BulkClosableTabGroups;
   closeTab: (tabId: string, action: () => Promise<void>) => Promise<void>;
   closeWorkspaceTabWithCleanup: (input: CloseWorkspaceTabWithCleanupInput) => void;
-  closeLayoutOnlyAgent: (agentId: string) => Promise<void>;
+  closeLayoutOnlyAgent: (agentId: string) => Promise<boolean>;
   logLabel: string;
   warn?: (message: string, payload: object) => void;
 }
@@ -120,7 +120,7 @@ export function buildBulkCloseConfirmationMessage(
   return labels.agents({ agents: archiveAgentTabs.length });
 }
 
-export async function closeBulkWorkspaceTabs(input: CloseBulkWorkspaceTabsInput): Promise<void> {
+export async function closeBulkWorkspaceTabs(input: CloseBulkWorkspaceTabsInput): Promise<boolean> {
   const {
     client,
     groups,
@@ -132,10 +132,11 @@ export async function closeBulkWorkspaceTabs(input: CloseBulkWorkspaceTabsInput)
   } = input;
   const hasDestructiveTabs = groups.archiveAgentTabs.length > 0 || groups.terminalTabs.length > 0;
 
+  let closedSubagentCount = 0;
   for (const { tabId, agentId } of groups.layoutOnlyAgentTabs) {
     await closeTab(tabId, async () => {
       try {
-        await closeLayoutOnlyAgent(agentId);
+        if (!(await closeLayoutOnlyAgent(agentId))) return;
       } catch (error) {
         warn?.(`[WorkspaceScreen] Failed to close subagent tab ${logLabel}`, { error, agentId });
         return;
@@ -144,6 +145,7 @@ export async function closeBulkWorkspaceTabs(input: CloseBulkWorkspaceTabsInput)
         tabId,
         target: { kind: "agent", agentId },
       });
+      closedSubagentCount += 1;
     });
   }
 
@@ -185,4 +187,5 @@ export async function closeBulkWorkspaceTabs(input: CloseBulkWorkspaceTabsInput)
       }),
     ),
   ]);
+  return closedSubagentCount === groups.layoutOnlyAgentTabs.length;
 }

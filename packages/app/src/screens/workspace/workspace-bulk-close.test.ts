@@ -122,7 +122,7 @@ describe("workspace bulk close helpers", () => {
       closeWorkspaceTabWithCleanup: (input) => {
         cleanupCalls.push(input);
       },
-      closeLayoutOnlyAgent: async () => {},
+      closeLayoutOnlyAgent: async () => true,
       logLabel: "all tabs",
     });
 
@@ -169,7 +169,7 @@ describe("workspace bulk close helpers", () => {
       closeWorkspaceTabWithCleanup: (input) => {
         cleanupCalls.push(input);
       },
-      closeLayoutOnlyAgent: async () => {},
+      closeLayoutOnlyAgent: async () => true,
       warn,
       logLabel: "others",
     });
@@ -194,12 +194,13 @@ describe("workspace bulk close helpers", () => {
     const preparedSubagents: string[] = [];
     const cleanedTabs: string[] = [];
 
-    await closeBulkWorkspaceTabs({
+    const closed = await closeBulkWorkspaceTabs({
       groups,
       client: { closeItems },
       closeTab: async (_tabId, action) => action(),
       closeLayoutOnlyAgent: async (agentId) => {
         preparedSubagents.push(agentId);
+        return true;
       },
       closeWorkspaceTabWithCleanup: ({ tabId }) => {
         cleanedTabs.push(tabId);
@@ -210,5 +211,28 @@ describe("workspace bulk close helpers", () => {
     expect(closeItems).toHaveBeenCalledWith({ agentIds: ["root"], terminalIds: [] });
     expect(preparedSubagents).toEqual(["child"]);
     expect(cleanedTabs).toEqual(["agent_child", "agent_root"]);
+    expect(closed).toBe(true);
+  });
+
+  it("keeps a subagent tab open when its close preparation fails", async () => {
+    const groups = classifyBulkClosableTabs(
+      [makeAgentTab("child"), makeFileTab("/repo/README.md")],
+      () => "layout-only",
+    );
+    const cleanedTabs: string[] = [];
+
+    const closed = await closeBulkWorkspaceTabs({
+      groups,
+      client: null,
+      closeTab: async (_tabId, action) => action(),
+      closeLayoutOnlyAgent: async () => false,
+      closeWorkspaceTabWithCleanup: ({ tabId }) => {
+        cleanedTabs.push(tabId);
+      },
+      logLabel: "pane",
+    });
+
+    expect(cleanedTabs).toEqual(["file_/repo/README.md"]);
+    expect(closed).toBe(false);
   });
 });

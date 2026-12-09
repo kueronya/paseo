@@ -12,6 +12,7 @@ import {
   tapSheetBackdrop,
 } from "../support/helpers/sheet";
 import { installDaemonWebSocketGate } from "../support/helpers/daemon-websocket-gate";
+import { closeActiveAgentWithShortcut } from "../support/helpers/archive-tab";
 import {
   composerLocator,
   expectComposerDraft,
@@ -428,6 +429,35 @@ test("each chat tab keeps its own follow-up dot when switching or marking done",
   await expect(reviewPill).toHaveAccessibleName("Ready to review · Saving...");
   gate.releaseHeldServerMessage(ack);
   await expect(reviewPill).toHaveText("Done");
+});
+
+test("closing the last delegated chat clears its workspace follow-up", async ({
+  page,
+  workspaces,
+}) => {
+  const { subject, other } = workspaces;
+  await subject.client.archiveAgent(subject.agentId);
+  const labels = { "paseo.parent-agent-id": other.agentId };
+  const delegated = await subject.client.createAgent({
+    provider: "mock",
+    cwd: subject.cwd,
+    workspaceId: subject.workspaceId,
+    title: "Delegated chat",
+    labels,
+    modeId: "load-test",
+    model: "e2e-fast-stream",
+    initialPrompt: "Finish this turn.",
+  });
+  await subject.client.waitForFinish(delegated.id, 20_000);
+
+  await openAgentRoute(page, { workspaceId: subject.workspaceId, agentId: delegated.id });
+  await expectStatus(page, subject.workspaceId, "needs_follow_up");
+  await closeActiveAgentWithShortcut(page, delegated.id);
+  await expectStatus(page, subject.workspaceId, "done");
+
+  const chat = (await subject.client.fetchAgent({ agentId: delegated.id }))?.agent;
+  expect(chat).toMatchObject({ archivedAt: null, labels });
+  await expectStatus(page, other.workspaceId, "needs_follow_up");
 });
 
 test("reading a failed turn keeps a follow-up until marked done", async ({

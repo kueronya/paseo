@@ -136,6 +136,8 @@ import { useWorkspace } from "@/stores/session-store-hooks";
 import type { CheckoutStatusPayload } from "@/git/use-status-query";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { useArchiveAgent } from "@/hooks/use-archive-agent";
+import { useMarkAgentDone } from "@/hooks/use-mark-agent-done";
+import { selectWorkspace } from "@/stores/session-store-hooks/selectors";
 import { useWorkspaceArchiveUndoRunning } from "@/workspace/archive-undo";
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { removeResidentBrowserWebview } from "@/desktop/browser/resident-webviews";
@@ -1994,6 +1996,45 @@ function WorkspaceScreenContent({
     ],
   );
 
+  const markAgentDone = useMarkAgentDone(normalizedServerId);
+  const prepareCloseSubagentTab = useCallback(
+    async (agentId: string) => {
+      const state = useSessionStore.getState();
+      const sessionClient = state.sessions[normalizedServerId]?.client;
+      if (!sessionClient) {
+        toast.error(t("common.errors.daemonClientUnavailable"));
+        return false;
+      }
+
+      // Resolve the read result this chat contributes to its own workspace before dismissing it.
+      const workspace = selectWorkspace(state, normalizedServerId, normalizedWorkspaceId);
+      const followUp = workspace?.reviewResults?.find(
+        (result) => result.agentId === agentId && !result.nested && result.followUpAt,
+      );
+      if (
+        markAgentDone &&
+        followUp &&
+        !Object.hasOwn(workspace?.attentionKeys ?? {}, agentId) &&
+        !(await markAgentDone(agentId, followUp.id, null))
+      ) {
+        return false;
+      }
+
+      try {
+        const clientId = await getOrCreateClientId();
+        await sessionClient.updateAgent(agentId, {
+          labels: { [getOpenAgentTabLabel(clientId)]: "false" },
+        });
+        return true;
+      } catch (error) {
+        console.error("[WorkspaceScreen] Failed to close subagent tab", { error, agentId });
+        toast.error(t("workspace.tabs.toasts.failedToCloseAgent"));
+        return false;
+      }
+    },
+    [markAgentDone, normalizedServerId, normalizedWorkspaceId, t, toast],
+  );
+
   const handleCloseAgentTab = useCallback(
     async (input: { tabId: string; agentId: string }) => {
       const { tabId, agentId } = input;
@@ -2021,24 +2062,10 @@ function WorkspaceScreenContent({
         }
 
         if (closePolicy.kind === "layout-only") {
-          const sessionClient = useSessionStore.getState().sessions[normalizedServerId]?.client;
-          if (!sessionClient) {
-            toast.error(t("common.errors.daemonClientUnavailable"));
-            return;
-          }
-          try {
-            const clientId = await getOrCreateClientId();
-            await sessionClient.updateAgent(agentId, {
-              labels: { [getOpenAgentTabLabel(clientId)]: "false" },
-            });
-            const latestAgent =
-              useSessionStore.getState().sessions[normalizedServerId]?.agents?.get(agentId) ?? null;
-            closePolicy = resolveCloseAgentTabPolicy(latestAgent);
-          } catch (error) {
-            console.error("[WorkspaceScreen] Failed to close subagent tab", { error, agentId });
-            toast.error(t("workspace.tabs.toasts.failedToCloseAgent"));
-            return;
-          }
+          if (!(await prepareCloseSubagentTab(agentId))) return;
+          const latestAgent =
+            useSessionStore.getState().sessions[normalizedServerId]?.agents?.get(agentId) ?? null;
+          closePolicy = resolveCloseAgentTabPolicy(latestAgent);
         }
 
         setHoveredCloseTabKey((current) => (current === tabId ? null : current));
@@ -2063,8 +2090,8 @@ function WorkspaceScreenContent({
       closeWorkspaceTabWithCleanup,
       normalizedServerId,
       persistenceKey,
+      prepareCloseSubagentTab,
       t,
-      toast,
     ],
   );
 
@@ -2320,23 +2347,27 @@ function WorkspaceScreenContent({
         return false;
       }
 
-      await closeBulkWorkspaceTabs({
+      const closed = await closeBulkWorkspaceTabs({
         client,
         groups,
         closeTab,
         closeLayoutOnlyAgent: async (agentId) => {
-          if (!client) {
-            throw new Error(t("common.errors.daemonClientUnavailable"));
-          }
-          const clientId = await getOrCreateClientId();
-          await client.updateAgent(agentId, {
-            labels: { [getOpenAgentTabLabel(clientId)]: "false" },
-          });
+          if (!(await prepareCloseSubagentTab(agentId))) return false;
           const latestAgent =
             useSessionStore.getState().sessions[normalizedServerId]?.agents?.get(agentId) ?? null;
           if (resolveCloseAgentTabPolicy(latestAgent).kind === "archive-on-close") {
-            await archiveAgent({ serverId: normalizedServerId, agentId });
+            try {
+              await archiveAgent({ serverId: normalizedServerId, agentId });
+            } catch (error) {
+              console.error("[WorkspaceScreen] Failed to archive detached agent", {
+                error,
+                agentId,
+              });
+              toast.error(t("workspace.tabs.toasts.failedToCloseAgent"));
+              return false;
+            }
           }
+          return true;
         },
         closeWorkspaceTabWithCleanup: (cleanupInput) => {
           if (!persistenceKey) {
@@ -2352,7 +2383,7 @@ function WorkspaceScreenContent({
 
       const closedKeys = new Set(tabsToClose.map((tab) => tab.key));
       setHoveredCloseTabKey((current) => (current && closedKeys.has(current) ? null : current));
-      return true;
+      return closed;
     },
     [
       archiveAgent,
@@ -2363,7 +2394,9 @@ function WorkspaceScreenContent({
       normalizedServerId,
       normalizedWorkspaceId,
       persistenceKey,
+      prepareCloseSubagentTab,
       t,
+      toast,
     ],
   );
 

@@ -352,7 +352,7 @@ These are two distinct concepts that used to be conflated:
 
 Closing a tab on a **root agent** still archives — the tab is the agent's home, so closing it means "I'm done with this agent." A confirm dialog protects against archiving a running agent by accident.
 
-Closing a tab on a **subagent** (any agent with `parentAgentId`) is **layout-only**. The app clears the current client's open-tab label before removing the tab. Another client's open tab remains protected. The agent stays unarchived and stays in its parent's track, so a later parent archive cascades to it when no client still has it open. The user can re-open the tab from the track at any time. Single and bulk tab close apply the same policy.
+Closing a tab on a **subagent** (any agent with `parentAgentId`) leaves it in its parent's track. The app clears the current client's open-tab label before removing the tab. Another client's open tab remains protected. A later parent archive cascades to same-workspace children when no client still has them open. You can reopen the tab from the track. Single and bulk tab close apply the same policy.
 
 The asymmetry is intentional: a subagent's persistent relationship lives in the parent's track. Same-workspace subagents are not auto-opened as tabs; the user opens one from that track when needed. A cross-workspace subagent is also auto-opened as a tab in its own workspace so opening that workspace does not appear empty. It remains in the parent's track until it is actually detached.
 
@@ -374,7 +374,8 @@ Use **Mark done** in the chat tab menu or in the floating status pill above the 
 that result. Use **Mark all as done** in the workspace row menu to resolve the current results of
 its chats together. A new turn clears the previous result. A reply that fails before the turn
 starts leaves the pending result in place. Acknowledging that error reveals the **Needs follow-up**
-reminder. Read, follow-up and resolution survive restarts.
+reminder. Closing a delegated chat in its own workspace resolves its read follow-up result when
+it contributes to that workspace's status. Read, follow-up and resolution survive restarts.
 Use **Mark for follow-up** in the chat tab menu to restore the reminder for a result you marked
 done. The action is available until the chat takes a new turn.
 
