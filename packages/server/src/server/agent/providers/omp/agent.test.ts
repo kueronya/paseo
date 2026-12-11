@@ -2140,14 +2140,12 @@ describe("OMP agent client and session", () => {
     expect(await omp.currentMode()).toBe("full");
   });
 
-  test("reports a committed rewind if the native branch succeeds before state refresh fails", async () => {
+  test("keeps the successful rewind when its state refresh fails", async () => {
     const omp = new OmpHarness();
     await omp.start();
     onTestFinished(() => omp.close());
     omp.failProviderStateChecks(new Error("state refresh failed"));
-    await expect(omp.rewind("user-history", "from history")).rejects.toBeInstanceOf(
-      CommittedRewindError,
-    );
+    await expect(omp.rewind("user-history", "from history")).resolves.toBeUndefined();
     expect(omp.branchRequests()).toEqual(["user-history"]);
   });
 
