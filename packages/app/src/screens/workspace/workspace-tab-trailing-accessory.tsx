@@ -2,20 +2,18 @@ import { Fragment, useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { Text } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import {
-  ArrowLeftToLine,
-  ArrowRightToLine,
-  Check,
-  Circle,
-  CircleCheck,
-  Copy,
-  Flag,
-  CopyX,
-  Ellipsis,
-  Pencil,
-  RotateCw,
-  X,
-} from "lucide-react-native";
+import ArrowLeftToLine from "lucide-react-native/icons/arrow-left-to-line";
+import ArrowRightToLine from "lucide-react-native/icons/arrow-right-to-line";
+import Copy from "lucide-react-native/icons/copy";
+import CopyX from "lucide-react-native/icons/copy-x";
+import Ellipsis from "lucide-react-native/icons/ellipsis";
+import Pencil from "lucide-react-native/icons/pencil";
+import RotateCw from "lucide-react-native/icons/rotate-cw";
+import X from "lucide-react-native/icons/x";
+import Check from "lucide-react-native/icons/check";
+import CircleCheck from "lucide-react-native/icons/circle-check";
+import Flag from "lucide-react-native/icons/flag";
+import Circle from "lucide-react-native/icons/circle";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -106,12 +104,15 @@ export function MobileTabTrailingAccessory({
   presentationLabel,
   menuEntries,
   openWith,
+  fileMenu,
 }: {
   menuTestIDBase: string;
   presentationLabel: string;
   menuEntries: WorkspaceTabMenuEntry[];
   /** A file tab's "Open with…" row and its page. */
   openWith?: FilePanelOpenWithMenu;
+  /** A file tab's reveal, open, download and copy rows. */
+  fileMenu?: ReactElement | null;
 }): ReactElement {
   const { t } = useTranslation();
   return (
@@ -135,6 +136,9 @@ export function MobileTabTrailingAccessory({
       >
         {menuEntries.map((entry) => {
           if (entry.kind === "separator") return <DropdownMenuSeparator key={entry.key} />;
+          if (entry.kind === "file-actions") {
+            return <Fragment key={entry.key}>{fileMenu}</Fragment>;
+          }
           if (entry.kind === "file-panel-open-with") {
             return <Fragment key={entry.key}>{openWith?.trigger}</Fragment>;
           }

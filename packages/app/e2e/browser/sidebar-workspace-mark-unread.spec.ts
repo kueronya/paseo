@@ -5,6 +5,7 @@ import {
   seedMockAgentWorkspace,
   type MockAgentWorkspace,
 } from "../support/helpers/mock-agent";
+import { openSettings } from "../support/helpers/app";
 import {
   expectNoSheetOpen,
   expectOneSheetOpen,
@@ -24,6 +25,7 @@ import {
   closeMobileAgentSidebar,
   openMobileAgentSidebar,
   selectSidebarStatusGrouping,
+  openWorkspaceSidebarKebab,
 } from "../support/helpers/sidebar";
 
 interface FinishedWorkspaces {
@@ -65,10 +67,9 @@ async function openWorkspace(page: Page, workspaceId: string) {
   await expect(page).toHaveURL(new RegExp(`/workspace/${workspaceId}`));
 }
 
-async function chooseWorkspaceMarkAsRead(page: Page, workspaceId: string) {
-  await workspaceRow(page, workspaceId).hover();
-  await page.getByTestId(`sidebar-workspace-kebab-${getServerId()}:${workspaceId}`).click();
-  const item = page.getByRole("menuitem", { name: "Mark all as read", exact: true });
+async function chooseReadAction(page: Page, workspaceId: string, label: string) {
+  await openWorkspaceSidebarKebab(page, workspaceId);
+  const item = page.getByRole("menuitem", { name: label, exact: true });
   await expect(item).toBeVisible();
   await item.click();
 }
@@ -117,7 +118,7 @@ async function markAsUnread(page: Page, workspace: MockAgentWorkspace, compact =
 }
 
 async function markAsRead(page: Page, workspaceId: string) {
-  await chooseWorkspaceMarkAsRead(page, workspaceId);
+  await chooseReadAction(page, workspaceId, "Mark all as read");
   await expectStatus(page, workspaceId, "needs_follow_up");
 }
 
@@ -478,7 +479,7 @@ test("reading a failed turn keeps a follow-up until marked done", async ({
 
   await chooseChatReviewAction(page, subject.workspaceId, subject.agentId, "mark-as-unread");
   await expectStatus(page, subject.workspaceId, "failed");
-  await chooseWorkspaceMarkAsRead(page, subject.workspaceId);
+  await chooseReadAction(page, subject.workspaceId, "Mark all as read");
   await expectStatus(page, subject.workspaceId, "needs_follow_up");
 });
 
@@ -572,7 +573,9 @@ test("a cached read chat acknowledges a completion that arrived while the app wa
 test("workspace unread stays available on a legacy daemon", async ({ page, workspaces }) => {
   const { subject } = workspaces;
   // Keep review data from the modern daemon so this test exercises the app's capability gate.
-  const gate = await installDaemonWebSocketGate(page, { stripFeatures: ["agentFollowUp"] });
+  const gate = await installDaemonWebSocketGate(page, {
+    omitServerInfoFeatures: ["agentFollowUp"],
+  });
   await openAgentRoute(page, subject);
   await expectSelectedAgent(page, subject.agentId);
   await expectStatus(page, subject.workspaceId, "needs_follow_up");
@@ -601,7 +604,7 @@ test("workspace unread stays available on a legacy daemon", async ({ page, works
   expect(gate.getClientRequestCount("workspace.mark_unread.request")).toBe(1);
   expect(gate.getClientRequestCount("agent.review.mark_unread.request")).toBe(0);
 
-  await chooseWorkspaceMarkAsRead(page, subject.workspaceId);
+  await chooseReadAction(page, subject.workspaceId, "Mark all as read");
   await expectStatus(page, subject.workspaceId, "needs_follow_up");
   const requests = gate.getClientRequests("workspace.clear_attention.request");
   expect(requests).toHaveLength(1);
@@ -676,7 +679,7 @@ test("Mark all as read acknowledges a result while a sibling needs input", async
   await openAgentRoute(page, other);
   await expectStatus(page, subject.workspaceId, "needs_input");
   await subject.client.markAgentUnread(subject.agentId);
-  await chooseWorkspaceMarkAsRead(page, subject.workspaceId);
+  await chooseReadAction(page, subject.workspaceId, "Mark all as read");
 
   await expectStatus(page, subject.workspaceId, "needs_input");
   await workspaceRow(page, subject.workspaceId).hover();
@@ -758,4 +761,24 @@ test("review actions affect only the chat chosen in the tab menu", async ({ page
   await expect(reopenedPill).toHaveAccessibleName("Needs follow-up · Mark done");
   await reopenedPill.click();
   await expect(groupedRow("done")).toBeVisible();
+});
+
+async function switchToFrench(page: Page) {
+  await openSettings(page);
+  await page.getByRole("button", { name: "System", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Français - French", exact: true }).click();
+  await expect(page.getByText("Langue", { exact: true }).first()).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/\/settings(\/|$)/);
+}
+
+test("workspace read actions follow the selected language", async ({ page, workspaces }) => {
+  const { subject, other } = workspaces;
+  await openAgentRoute(page, other);
+  await switchToFrench(page);
+
+  await chooseReadAction(page, subject.workspaceId, "Marquer comme non lu");
+  await expectStatus(page, subject.workspaceId, "attention");
+  await chooseReadAction(page, subject.workspaceId, "Marquer comme lu");
+  await expectStatus(page, subject.workspaceId, "done");
 });

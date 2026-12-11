@@ -1,5 +1,5 @@
 import { getAttentionKey } from "@getpaseo/protocol/agent-state-bucket";
-import { Check } from "lucide-react-native";
+import Check from "lucide-react-native/icons/check";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text } from "react-native";
 import { useTranslation } from "react-i18next";

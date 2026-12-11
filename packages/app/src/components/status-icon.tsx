@@ -1,11 +1,12 @@
 import { useMemo, type ReactElement, type ReactNode } from "react";
 import { View } from "react-native";
-import { CircleAlert } from "lucide-react-native";
+import CircleAlert from "lucide-react-native/icons/circle-alert";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import type { SurfaceBackdrop } from "@/styles/surface-backdrop";
 import { getStatusDotColor } from "@/utils/status-dot-color";
 import { StatusRing } from "@/components/status-ring";
+import { StatusWaitingRing } from "@/components/status-ring/waiting";
 import { getStatusRingOffset } from "@/components/status-ring/geometry";
 import {
   STATUS_INDICATOR_ALERT_SIZE,
@@ -38,6 +39,7 @@ export function StatusIcon({
   const bucket = statusBucket;
   const isRunning = bucket === "running";
   const showDot = bucket === "failed" || bucket === "attention" || bucket === "needs_follow_up";
+  const isWaiting = bucket === "waiting";
   const showNeedsInputAlert = bucket === "needs_input";
   const agentIconWrapperStyle = useMemo(
     () => [styles.agentIconWrapper, { width: size, height: size }],
@@ -54,6 +56,11 @@ export function StatusIcon({
           accessibilityLabel="Agent running"
         >
           <StatusRing backdrop={backdrop} />
+        </View>
+      ) : null}
+      {isWaiting ? (
+        <View style={styles.statusRing} accessibilityLabel="Agent waiting">
+          <StatusWaitingRing backdrop={backdrop} />
         </View>
       ) : null}
       {showDot ? (
@@ -94,6 +101,14 @@ const styles = StyleSheet.create((theme) => ({
     right: getStatusRingOffset(DEFAULT_STATUS_DOT_OFFSET, STATUS_INDICATOR_DOT_SIZE),
     bottom: getStatusRingOffset(DEFAULT_STATUS_DOT_OFFSET, STATUS_INDICATOR_DOT_SIZE),
   },
+  surface0: { borderColor: theme.colors.surface0 },
+  surface1: { borderColor: theme.colors.surface1 },
+  surface2: { borderColor: theme.colors.surface2 },
+  surfaceHover: { borderColor: theme.colors.surfaceHover },
+  surfaceSelected: { borderColor: theme.colors.surfaceSelected },
+  surfaceSidebar: { borderColor: theme.colors.surfaceSidebar },
+  surfaceSidebarHover: { borderColor: theme.colors.surfaceSidebarHover },
+  surfaceSidebarSelected: { borderColor: theme.colors.surfaceSidebarSelected },
   statusAlertOverlay: {
     position: "absolute",
     right: STATUS_ALERT_OFFSET,

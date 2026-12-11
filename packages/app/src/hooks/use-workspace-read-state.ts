@@ -1,8 +1,9 @@
 import { useCallback, useMemo } from "react";
+import type { WorkspaceDescriptor } from "@/stores/session-store";
+import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 import { i18n } from "@/i18n/i18next";
 import { useHostFeature } from "@/runtime/host-features";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
-import { useWorkspaceFields } from "@/stores/session-store-hooks";
 import { markWorkspaceUnread } from "@/workspace/mark-unread";
 
 export interface WorkspaceReadStateController {
@@ -12,28 +13,50 @@ export interface WorkspaceReadStateController {
   markUnread: () => Promise<void>;
 }
 
+export function resolveWorkspaceReadStateFlags({
+  statusBucket,
+  supportsMarkUnread,
+  supportsChatReview = false,
+  attentionKeys,
+}: {
+  statusBucket: SidebarStateBucket;
+  supportsMarkUnread: boolean;
+  supportsChatReview?: boolean;
+  attentionKeys?: WorkspaceDescriptor["attentionKeys"];
+}): {
+  hasClearableAttention: boolean;
+  canMarkUnread: boolean;
+} {
+  return {
+    hasClearableAttention: supportsChatReview
+      ? Object.keys(attentionKeys ?? {}).length > 0
+      : statusBucket === "attention" || statusBucket === "failed",
+    canMarkUnread: !supportsChatReview && supportsMarkUnread && statusBucket === "done",
+  };
+}
+
 export function useWorkspaceReadState({
   serverId,
   workspaceId,
+  statusBucket,
+  attentionKeys,
+  reviewResults,
 }: {
   serverId: string;
   workspaceId: string;
+  statusBucket: SidebarStateBucket;
+  attentionKeys?: WorkspaceDescriptor["attentionKeys"];
+  reviewResults?: WorkspaceDescriptor["reviewResults"];
 }): WorkspaceReadStateController {
   // COMPAT(agentFollowUp): added in v0.17.2, remove legacy sidebar action after 2027-05-22.
   const supportsChatReview = useHostFeature(serverId, "agentFollowUp");
   const supportsWorkspaceUnread = useHostFeature(serverId, "workspaceMarkUnread");
-  const observed = useWorkspaceFields(serverId, workspaceId, (workspace) => ({
-    status: workspace.status,
-    attentionKeys: workspace.attentionKeys,
-    reviewResults: workspace.reviewResults,
-  }));
-  const hasClearableAttention =
-    observed != null &&
-    (supportsChatReview
-      ? Object.keys(observed.attentionKeys ?? {}).length > 0
-      : observed.status === "attention" || observed.status === "failed");
-  const canMarkUnread =
-    !supportsChatReview && supportsWorkspaceUnread && observed?.status === "done";
+  const { hasClearableAttention, canMarkUnread } = resolveWorkspaceReadStateFlags({
+    statusBucket,
+    supportsChatReview,
+    supportsMarkUnread: supportsWorkspaceUnread,
+    attentionKeys,
+  });
 
   const clearAttention = useCallback(async () => {
     if (!hasClearableAttention) {
@@ -47,12 +70,19 @@ export function useWorkspaceReadState({
       workspaceId,
       supportsChatReview
         ? {
-            observedAttentionKeys: observed.attentionKeys ?? {},
-            observedResultIds: observed.reviewResults?.map((result) => result.id) ?? [],
+            observedAttentionKeys: attentionKeys ?? {},
+            observedResultIds: reviewResults?.map((result) => result.id) ?? [],
           }
         : undefined,
     );
-  }, [hasClearableAttention, serverId, workspaceId, observed, supportsChatReview]);
+  }, [
+    hasClearableAttention,
+    serverId,
+    workspaceId,
+    attentionKeys,
+    reviewResults,
+    supportsChatReview,
+  ]);
 
   const markUnread = useCallback(async () => {
     if (canMarkUnread) await markWorkspaceUnread(serverId, workspaceId);

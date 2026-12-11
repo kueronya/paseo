@@ -2,6 +2,7 @@ export type StatusLoaderBucket =
   | "needs_input"
   | "failed"
   | "running"
+  | "waiting"
   | "attention"
   | "needs_follow_up"
   | "done";

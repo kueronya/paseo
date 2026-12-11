@@ -31,8 +31,13 @@ const SERIALIZABLE_CONFIG_SCHEMA = z
     toolPolicy: z
       .object({
         preapproved: z.array(
-          z.object({ kind: z.literal("mcp"), server: z.string(), tool: z.string() }).strict(),
+          z.discriminatedUnion("kind", [
+            z.object({ kind: z.literal("mcp"), server: z.string(), tool: z.string() }).strict(),
+            z.object({ kind: z.literal("tool"), name: z.string() }).strict(),
+          ]),
         ),
+        unmatched: z.enum(["ask", "deny"]).optional(),
+        denyMessage: z.string().optional(),
       })
       .strict()
       .nullable()
@@ -43,15 +48,14 @@ const SERIALIZABLE_CONFIG_SCHEMA = z
   .nullable()
   .optional();
 
-const PERSISTENCE_HANDLE_SCHEMA = z
-  .object({
-    provider: z.string(),
-    sessionId: z.string(),
-    nativeHandle: z.any().optional(),
-    metadata: z.record(z.string(), z.any()).optional(),
-  })
-  .nullable()
-  .optional();
+const PERSISTENCE_HANDLE_OBJECT_SCHEMA = z.object({
+  provider: z.string(),
+  sessionId: z.string(),
+  nativeHandle: z.any().optional(),
+  metadata: z.record(z.string(), z.any()).optional(),
+});
+
+const PERSISTENCE_HANDLE_SCHEMA = PERSISTENCE_HANDLE_OBJECT_SCHEMA.nullable().optional();
 
 const RAW_STORED_AGENT_SCHEMA = z.object({
   id: z.string(),
@@ -84,6 +88,7 @@ const RAW_STORED_AGENT_SCHEMA = z.object({
   // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01. Read-only; becomes controls.
   features: z.array(AgentFeatureSchema).optional(),
   persistence: PERSISTENCE_HANDLE_SCHEMA,
+  previousSessions: z.array(PERSISTENCE_HANDLE_OBJECT_SCHEMA).optional(),
   sessionMetrics: z.array(AgentMetricSchema).optional(),
   lastError: z.string().nullable().optional(),
   reviewResult: AgentReviewResultSchema.nullable().optional(),
@@ -125,11 +130,23 @@ export interface AgentSnapshotWriteOptions {
   title?: string | null;
   internal?: boolean;
   markedDoneResultId?: string;
+  previousSessions?: StoredPersistenceHandle[];
+}
+
+// COMPAT(daemonOwnedToolPolicy): added in v0.21.0, remove after 2027-06-08.
+// A daemon-owned agent stored without `unmatched` was refused everything it had not been granted.
+function foldDaemonOwnedToolPolicy(record: RawStoredAgentRecord): RawStoredAgentRecord["config"] {
+  const { config, owner } = record;
+  if (owner?.kind !== "daemon" || config?.toolPolicy?.unmatched) return config;
+  return {
+    ...config,
+    toolPolicy: { preapproved: [], ...config?.toolPolicy, unmatched: "deny" },
+  };
 }
 
 // COMPAT(featureValues): added in v0.15.0, remove after 2027-05-01.
 function foldLegacyRecordFields(record: RawStoredAgentRecord): StoredAgentRecord {
-  const { features, config, controls, reviewResult, ...rest } = record;
+  const { features, config: _config, controls, reviewResult, ...rest } = record;
   // COMPAT(agentFollowUp): added in v0.17.2, remove after 2027-11-22.
   // An outstanding finish is the only evidence available in older records.
   const legacyFinish =
@@ -137,6 +154,7 @@ function foldLegacyRecordFields(record: RawStoredAgentRecord): StoredAgentRecord
     record.requiresAttention &&
     record.attentionReason === "finished" &&
     record.attentionTimestamp;
+  const config = foldDaemonOwnedToolPolicy(record);
   return {
     ...rest,
     reviewResult:
@@ -151,6 +169,74 @@ const STORED_AGENT_SCHEMA = RAW_STORED_AGENT_SCHEMA.transform(foldLegacyRecordFi
 
 export function parseStoredAgentRecord(value: unknown): StoredAgentRecord {
   return STORED_AGENT_SCHEMA.parse(value);
+}
+
+type StoredPersistenceHandle = z.infer<typeof PERSISTENCE_HANDLE_OBJECT_SCHEMA>;
+
+/** Appends a prior persistence handle to `previousSessions`, deduplicating by provider + id. */
+export function appendUniquePreviousSession(
+  previousSessions: readonly StoredPersistenceHandle[] | undefined,
+  handle: StoredPersistenceHandle | null | undefined,
+): StoredPersistenceHandle[] | undefined {
+  const existing = previousSessions ? [...previousSessions] : [];
+  if (!handle) return existing.length > 0 ? existing : undefined;
+  const alreadyPresent = existing.some(
+    (entry) =>
+      entry.provider === handle.provider &&
+      entry.sessionId === handle.sessionId &&
+      entry.nativeHandle === handle.nativeHandle,
+  );
+  if (!alreadyPresent) existing.push(handle);
+  return existing;
+}
+
+function resolveSnapshotFields(
+  agent: ManagedAgent,
+  existing: StoredAgentRecord | null | undefined,
+  overrides: {
+    hasTitleOverride: boolean;
+    hasInternalOverride: boolean;
+    options?: { title?: string | null; internal?: boolean };
+  },
+) {
+  const title = overrides.hasTitleOverride
+    ? (overrides.options?.title ?? null)
+    : (existing?.title ?? null);
+  const internal = overrides.hasInternalOverride
+    ? overrides.options?.internal
+    : (agent.internal ?? existing?.internal);
+  return { title, createdAt: existing?.createdAt, internal };
+}
+
+function mergeStoredAgentSnapshot(
+  agent: ManagedAgent,
+  existing: StoredAgentRecord | null | undefined,
+  overrides: {
+    hasTitleOverride: boolean;
+    hasInternalOverride: boolean;
+    hasPreviousSessionsOverride: boolean;
+    options?: AgentSnapshotWriteOptions;
+  },
+): StoredAgentRecord {
+  const record = toStoredAgentRecord(agent, resolveSnapshotFields(agent, existing, overrides));
+  record.lastMarkedDoneResultId =
+    overrides.options?.markedDoneResultId ?? existing?.lastMarkedDoneResultId;
+  if (existing && existing.archivedAt !== undefined) {
+    record.archivedAt = existing.archivedAt;
+    if (existing.archivedAt) Object.assign(record, ARCHIVED_AGENT_ATTENTION);
+  }
+  if (existing?.background) {
+    record.background = true;
+  }
+  const previousSessions = overrides.hasPreviousSessionsOverride
+    ? overrides.options?.previousSessions
+    : existing?.previousSessions;
+  if (previousSessions && previousSessions.length > 0) {
+    record.previousSessions = previousSessions;
+  }
+  record.resumeOnStartup =
+    Boolean(existing?.resumeOnStartup) && agent.lifecycle !== "idle" && agent.lifecycle !== "error";
+  return record;
 }
 
 export class AgentStorage {
@@ -301,13 +387,17 @@ export class AgentStorage {
   async listByProviderSession(
     provider: string,
     providerHandleId: string,
+    options?: { includePreviousSessions?: boolean },
   ): Promise<StoredAgentRecord[]> {
     await this.load();
+    const includePrevious = options?.includePreviousSessions === true;
+    const matchesHandle = (handle: StoredPersistenceHandle | null | undefined) =>
+      handle?.provider === provider &&
+      (handle.sessionId === providerHandleId || handle.nativeHandle === providerHandleId);
     return Array.from(this.cache.values()).filter(
       (record) =>
-        record.persistence?.provider === provider &&
-        (record.persistence.sessionId === providerHandleId ||
-          record.persistence.nativeHandle === providerHandleId),
+        matchesHandle(record.persistence) ||
+        (includePrevious && (record.previousSessions?.some(matchesHandle) ?? false)),
     );
   }
 
@@ -389,6 +479,11 @@ export class AgentStorage {
     this.deleting.add(agentId);
   }
 
+  /** Ends a delete that did not happen; the agent's record takes writes again. */
+  abandonDelete(agentId: string): void {
+    this.deleting.delete(agentId);
+  }
+
   async remove(agentId: string): Promise<void> {
     await this.load();
     this.beginDelete(agentId);
@@ -426,33 +521,20 @@ export class AgentStorage {
 
   async applySnapshot(agent: ManagedAgent, options?: AgentSnapshotWriteOptions): Promise<void> {
     await this.load();
-    const { title, internal, markedDoneResultId } = options ?? {};
     const hasTitleOverride =
       options !== undefined && Object.prototype.hasOwnProperty.call(options, "title");
     const hasInternalOverride =
       options !== undefined && Object.prototype.hasOwnProperty.call(options, "internal");
-    await this.queueRecordMutation(agent.id, (existing) => {
-      const record = toStoredAgentRecord(agent, {
-        title: hasTitleOverride ? (title ?? null) : (existing?.title ?? null),
-        createdAt: existing?.createdAt,
-        internal: hasInternalOverride ? internal : (agent.internal ?? existing?.internal),
-      });
-      // Save the receipt with the result change so a retry after reconnect or restart is safe.
-      record.lastMarkedDoneResultId = markedDoneResultId ?? existing?.lastMarkedDoneResultId;
-
-      // Preserve soft-delete/archive status across snapshot flushes. The
-      // projection runs inside the per-agent write queue so it cannot commit a
-      // stale pre-archive record after the archive mutation.
-      if (existing && existing.archivedAt !== undefined) {
-        record.archivedAt = existing.archivedAt;
-        if (existing.archivedAt) Object.assign(record, ARCHIVED_AGENT_ATTENTION);
-      }
-      // Background is fixed at creation; a runtime opened without it cannot clear it.
-      if (existing?.background) record.background = true;
-      record.resumeOnStartup =
-        existing?.resumeOnStartup && agent.lifecycle !== "idle" && agent.lifecycle !== "error";
-      return record;
-    });
+    const hasPreviousSessionsOverride =
+      options !== undefined && Object.prototype.hasOwnProperty.call(options, "previousSessions");
+    await this.queueRecordMutation(agent.id, (existing) =>
+      mergeStoredAgentSnapshot(agent, existing, {
+        hasTitleOverride,
+        hasInternalOverride,
+        hasPreviousSessionsOverride,
+        options,
+      }),
+    );
   }
 
   async setTitle(agentId: string, title: string): Promise<void> {

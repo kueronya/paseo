@@ -28,7 +28,8 @@ export function isSidebarActiveAgent(input: AgentStateBucketInput): boolean {
 /**
  * The order states are listed in when all of them are shown side by side rather than collapsed
  * into one — the sidebar's status groups, and the subagent pill's segments. Anything the user has
- * to act on comes before anything that is still moving on its own.
+ * to act on comes before anything that is still moving on its own, and a turn that is running
+ * comes before one that is only waiting on background work.
  */
 export const STATUS_BUCKET_ORDER: readonly SidebarStateBucket[] = [
   "needs_input",
@@ -36,6 +37,7 @@ export const STATUS_BUCKET_ORDER: readonly SidebarStateBucket[] = [
   "attention",
   "needs_follow_up",
   "running",
+  "waiting",
   "done",
 ] as const;
 

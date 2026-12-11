@@ -18,6 +18,10 @@ export interface BootstrapUpdateSnapshot {
   status: string;
   statusEnteredAt: string | null;
   activityAtMs: number | null;
+  /** What the workspace waits on; absent from a daemon-less snapshot means none. */
+  waitingOn?: number;
+  /** The workspace's active heartbeats; absent means none. */
+  heartbeatCount?: number;
 }
 
 export interface BootstrapUpdateCheckInput {
@@ -39,6 +43,14 @@ export function shouldEmitPendingBootstrapUpdate(input: BootstrapUpdateCheckInpu
     !equal(snapshot.reviewResults, update.reviewResults) ||
     !equal(snapshot.attentionKeys, update.attentionKeys)
   ) {
+    return true;
+  }
+
+  if ((snapshot.waitingOn ?? 0) !== (update.waitingOn ?? 0)) {
+    return true;
+  }
+
+  if ((snapshot.heartbeatCount ?? 0) !== (update.heartbeatCount ?? 0)) {
     return true;
   }
 

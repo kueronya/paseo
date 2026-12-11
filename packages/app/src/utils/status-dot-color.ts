@@ -21,7 +21,7 @@ export function getStatusDotColor(input: {
   if (bucket === "failed") {
     return theme.colors.statusDotDanger;
   }
-  if (bucket === "running") {
+  if (bucket === "running" || bucket === "waiting") {
     return theme.colors.statusDotRunning;
   }
   if (bucket === "needs_follow_up") return theme.colors.statusDotFollowUp;

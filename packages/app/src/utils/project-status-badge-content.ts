@@ -1,6 +1,11 @@
 import type { SidebarStateBucket } from "@/utils/sidebar-agent-state";
 
-export type ProjectStatusBadgeDotBucket = "failed" | "attention" | "running" | "needs_follow_up";
+export type ProjectStatusBadgeDotBucket =
+  | "failed"
+  | "attention"
+  | "running"
+  | "waiting"
+  | "needs_follow_up";
 
 export type ProjectStatusBadgeContent =
   | { kind: "alert" }
